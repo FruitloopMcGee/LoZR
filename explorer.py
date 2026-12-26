@@ -1,5 +1,5 @@
 from locations.items import KEYRING_SIZE, WALLET, WALLET_CAPS, RUPOORS
-from logic.requirements import AND, OR, COUNT, FOUND, BUY, rupeeCost, walletCap
+from logic.requirements import AND, OR, COUNT, FOUND, BUY, COUNTED, rupeeCost, walletCap
 from checkMetadata import checkMetadataTable
 
 
@@ -9,6 +9,8 @@ class Explorer:
         self.__visited = set()
         self.__todo = []
         self.__pending_wallets = 0  # wallets found but not counted yet (visit)
+        self.__news = False         # (_explore) an item was found that may open what was closed
+        self.__rupee_news = False   # (_explore) or rupees: that may pay for something
 
     def getAccessableLocations(self):
         return self.__visited
@@ -28,8 +30,7 @@ class Explorer:
     def visit(self, location):
         self._visit(location)
         while True:
-            while self._process():
-                pass
+            self._explore()
             if not self.__pending_wallets:
                 break
             # A wallet found while exploring counts only once nothing else can be reached without it: the rupees a
@@ -50,22 +51,42 @@ class Explorer:
 
         for target, requirements in location.connections:
             if target not in self.__visited:
-                # Purchases wait in the todo list, where they spend their rupees (_process)
+                # Purchases wait in the todo list, where they spend their rupees (_explore)
                 if not rupeeCost(requirements) and self.testRequirements(requirements):
                     self._visit(target)
                 else:
                     self.__todo.append((target, requirements))
 
-    def _process(self):
-        self.__todo = list(filter(lambda n: n[0] not in self.__visited, self.__todo))
-        for target, req in self.__todo:
-            if target not in self.__visited and self.testRequirements(req):
-                cost = rupeeCost(req)
+    def _explore(self):
+        """Visit what the todo list opens, always the first one of it that is open, until none is. What was closed is only
+        tried again once something was found that can open it: most places just hold junk."""
+        todo = self.__todo  # (_visit adds to its end)
+        purchases = []      # the places in it that cost rupees, before at
+        at = 0
+        while at < len(todo):
+            target, req = todo[at]
+            cost = rupeeCost(req)
+            if cost and (not purchases or purchases[-1] < at):
+                purchases.append(at)
+            at += 1
+            if target in self.__visited or not self.testRequirements(req):
+                continue
+            while target is not None:
                 if cost:
                     self.__inventory["RUPEES_SPENT"] = self.__inventory.get("RUPEES_SPENT", 0) + cost
+                self.__news = self.__rupee_news = False
                 self._visit(target)
-                return True
-        return False
+                target = None
+                if self.__news:
+                    todo[:] = [entry for entry in todo if entry[0] not in self.__visited]
+                    purchases = []
+                    at = 0
+                elif self.__rupee_news:
+                    for n in purchases:
+                        if todo[n][0] not in self.__visited and self.testRequirements(todo[n][1]):
+                            target, cost = todo[n][0], rupeeCost(todo[n][1])
+                            break
+        todo[:] = [entry for entry in todo if entry[0] not in self.__visited]
 
     def addItem(self, item, count=1, pickup=False):
         if item is None:
@@ -80,6 +101,7 @@ class Explorer:
             else:
                 value = 0 if item == "MAX_RUPEES" else int(item[7:]) * count
             self.__inventory["RUPEES"] = self.__inventory.get("RUPEES", 0) + value
+            self.__rupee_news = True
         elif item == WALLET and BUY.wallets and pickup:
             self.__pending_wallets += count
         elif item in RUPOORS and pickup:
@@ -87,12 +109,16 @@ class Explorer:
             loss = RUPOORS[item] * count
             self.__inventory["RUPEES_SPENT"] = self.__inventory.get("RUPEES_SPENT", 0) + loss
             self.__inventory["RUPOOR_LOSS"] = self.__inventory.get("RUPOOR_LOSS", 0) + loss
+            self.__rupee_news = True
             self.__inventory[item] = self.__inventory.get(item, 0) + count
         elif item.startswith("KEYRING"):
             # A key ring is all the small keys of its dungeon
             key = "KEY" + item[7:]
             self.__inventory[key] = self.__inventory.get(key, 0) + KEYRING_SIZE[int(item[7:])] * count
+            self.__news = True
         else:
+            if item not in self.__inventory or item in COUNTED:
+                self.__news = True
             self.__inventory[item] = self.__inventory.get(item, 0) + count
 
     def testRequirements(self, req):

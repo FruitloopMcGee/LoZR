@@ -118,10 +118,14 @@ class AND:
         return AND(*(f(item) for item in self.__items), *(child.copyWithModifiedItemNames(f) for child in self.__children))
 
 
+COUNTED = set()  # the items some requirement needs more than one of (explorer.py: of the others only the first one opens anything)
+
+
 class COUNT:
     __slots__ = ('__item', '__amount')
 
     def __init__(self, item: str, amount: int) -> None:
+        COUNTED.add(item)
         self.__item = item
         self.__amount = amount
 
@@ -144,6 +148,7 @@ class COUNTS:
     __slots__ = ('__items', '__amount')
 
     def __init__(self, items, amount):
+        COUNTED.update(items)
         self.__items = items
         self.__amount = amount
 
@@ -170,6 +175,7 @@ class FOUND:
     __slots__ = ('__item', '__amount')
 
     def __init__(self, item: str, amount: int) -> None:
+        COUNTED.update((item, "%s_USED" % item))
         self.__item = item
         self.__amount = amount
 
@@ -243,18 +249,25 @@ class BUY:
         return self
 
 
+_rupee_costs = {}  # id of an AND or OR -> it (so its id stays its own), its cost
+
+
 def rupeeCost(req) -> int:
     """The rupees a requirement spends (its BUY parts)."""
     if isinstance(req, BUY):
         return req.amount
     if isinstance(req, (AND, OR)):
-        return sum(rupeeCost(child) for child in req._children())
+        known = _rupee_costs.get(id(req))
+        if known is None:
+            known = _rupee_costs[id(req)] = req, sum(rupeeCost(child) for child in req._children())
+        return known[1]
     return 0
 
 
 class RequirementsSettings:
     def __init__(self, options):
         BUY.configure(options)
+        _rupee_costs.clear()
         self.bush = OR(SWORD, MAGIC_POWDER, MAGIC_ROD, POWER_BRACELET, BOOMERANG)
         self.pit_bush = OR(SWORD, MAGIC_POWDER, MAGIC_ROD, BOOMERANG, BOMB) # unique
         self.attack = OR(SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG)

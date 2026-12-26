@@ -191,6 +191,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.bank3f.addBank3F(rom)
     patches.rupees.addRupeeColors(rom)
     patches.rupees.instantCount(rom)
+    patches.wallets.addPouch(rom)
     if settings.wallets:
         patches.wallets.addWallets(rom)
     patches.core.removeGhost(rom)
@@ -267,7 +268,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     # patches.reduceRNG.slowdownThreeOfAKind(rom)
     patches.reduceRNG.fixHorseHeads(rom)
     progress.report(78, "Placing items in the ROM")
-    patches.bomb.onlyDropBombsWhenHaveBombs(rom)
+    patches.bomb.bombDropsNeedBag(rom)
     patches.colorBook.fixColorBook(rom)
     patches.aesthetics.noSwordMusic(rom)
     patches.aesthetics.reduceMessageLengths(rom, rnd)

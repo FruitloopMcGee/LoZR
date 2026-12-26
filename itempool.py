@@ -84,6 +84,12 @@ def startsWithGoldenLeaves(settings):
     return settings.goldenleaves and settings.overworld in ("normal", "nodungeons")
 
 
+# The rupees of a seed with checks in pots, bushes, rocks or enemies, which add hundreds of junk items (the other ones are
+# refills). Without wallets, no max rupees nor 1s and 5s
+RUPEE_SET = {MAX_RUPEES: 2, RUPEES_999: 4, RUPEES_500: 8, RUPEES_200: 12, RUPEES_100: 20, RUPEES_50: 100, RUPEES_20: 50, RUPEES_5: 20, RUPEES_1: 1}
+REFILLS = {BOMBS_10: 10, SINGLE_ARROW: 5, ARROWS_10: 10, MAGIC_POWDER: 10, MEDICINE: 1}  # and how likely each is
+
+
 def rupeeValue(item, wallets):
     """What a rupee item counts for in the pool's rupees: with wallets, no more than the small wallet holds (the logic
     counts a rupee found before a bigger wallet so: explorer.py)."""
@@ -99,6 +105,7 @@ class ItemPool:
         self.__rupee_floor = max(1600, 100 + sum(rupeeCost(req) for location in logic.location_list for target, req in location.connections))
         self.__rupoor_loss = 0
         self.__wallets = bool(settings.wallets)
+        self.__refills = None  # (__rupeeSet) how many rupees became refills
         self.__setup(logic, settings, rnd)
         self.__fixedSpots(logic, settings)
 
@@ -153,7 +160,7 @@ class ItemPool:
         for item, count in need.items():
             for _ in range(count - self.get(item)):
                 if not self.__replaceJunk(settings, item, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, MEDICINE, RUPEES_20,
-                                                           RUPEES_50, RUPEES_100, BOMB, MAGIC_POWDER)):
+                                                           RUPEES_50, RUPEES_100, BOMBS_10, MAGIC_POWDER)):
                     raise RuntimeError("No room in the item pool for the %s of its fixed spots" % item)
 
     def __replaceJunk(self, settings, item, order):
@@ -427,7 +434,7 @@ class ItemPool:
                 self.add(item, amount)
                 required_item_count -= amount
             major_additions = [SWORD, FEATHER, HOOKSHOT, BOW, BOMB, MAGIC_POWDER, MAGIC_ROD, PEGASUS_BOOTS, POWER_BRACELET, SHIELD, BOOMERANG]
-            minor_additions = [BOMB, MAGIC_POWDER, BLUE_TUNIC, RED_TUNIC, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, MAX_POWDER_UPGRADE, MEDICINE]
+            minor_additions = [BOMBS_10, MAGIC_POWDER, BLUE_TUNIC, RED_TUNIC, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, MAX_POWDER_UPGRADE, MEDICINE]
             junk_items = [RUPEES_100, RUPEES_20, RUPEES_50, SEASHELL, GEL, MESSAGE]
             max_counts = {BLUE_TUNIC: 1, RED_TUNIC: 1, MAX_ARROWS_UPGRADE: 1, MAX_BOMBS_UPGRADE: 1, MAX_POWDER_UPGRADE: 1, MEDICINE: 1, SWORD: 2, MESSAGE: 1}
             for n in range(3):
@@ -525,12 +532,15 @@ class ItemPool:
             if not self.__replaceJunk(settings, SILVER_ARROWS, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL, RUPEES_20, RUPEES_50, HEART_PIECE)):
                 raise RuntimeError("Not enough junk items for the silver arrows with these settings")
 
+        if logic.world_setup.pots or logic.world_setup.enemies:
+            self.__rupeeSet(settings, rnd)
+
         # Traps: a share of the junk (few 10%, many 25%), as much of it as can go. TRAP_DAMAGE: a harmful trap of an
-        # enabled kind (patches/traps.py); a rupoor takes an amount of its level, rolled here (RUPOORS); what a minus drop
-        # takes is rolled once it has its spot (patches/traps.py rollMinusDrops)
+        # enabled kind (patches/traps.py); the rupoors are drawn from a set (patches/traps.py rupoorSet), and once it is
+        # empty the junk stays; what a minus drop takes is rolled once it has its spot (patches/traps.py rollMinusDrops)
         trap_junk = (MESSAGE, SINGLE_ARROW, ARROWS_10, GEL, RUPEES_20, RUPEES_50, SEASHELL)
         trap_share = {'few': 0.10, 'many': 0.25}.get(settings.traps, 0)
-        trap_count = max(1, round(sum(self.get(junk) for junk in trap_junk) * trap_share)) if trap_share else 0
+        trap_count = max(1, round((sum(self.get(junk) for junk in trap_junk) + self.__spareRefills()) * trap_share)) if trap_share else 0
         kinds = []
         if patches.traps.harmKinds(settings):
             kinds.append(TRAP_DAMAGE)
@@ -539,24 +549,27 @@ class ItemPool:
         if settings.trapminus:
             kinds.append(MINUS_DROP)
         amount_names = {amount: name for name, amount in RUPOORS.items()}
+        rupees = {9999 if item == MAX_RUPEES else int(item[7:]): count for item, count in self.__pool.items() if item in RUPEE_SET}
+        rupoors = patches.traps.rupoorSet(settings, rupees) if TRAP_RUPEES in kinds and trap_count else []
+        rnd.shuffle(rupoors)
         # (Casual: the rupoors take no more than the rupees over the floor, which then grows by them: __canTakeRupee)
         for n in range(trap_count if kinds else 0):
             kind = kinds[n % len(kinds)]
             if kind == TRAP_RUPEES:
-                amounts = patches.traps.rupoorAmounts(settings)
-                amount = rnd.choice(amounts)
+                if not rupoors:
+                    continue
+                amount = rupoors.pop()
                 if settings.logic == 'casual':
                     spare = self.__rupees() - self.__rupee_floor - self.__rupoor_loss
                     if amount > spare:
-                        amount = max((a for a in amounts if a <= spare), default=None)
+                        rupoors.insert(0, amount)
+                        amount = max((a for a in rupoors if a <= spare), default=None)
+                        if amount is not None:
+                            rupoors.remove(amount)
                     if amount is None:
-                        if TRAP_DAMAGE not in kinds:
-                            break
-                        kind = TRAP_DAMAGE
-                    else:
-                        self.__rupoor_loss += amount
-                if kind == TRAP_RUPEES:
-                    kind = amount_names[amount]
+                        continue
+                    self.__rupoor_loss += amount
+                kind = amount_names[amount]
             if not self.__replaceJunk(settings, kind, trap_junk):
                 break
 
@@ -587,8 +600,35 @@ class ItemPool:
         if settings.logic == 'casual':
             self.remove("SWITCH7B_RANGE", self.get("SWITCH7B_RANGE"))
 
+    def __rupeeSet(self, settings, rnd):
+        """RUPEE_SET in the place of the rupees (as many of it as there are, drawn), and refills for the rest: as long as the
+        rupees still pay for everything"""
+        old = {item: count for item, count in self.__pool.items() if item in RUPEE_SET and count > 0}
+        room = sum(old.values())
+        new = [item for item, count in RUPEE_SET.items() for _ in range(count)
+               if settings.wallets or item not in (MAX_RUPEES, RUPEES_5, RUPEES_1)]
+        rnd.shuffle(new)
+        for item, count in old.items():
+            self.remove(item, count)
+        for item in new[:room]:
+            self.add(item)
+        self.__refills = {}
+        for _ in range(room - len(new)):
+            if self.__rupees() < self.__rupee_floor:
+                self.add(RUPEES_50)
+                continue
+            item = rnd.choices(list(REFILLS), list(REFILLS.values()))[0]
+            self.add(item)
+            self.__refills[item] = self.__refills.get(item, 0) + 1
+
+    def __spareRefills(self):
+        # (__rupeeSet's that are no trap_junk: they count for the traps' share, as the rupees they came from did)
+        return sum(count for item, count in (self.__refills or {}).items() if item not in (SINGLE_ARROW, ARROWS_10))
+
     def __randomizeRupees(self, options, rnd):
         # Remove rupees from the item pool and replace them with other items to create more variety
+        if self.__refills is not None:  # (done: __rupeeSet)
+            return
         rupee_item = []
         rupee_item_count = []
         for k, v in self.__pool.items():
@@ -602,7 +642,7 @@ class ItemPool:
             # (only while the rupees left still pay for everything: __canTakeRupee)
             if not any(self.get(item) > 0 and self.__canTakeRupee(item) for item in rupee_item):
                 break
-            new_item = rnd.choices((BOMB, SINGLE_ARROW, ARROWS_10, MAGIC_POWDER, MEDICINE), (10, 5, 10, 10, 1))[0]
+            new_item = rnd.choices((BOMBS_10, SINGLE_ARROW, ARROWS_10, MAGIC_POWDER, MEDICINE), (10, 5, 10, 10, 1))[0]
             while True:
                 remove_item = rnd.choices(rupee_item, rupee_item_count)[0]
                 if self.get(remove_item) > 0 and self.__canTakeRupee(remove_item):

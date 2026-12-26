@@ -544,7 +544,7 @@ def reduceMessageLengths(rom, rnd):
     rom.texts[0x1e] = formatText("...You're so cute! I'll give you a 7 {RUPEE} discount!")
     rom.texts[0x2d] = formatText("{ARROWS_10}\n10 {RUPEES}!", ask="Buy  Don't")
     rom.texts[0x32] = formatText("{SHIELD}\n20 {RUPEES}!", ask="Buy  Don't")
-    rom.texts[0x33] = formatText("Ten {BOMB}\n10 {RUPEES}", ask="Buy  Don't")
+    rom.texts[0x33] = formatText("{BOMBS_10}\n10 {RUPEES}", ask="Buy  Don't")
     rom.texts[0x3d] = formatText("It's a {SHIELD}! There is space for your name!")
     rom.texts[0x42] = formatText("It's 30 {RUPEES}! You can play the game three more times with this!")
     rom.texts[0x44] = formatText("You got a {TRADING_ITEM_YOSHI_DOLL}! Recently, he seems to be showing up in many games!")

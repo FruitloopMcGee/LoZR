@@ -321,8 +321,13 @@ WalletItemMessage:
     jr   .message
 .new:
     sub  $72
+    cp   $7F - $72
+    jr   z, .most
     jr   z, .wallet
     add  a, $02             ; $73-$75: messages 3-5
+    jr   .message
+.most:
+    ld   a, 11
     jr   .message
 .wallet:
     ld   a, [wWallet]
@@ -362,6 +367,7 @@ ItemMessages:
     dw   M"You got 100 rupees!"    ; $1D
     dw   M"You got 200 rupees!"    ; $1E
     dw   M"You got 500 rupees!"    ; $1F
+    dw   M"You got 999 rupees!"    ; $7F
 
 ; draws a dropped rupee (03:60A4). Each one is worth 1, 5 or 20 (a roll the first time it shows, kept
 ; in wEntitiesPrivateState2Table as $A0 + n).

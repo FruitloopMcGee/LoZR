@@ -230,7 +230,7 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw ChestWithItem     ; CHEST_FEATHER
     dw ChestWithItem     ; CHEST_SHOVEL
     dw ChestMagicPowder  ; CHEST_MAGIC_POWDER_BAG
-    dw ChestBomb         ; CHEST_BOMB
+    dw Give10Bombs       ; CHEST_BOMB: a pack, it only fills the bomb bag
     dw ChestSword        ; CHEST_SWORD
     dw Flippers          ; CHEST_FLIPPERS
     dw NoItem            ; CHEST_MAGNIFYING_LENS
@@ -347,7 +347,7 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw TrapRupees ; $7C
     dw TrapRupees ; $7D
     dw TrapRupees ; $7E
-    dw NoItem ; $7F
+    dw AddRupees999 ; $7F RUPEES_999
     dw PieceOfHeart     ; Heart piece
     dw GiveBowwow
     dw Give10Arrows
@@ -385,6 +385,7 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw GiveTradeItem12
     dw GiveTradeItem13
     dw GiveTradeItem14
+    dw GiveBombBag ; $A5 BOMB
 
 NoItem:
     ret
@@ -413,7 +414,24 @@ ChestIncreaseItemLevel:
 DoNotIncreaseItemLevel:
     jp   ChestWithItem
 
-ChestBomb:
+GiveBombBag:
+    ; The bombs to use, and 10 of them, whatever was counted before: without the bag, packs and drops are lost (as rupees are
+    ; without a wallet)
+    ld   d, $10
+    ld   hl, $DB00 ; the inventory
+.slot:
+    ld   a, [hl+]
+    cp   $02 ; bombs: he has one already
+    jr   z, Give10Bombs
+    dec  d
+    jr   nz, .slot
+    ld   a, $10
+    ld   [$DB4D], a
+    ld   d, $02 ; bombs
+    call $3E6B ; Give Inventory
+    ret
+
+Give10Bombs:
     ld   a, [$DB4D] ; bomb count
     add  a, $10
     daa
@@ -423,7 +441,7 @@ ChestBomb:
     ld   a, [hl]
 .bombsNotFull:
     ld   [$DB4D], a
-    jp   ChestWithItem
+    ret
 
 ChestBow:
     ld   a, [$DB45]
@@ -756,6 +774,11 @@ AddRupees200:
     ld   h, $C8
     jr   AddRupees
 
+AddRupees999:
+    ld   a, $03
+    ld   h, $E7
+    jr   AddRupees
+
 AddRupees500:
     ld   a, $01
     ld   h, $F4
@@ -915,7 +938,7 @@ UpgradeMaxPowder:
     ret
 
 UpgradeMaxBombs:
-    ; Progressive: found before the bombs, it gives them too (Give Inventory skips an item Link has)
+    ; Progressive: found before the bomb bag, it gives that too (Give Inventory skips an item Link has)
     ld   d, $02 ; bombs
     call $3E6B ; Give Inventory
     ld   a, $60
@@ -1306,6 +1329,7 @@ ItemSpriteTable:
     db $48, $1C        ; RUPOOR_500
     db $48, $1C        ; RUPOOR_999
     db $48, $1C        ; RUPOOR_ALL
+    db $30, $1A        ; RUPEES_999 (white with a pink edge)
 
 LargeItemSpriteTable:
     db $AC, $02, $AC, $22 ; heart piece
@@ -1345,6 +1369,7 @@ LargeItemSpriteTable:
     db $CC, $0D, $CE, $0D ; TradeItem12
     db $D0, $0D, $D2, $0D ; TradeItem13
     db $D4, $0D, $D6, $0D ; TradeItem14
+    db $44, $0A, $80, $05 ; bomb bag: a red pouch (the wallet's tile, patches/wallets.py) and a bomb
 
 ItemMessageTable:
     db $90, $3D, $89, $93, $94, $95, $96, $97, $98, $99, $9A, $9B, $9C, $9D, $D9, $A2
@@ -1363,20 +1388,16 @@ ItemMessageTable:
     ; $80
     db $4F, $C8, $CA, $CB, $E2, $E3, $E4, $CC, $CD, $2A, $2B, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $B8, $44, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
-    db $C9, $C9, $C9, $C9, $9D
+    db $C9, $C9, $C9, $C9, $9D, $C9
 
 SmallItem:
-    ; Item a, not given yet: carry: too small a thing for a text: rupees up to 100, rupoors up to 50, arrows, minus drops,
-    ; and bombs and powder when he has some already. Keeps bc
+    ; Item a, not given yet: carry: too small a thing for a text: rupees up to 100, rupoors up to 50, arrows, bombs, minus
+    ; drops, and powder when he has some already. Keeps bc
     cp   MINUS_FIRST
     ccf
     ret  c
-    ld   e, $0C
     cp   $09 ; powder
-    jr   z, .owned
-    ld   e, $02
-    cp   $0A ; bombs
-    jr   z, .owned
+    jr   z, .powder
     ld   d, a
     ld   hl, .small
 .item:
@@ -1387,7 +1408,8 @@ SmallItem:
     jr   nz, .item
     scf
     ret
-.owned:
+.powder:
+    ld   e, $0C
     ld   hl, $DB00 ; the inventory
     ld   d, $10
 .slot:
@@ -1402,7 +1424,7 @@ SmallItem:
 .small:
     db   $1B, $1C, $1D, $73, $74 ; 50, 20, 100, 1 and 5 rupees
     db   $68, $77, $78, $79 ; rupoors: 50, 1, 5, 20
-    db   $82, $83, $00 ; arrows
+    db   $82, $83, $0A, $00 ; arrows, bombs
 
 GiveItemTakenUp:
 #IF TREE_REDRAW

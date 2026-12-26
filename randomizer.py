@@ -5,7 +5,7 @@ import zipfile
 import os
 import binascii
 from datetime import datetime
-from typing import Optional, List, Dict, Tuple
+from typing import Optional, List, Dict, Tuple, FrozenSet
 
 import explorer
 from logic.requirements import rupeeCost
@@ -210,6 +210,8 @@ class ItemPlacer:
         self._collected_needs = collectedNeeds(logic)
         self._item_pool: Dict[str, int] = {}
         self._spots: List[locations.itemInfo.ItemInfo] = []
+        self._fits: Dict[str, int] = {}  # item -> how many of the spots take it (kept with addSpot, removeSpot: seeds can have 2000)
+        self.__spot_info: Dict[int, Tuple[Tuple[int, int, str], FrozenSet[str]]] = {}  # (canStillPlaceItemPool)
         self._accessibility: str = accessibility
 
     def addItem(self, item: str, count: int = 1) -> None:
@@ -228,9 +230,13 @@ class ItemPlacer:
 
     def addSpot(self, spot: locations.itemInfo.ItemInfo) -> None:
         self._spots.append(spot)
+        for option in spot.getOptions():
+            self._fits[option] = self._fits.get(option, 0) + 1
 
     def removeSpot(self, spot: locations.itemInfo.ItemInfo) -> None:
         self._spots.remove(spot)
+        for option in spot.getOptions():
+            self._fits[option] -= 1
 
     def run(self, rnd: random.Random) -> None:
         raise NotImplementedError()
@@ -301,18 +307,18 @@ class ItemPlacer:
             if s.location.dungeon is not None:
                 return 0, 0, s.nameId
             return len(s.getOptions()), 0, s.nameId
-        spots.sort(key=scoreSpot)
-
-        item_spot_count: Dict[str, int] = {}
+        info = self.__spot_info
         for spot in spots:
-            for option in spot.getOptions():
-                item_spot_count[option] = item_spot_count.get(option, 0) + 1
+            if id(spot) not in info:
+                info[id(spot)] = scoreSpot(spot), frozenset(spot.getOptions())
+        spots.sort(key=lambda s: info[id(s)][0])
+        item_spot_count = self._fits
 
         item_priority_order = [item for item in item_pool.keys()]
         item_priority_order.sort(key=lambda item: item_spot_count.get(item, 0))
 
         for spot in spots:
-            options = set(spot.getOptions())
+            options = info[id(spot)][1]
             done = False
             for item in item_priority_order:
                 if item in options:
@@ -618,7 +624,7 @@ class ForwardItemPlacer(ItemPlacer):
         if req_items:
             if "RUPEES" in req_items:
                 req_items.remove("RUPEES")
-                for rup in [RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500]:
+                for rup in [RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500, RUPEES_999]:
                     if rup in self._item_pool:
                         req_items.append(rup)
         if not req_items:
@@ -628,11 +634,7 @@ class ForwardItemPlacer(ItemPlacer):
             print("Locations left: %d Considering now %d for %d items" % (len(self._spots), len(spots), len(req_items)))
         # An item with no spot to spare (traps: they do not go everywhere) takes an open spot of its own now: any other
         # item put there would leave it one spot short
-        fits: Dict[str, int] = {}
-        for spot in self._spots:
-            for option in spot.getOptions():
-                fits[option] = fits.get(option, 0) + 1
-        tight = [pool_item for pool_item, count in self._item_pool.items() if fits.get(pool_item, 0) <= count]
+        tight = [pool_item for pool_item, count in self._item_pool.items() if self._fits.get(pool_item, 0) <= count]
         tight = [pool_item for pool_item in tight if any(pool_item in spot.getOptions() for spot in spots)]
         if tight:
             req_items = sorted(tight)
