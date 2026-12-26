@@ -19,7 +19,7 @@ _NAMES = {
     OCARINA: "Ocarina",
     FEATHER: "Roc's Feather",
     SHOVEL: "Shovel",
-    MAGIC_POWDER: "Magic Powder",
+    MAGIC_POWDER: "Powder Bag",
     BOOMERANG: "Boomerang",
     ROOSTER: "Flying Rooster",
     HAMMER: "Hammer",
@@ -138,6 +138,8 @@ _NAMES = {
     ARROWS_10: "10 Arrows",
     SINGLE_ARROW: "Single Arrow",
     BOMBS_10: "10 Bombs",
+    POWDER_10: "10 Magic Powder",
+    HEARTS_3: "3 Hearts",
     MEDICINE: "Medicine",
 
     MAX_POWDER_UPGRADE: "Magic Powder upgrade",

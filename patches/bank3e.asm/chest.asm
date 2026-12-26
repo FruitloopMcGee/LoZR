@@ -96,32 +96,14 @@ MinusLook:
     ld   e, $09 ; powder
     cp   27
     jr   c, .item
-    ; a heart: as bushes and enemies drop them, or out of a chest; elsewhere a heart piece
-    ld   e, $80
-    ldh  a, [$FFEB]
-    cp   $07 ; ENTITY_CHEST_WITH_ITEM
-    jr   z, .heart
-    cp   $30 ; ENTITY_KEY_DROP_POINT
-    jr   nz, .item
-.heart:
-    xor  a
-    ldh  [$FFF1], a
-    ld   de, MinusHeartSprite
-    push bc
-    call $3C77 ; RenderActiveEntitySprite
-    pop  bc
-    jr   .done
+    ld   e, HEARTS_ITEM
 .item:
     ld   a, e
     ldh  [$FFF1], a
     call DrawItem
-.done:
     pop  af
     ldh  [$FFF1], a
     ret
-
-MinusHeartSprite:
-    db   $A8, $14 ; (03:5D36)
 #ENDIF
 DrawItem: ; as it is
 #IF TRAPS
@@ -131,6 +113,8 @@ DrawItem: ; as it is
 #ENDIF
 DrawPlain:
     ldh  a, [$FFF1] ; active sprite
+    cp   HEARTS_ITEM
+    jr   z, .heart
     and  $80
     jr   nz, .renderLargeItem
 
@@ -140,6 +124,18 @@ DrawPlain:
     call ChestSpriteOverride ; wallet.asm
     pop  bc
     call $3C77 ; RenderActiveEntitySprite
+    ret
+
+.heart: ; one, as bushes and enemies drop them
+    push af
+    xor  a
+    ldh  [$FFF1], a
+    ld   de, HeartSprite
+    push bc
+    call $3C77 ; RenderActiveEntitySprite
+    pop  bc
+    pop  af
+    ldh  [$FFF1], a
     ret
 
 .renderLargeItem:
@@ -167,6 +163,9 @@ DrawPlain:
     ld   a, $3e
     call $0AD2
     ret
+
+HeartSprite:
+    db   $A8, $14 ; (03:5D36)
 
 HeldUp:
     ; carry: Link holds what entity bc draws over his head: it is there (6 to 31 pixels over him, 8 to a side), and it counts
@@ -229,8 +228,8 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw ChestWithItem     ; CHEST_OCARINA
     dw ChestWithItem     ; CHEST_FEATHER
     dw ChestWithItem     ; CHEST_SHOVEL
-    dw ChestMagicPowder  ; CHEST_MAGIC_POWDER_BAG
-    dw Give10Bombs       ; CHEST_BOMB: a pack, it only fills the bomb bag
+    dw Give10Powder      ; CHEST_MAGIC_POWDER_BAG: 10, it only fills the powder bag
+    dw Give10Bombs       ; CHEST_BOMB: 10 likewise
     dw ChestSword        ; CHEST_SWORD
     dw Flippers          ; CHEST_FLIPPERS
     dw NoItem            ; CHEST_MAGNIFYING_LENS
@@ -386,6 +385,8 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw GiveTradeItem13
     dw GiveTradeItem14
     dw GiveBombBag ; $A5 BOMB
+    dw GivePowderBag ; $A6 MAGIC_POWDER
+    dw Give3Hearts ; $A7 HEARTS_3
 
 NoItem:
     ret
@@ -414,33 +415,68 @@ ChestIncreaseItemLevel:
 DoNotIncreaseItemLevel:
     jp   ChestWithItem
 
-GiveBombBag:
-    ; The bombs to use, and 10 of them, whatever was counted before: without the bag, packs and drops are lost (as rupees are
-    ; without a wallet)
-    ld   d, $10
-    ld   hl, $DB00 ; the inventory
+HasInventory:
+    ; z: Link has the inventory's item d. Keeps bc, d
+    ld   hl, $DB00
+    ld   e, $10
 .slot:
     ld   a, [hl+]
-    cp   $02 ; bombs: he has one already
-    jr   z, Give10Bombs
-    dec  d
+    cp   d
+    ret  z
+    dec  e
     jr   nz, .slot
-    ld   a, $10
-    ld   [$DB4D], a
-    ld   d, $02 ; bombs
+    inc  e ; (nz)
+    ret
+
+GivePowderBag:
+    ld   a, $0B ; the powder's tiles
+    ldh  [$FFA5], a
+    ld   d, $0C
+    call HasInventory
+    ld   hl, $DB4C
+    jr   GiveBag
+GiveBombBag:
+    ld   d, $02
+    call HasInventory
+    ld   hl, $DB4D
+GiveBag:
+    ; The bombs or the powder to use (d), and 10 of it, whatever was counted (hl) before: without the bag, packs and drops are
+    ; lost (as rupees are without a wallet). z: he has the bag already
+    jr   z, Give10
+    ld   [hl], $10
     call $3E6B ; Give Inventory
     ret
 
+Give10Powder:
+    ld   hl, $DB4C
+    jr   Give10
 Give10Bombs:
-    ld   a, [$DB4D] ; bomb count
+    ld   hl, $DB4D
+Give10:
+    ld   a, [hl]
     add  a, $10
     daa
-    ld   hl, $DB77 ; max bombs
-    cp   [hl]
-    jr   c, .bombsNotFull
+    ld   e, a
+    push hl
+    ld   a, l
+    add  a, $DB76 - $DB4C ; the most he can carry
+    ld   l, a
     ld   a, [hl]
-.bombsNotFull:
-    ld   [$DB4D], a
+    pop  hl
+    cp   e
+    jr   c, .full
+    ld   a, e
+.full:
+    ld   [hl], a
+    ret
+
+Give3Hearts:
+    ld   a, [$DB93]
+    add  a, HEARTS_HEAL
+    jr   nc, .heal
+    ld   a, $FF
+.heal:
+    ld   [$DB93], a
     ret
 
 ChestBow:
@@ -449,24 +485,6 @@ ChestBow:
     jp   nc, ChestWithItem
     ld   a, $20
     ld   [$DB45], a
-    jp   ChestWithItem
-
-ChestMagicPowder:
-    ; Reset the toadstool state
-    ld   a, $0B
-    ldh  [$FFA5], a
-    xor  a
-    ld   [$DB4B], a ; has toadstool
-
-    ld   a, [$DB4C] ; powder count
-    add  a, $10
-    daa
-    ld   hl, $DB76 ; max powder
-    cp   [hl]
-    jr   c, .magicPowderNotFull
-    ld   a, [hl]
-.magicPowderNotFull:
-    ld   [$DB4C], a
     jp   ChestWithItem
 
 
@@ -928,21 +946,20 @@ FinishGivingArrows:
 UpgradeMaxPowder:
     ld   a, $40
     ld   [$DB76], a
-    ; If we have no powder, we should not increase the current amount, as that would prevent
-    ; The toadstool from showing up.
-    ld   a, [$DB4C]
-    and  a
-    ret  z
+    ld   d, $0C
+    call HasInventory
+    ret  nz ; (without the powder bag it only counts once he has it)
     ld   a, $40
     ld   [$DB4C], a
     ret
 
 UpgradeMaxBombs:
-    ; Progressive: found before the bomb bag, it gives that too (Give Inventory skips an item Link has)
-    ld   d, $02 ; bombs
-    call $3E6B ; Give Inventory
     ld   a, $60
     ld   [$DB77], a
+    ld   d, $02
+    call HasInventory
+    ret  nz ; (without the bomb bag it only counts once he has it)
+    ld   a, $60
     ld   [$DB4D], a
     ret
 
@@ -1370,6 +1387,8 @@ LargeItemSpriteTable:
     db $D0, $0D, $D2, $0D ; TradeItem13
     db $D4, $0D, $D6, $0D ; TradeItem14
     db $44, $0A, $80, $05 ; bomb bag: a red pouch (the wallet's tile, patches/wallets.py) and a bomb
+    db $44, $0B, $84, $0C ; powder bag: a blue one and the powder
+    db $A8, $04, $FF, $00 ; 3 hearts (DrawPlain: one sprite)
 
 ItemMessageTable:
     db $90, $3D, $89, $93, $94, $95, $96, $97, $98, $99, $9A, $9B, $9C, $9D, $D9, $A2
@@ -1388,16 +1407,14 @@ ItemMessageTable:
     ; $80
     db $4F, $C8, $CA, $CB, $E2, $E3, $E4, $CC, $CD, $2A, $2B, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $B8, $44, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
-    db $C9, $C9, $C9, $C9, $9D, $C9
+    db $C9, $C9, $C9, $C9, $9D, $C9, $C9, $C9
 
 SmallItem:
-    ; Item a, not given yet: carry: too small a thing for a text: rupees up to 100, rupoors up to 50, arrows, bombs, minus
-    ; drops, and powder when he has some already. Keeps bc
+    ; Item a, not given yet: carry: too small a thing for a text: rupees up to 100, rupoors up to 50, arrows, bombs, powder,
+    ; hearts, minus drops. Keeps bc
     cp   MINUS_FIRST
     ccf
     ret  c
-    cp   $09 ; powder
-    jr   z, .powder
     ld   d, a
     ld   hl, .small
 .item:
@@ -1408,23 +1425,10 @@ SmallItem:
     jr   nz, .item
     scf
     ret
-.powder:
-    ld   e, $0C
-    ld   hl, $DB00 ; the inventory
-    ld   d, $10
-.slot:
-    ld   a, [hl+]
-    cp   e
-    scf
-    ret  z
-    dec  d
-    jr   nz, .slot
-    and  a
-    ret
 .small:
     db   $1B, $1C, $1D, $73, $74 ; 50, 20, 100, 1 and 5 rupees
     db   $68, $77, $78, $79 ; rupoors: 50, 1, 5, 20
-    db   $82, $83, $0A, $00 ; arrows, bombs
+    db   $82, $83, $0A, $09, HEARTS_ITEM, $00 ; arrows, bombs, powder, hearts
 
 GiveItemTakenUp:
 #IF TREE_REDRAW

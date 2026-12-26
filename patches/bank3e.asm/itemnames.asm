@@ -33,7 +33,7 @@ ItemNamePointers:
     dw M"Got the {OCARINA}"
     dw M"Got the {FEATHER}"
     dw M"Got the {SHOVEL}"
-    dw M"Got {MAGIC_POWDER}"
+    dw M"Got {POWDER_10}"
     dw M"Got {BOMBS_10}"
     dw M"Got a {SWORD}"
     dw M"Got the {FLIPPERS}"
@@ -195,6 +195,8 @@ ItemNamePointers:
     dw M"You've got the {TRADING_ITEM_SCALE}"
     dw M"You've got the {TRADING_ITEM_MAGNIFYING_GLASS}"
     dw M"Got the {BOMB}!"
+    dw M"Got the {MAGIC_POWDER}!"
+    dw M"Got {HEARTS_3}"
 
 ShopItemNamePointers:
     dw M"{POWER_BRACELET}"
@@ -206,7 +208,7 @@ ShopItemNamePointers:
     dw M"{OCARINA}"
     dw M"{FEATHER}"
     dw M"{SHOVEL}"
-    dw M"{MAGIC_POWDER}"
+    dw M"{POWDER_10}"
     dw M"{BOMBS_10}"
     dw M"{SWORD}"
     dw M"{FLIPPERS}"
@@ -368,6 +370,8 @@ ShopItemNamePointers:
     dw M"{TRADING_ITEM_SCALE}"
     dw M"{TRADING_ITEM_MAGNIFYING_GLASS}"
     dw M"{BOMB}"
+    dw M"{MAGIC_POWDER}"
+    dw M"{HEARTS_3}"
 
 ItemNameNone:
     db m"NONE", $ff

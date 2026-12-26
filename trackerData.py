@@ -249,7 +249,7 @@ BINGO_ICONS = (
     (r"Ballad of the Wind Fish", "song1", ""), (r"Manbo's Mambo", "song2", ""), (r"Frog's Song", "song3", ""),
     (r"Map and Compass in (.+)", "map+compass", lambda m: DUNGEON_NUMBERS.get(m[1], "")),
     (r"(\d+) Secret Seashells", "seashell", r"\1"), (r"(\d+) (?:of the )?Golden Leaves", "leaf", r"\1"),
-    (r"Bombs? upgrade", "bomb", "+"), (r"Arrow upgrade", "bow", "+"), (r"Magic Powder upgrade", "powder", "+"),
+    (r"Bombs? upgrade", "bomb", "+"), (r"Arrow upgrade", "bow", "+"), (r"Powder upgrade", "powder", "+"),
     (r"at least (\d+) Heart Containers", "heartcontainer", r"\1"),
     (r"Have (\d+) or more rupees", "rupee", r"\1+"), (r"Have (\d+) or less rupees", "rupee", "\u2264" + r"\1"),
     (r"Collect (\d+) Maps", "map", r"\1"), (r"Collect (\d+) Compasses", "compass", r"\1"),

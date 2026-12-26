@@ -87,7 +87,13 @@ def startsWithGoldenLeaves(settings):
 # The rupees of a seed with checks in pots, bushes, rocks or enemies, which add hundreds of junk items (the other ones are
 # refills). Without wallets, no max rupees nor 1s and 5s
 RUPEE_SET = {MAX_RUPEES: 2, RUPEES_999: 4, RUPEES_500: 8, RUPEES_200: 12, RUPEES_100: 20, RUPEES_50: 100, RUPEES_20: 50, RUPEES_5: 20, RUPEES_1: 1}
-REFILLS = {BOMBS_10: 10, SINGLE_ARROW: 5, ARROWS_10: 10, MAGIC_POWDER: 10, MEDICINE: 1}  # and how likely each is
+REFILLS = {BOMBS_10: 10, SINGLE_ARROW: 5, ARROWS_10: 10, POWDER_10: 10, HEARTS_3: 10, MEDICINE: 1}  # and how likely each is
+
+
+def refills(settings):
+    """REFILLS of the seed: no hearts where nothing heals"""
+    noHearts = settings.hardmode in ('hero', 'ohko') or settings.hpmode == '5hit'
+    return {item: count for item, count in REFILLS.items() if item != HEARTS_3 or not noHearts}
 
 
 def rupeeValue(item, wallets):
@@ -160,7 +166,7 @@ class ItemPool:
         for item, count in need.items():
             for _ in range(count - self.get(item)):
                 if not self.__replaceJunk(settings, item, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, MEDICINE, RUPEES_20,
-                                                           RUPEES_50, RUPEES_100, BOMBS_10, MAGIC_POWDER)):
+                                                           RUPEES_50, RUPEES_100, BOMBS_10, POWDER_10, HEARTS_3)):
                     raise RuntimeError("No room in the item pool for the %s of its fixed spots" % item)
 
     def __replaceJunk(self, settings, item, order):
@@ -434,7 +440,7 @@ class ItemPool:
                 self.add(item, amount)
                 required_item_count -= amount
             major_additions = [SWORD, FEATHER, HOOKSHOT, BOW, BOMB, MAGIC_POWDER, MAGIC_ROD, PEGASUS_BOOTS, POWER_BRACELET, SHIELD, BOOMERANG]
-            minor_additions = [BOMBS_10, MAGIC_POWDER, BLUE_TUNIC, RED_TUNIC, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, MAX_POWDER_UPGRADE, MEDICINE]
+            minor_additions = [BOMBS_10, POWDER_10, BLUE_TUNIC, RED_TUNIC, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, MAX_POWDER_UPGRADE, MEDICINE]
             junk_items = [RUPEES_100, RUPEES_20, RUPEES_50, SEASHELL, GEL, MESSAGE]
             max_counts = {BLUE_TUNIC: 1, RED_TUNIC: 1, MAX_ARROWS_UPGRADE: 1, MAX_BOMBS_UPGRADE: 1, MAX_POWDER_UPGRADE: 1, MEDICINE: 1, SWORD: 2, MESSAGE: 1}
             for n in range(3):
@@ -613,11 +619,12 @@ class ItemPool:
         for item in new[:room]:
             self.add(item)
         self.__refills = {}
+        kinds = refills(settings)
         for _ in range(room - len(new)):
             if self.__rupees() < self.__rupee_floor:
                 self.add(RUPEES_50)
                 continue
-            item = rnd.choices(list(REFILLS), list(REFILLS.values()))[0]
+            item = rnd.choices(list(kinds), list(kinds.values()))[0]
             self.add(item)
             self.__refills[item] = self.__refills.get(item, 0) + 1
 
@@ -629,6 +636,7 @@ class ItemPool:
         # Remove rupees from the item pool and replace them with other items to create more variety
         if self.__refills is not None:  # (done: __rupeeSet)
             return
+        kinds = refills(options)
         rupee_item = []
         rupee_item_count = []
         for k, v in self.__pool.items():
@@ -642,7 +650,7 @@ class ItemPool:
             # (only while the rupees left still pay for everything: __canTakeRupee)
             if not any(self.get(item) > 0 and self.__canTakeRupee(item) for item in rupee_item):
                 break
-            new_item = rnd.choices((BOMBS_10, SINGLE_ARROW, ARROWS_10, MAGIC_POWDER, MEDICINE), (10, 5, 10, 10, 1))[0]
+            new_item = rnd.choices(list(kinds), list(kinds.values()))[0]
             while True:
                 remove_item = rnd.choices(rupee_item, rupee_item_count)[0]
                 if self.get(remove_item) > 0 and self.__canTakeRupee(remove_item):

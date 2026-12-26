@@ -35,7 +35,7 @@ CATEGORY_COLORS = {
 JUNK = {
     RUPEES_1, RUPEES_5, RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500, RUPEES_999, MAX_RUPEES, SEASHELL, MESSAGE, GEL,
     HEART_PIECE, HEART_CONTAINER, BAD_HEART_CONTAINER, MEDICINE, RED_TUNIC, BLUE_TUNIC,
-    ARROWS_10, SINGLE_ARROW, BOMBS_10, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, MAX_POWDER_UPGRADE,
+    ARROWS_10, SINGLE_ARROW, BOMBS_10, POWDER_10, HEARTS_3, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, MAX_POWDER_UPGRADE,
 }
 
 
@@ -47,7 +47,7 @@ def category(item):
     if item == MINUS_DROP:  # (patches/traps.py rollMinusDrops: one that looks like junk where it has to)
         return None
     if item in MINUS_ITEMS:  # (as what it looks like)
-        item = {"BOMBS": BOMBS_10, "ARROWS": ARROWS_10, "POWDER": MAGIC_POWDER, "HEARTS": HEART_PIECE}[MINUS_ITEMS[item][0]]
+        item = {"BOMBS": BOMBS_10, "ARROWS": ARROWS_10, "POWDER": POWDER_10, "HEARTS": HEARTS_3}[MINUS_ITEMS[item][0]]
     if item in JUNK or item.startswith(("MAP", "COMPASS", "STONE_BEAK")):
         return None
     return CATEGORY_MAJOR  # important items, and traps (they pretend to be important)

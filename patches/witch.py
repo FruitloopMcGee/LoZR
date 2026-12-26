@@ -1,4 +1,6 @@
 from assembler import ASM
+from locations.constants import CHEST_ITEMS
+from locations.items import MAGIC_POWDER
 from roomEditor import RoomEditor
 
 
@@ -12,7 +14,7 @@ def updateWitch(rom):
     # Change what happens when you trade the toadstool with the witch
     #  Note that the 2nd byte of this code gets patched with the item to give from the witch.
     rom.patch(0x05, 0x08D4, 0x08F0, ASM("""
-        ld  e, $09 ; load the item to give the first time
+        ld  e, $%02X ; load the item to give the first time
 
         ; Get the room flags and mark the witch as done.
         ld  hl, $DAA2
@@ -21,7 +23,7 @@ def updateWitch(rom):
         set 4, [hl]
         set 5, [hl]
         jr  z, skip
-        ld  e, $09 ; give powder every time after the first time.
+        ld  e, $09 ; a powder pack every time after the first time.
 skip:
         ld  a, e
         ldh [hActiveEntitySpriteVariant], a
@@ -29,7 +31,7 @@ skip:
         rst 8
         ld  a, $03
         rst 8
-    """), fill_nop=True)
+    """ % CHEST_ITEMS[MAGIC_POWDER]), fill_nop=True)
 
     # Patch the toadstool to unload when you haven't delivered something to the witch yet.
     rom.patch(0x03, 0x1D4B, ASM("""

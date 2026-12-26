@@ -1122,6 +1122,8 @@ ItemSprite:
 .item:
     cp   MINUS_FIRST            ; (a minus drop: as what it takes)
     jr   nc, .minus
+    cp   HEARTS_ITEM
+    jr   z, .heart
     bit  7, a
     jr   nz, .large
     cp   $72                    ; the wallet: the one it gives
@@ -1169,6 +1171,7 @@ ItemSprite:
     ld   l, $09                 ; powder
     cp   27
     jr   c, .looks
+.heart:
     ld   a, $A8                 ; a heart (03:5D36)
     ld   [E_TEMP + 2], a
     ld   a, $14

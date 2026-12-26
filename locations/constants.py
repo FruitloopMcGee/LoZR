@@ -24,7 +24,7 @@ CHEST_ITEMS = {
     MAGIC_ROD: 0x04,
     PEGASUS_BOOTS: 0x05,
     OCARINA: 0x06,
-    FEATHER: 0x07, SHOVEL: 0x08, MAGIC_POWDER: 0x09, BOMBS_10: 0x0A, SWORD: 0x0B, FLIPPERS: 0x0C,
+    FEATHER: 0x07, SHOVEL: 0x08, POWDER_10: 0x09, BOMBS_10: 0x0A, SWORD: 0x0B, FLIPPERS: 0x0C,
     MAGNIFYING_LENS: 0x0D, MEDICINE: 0x10,
     TAIL_KEY: 0x11, ANGLER_KEY: 0x12, FACE_KEY: 0x13, BIRD_KEY: 0x14, GOLD_LEAF: 0x15,
     RUPEES_50: 0x1B, RUPEES_20: 0x1C, RUPEES_100: 0x1D, RUPEES_200: 0x1E, RUPEES_500: 0x1F,
@@ -173,8 +173,10 @@ CHEST_ITEMS = {
     TRADING_ITEM_SCALE: 0xA3,
     TRADING_ITEM_MAGNIFYING_GLASS: 0xA4,
     BOMB: 0xA5,
+    MAGIC_POWDER: 0xA6,
+    HEARTS_3: 0xA7,
 }
-MINUS_FIRST = 0xA6  # to 0xC3: 9 of bombs, of arrows, of powder, 3 of hearts (patches/traps.py, bank3e.asm/chest.asm)
+MINUS_FIRST = 0xA8  # to 0xC5: 9 of bombs, of arrows, of powder, 3 of hearts (patches/traps.py, bank3e.asm/chest.asm)
 CHEST_ITEMS.update({item: MINUS_FIRST + n for n, item in enumerate(MINUS_ITEMS)})
 GEL_DISGUISE_MIN = 0x51
 GEL_DISGUISE_MAX = 0x57

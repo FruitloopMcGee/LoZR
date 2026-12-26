@@ -126,6 +126,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.hearts.setConstants(settings)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
+    assembler.const("HEARTS_HEAL", 12 if settings.hardmode == "oracle" else 24)  # (8 a heart; half in Oracle, as its drops)
     assembler.const("SWORD_MAX_LEVEL", 4 if settings.swords4 else 2)
     mix = settings.goal == "mix"
     assembler.const("POT_CHECKS", 1 if logic.world_setup.pots or logic.world_setup.enemies else 0)  # patches/pots.py
@@ -268,7 +269,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     # patches.reduceRNG.slowdownThreeOfAKind(rom)
     patches.reduceRNG.fixHorseHeads(rom)
     progress.report(78, "Placing items in the ROM")
-    patches.bomb.bombDropsNeedBag(rom)
+    patches.bomb.dropsNeedBag(rom)
     patches.colorBook.fixColorBook(rom)
     patches.aesthetics.noSwordMusic(rom)
     patches.aesthetics.reduceMessageLengths(rom, rnd)
