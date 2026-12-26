@@ -48,7 +48,13 @@ class ItemInfo:
             if options.dungeon_maps != 'keysanity':
                 self.OPTIONS += [f"MAP{d}", f"COMPASS{d}"]
 
+        # Bomb packs go wherever arrows can
+        if "ARROWS_10" in self.OPTIONS:
+            self.OPTIONS += ["BOMBS_10"]
+
         # Wallets and the new rupees go wherever rupees can
+        if "RUPEES_500" in self.OPTIONS:
+            self.OPTIONS += ["RUPEES_999"]
         if getattr(options, "wallets", False) and "RUPEES_500" in self.OPTIONS:
             self.OPTIONS += ["WALLET", "RUPEES_1", "RUPEES_5", "MAX_RUPEES"]
 

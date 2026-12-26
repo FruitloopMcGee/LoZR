@@ -8,7 +8,7 @@ from patches import maze
 import dungeongen.dungeongen
 
 
-MULTI_CHEST_OPTIONS = [MAGIC_POWDER, BOMB, MEDICINE, RUPEES_50, RUPEES_20, RUPEES_100, RUPEES_200, RUPEES_500, SEASHELL, GEL, ARROWS_10, SINGLE_ARROW]
+MULTI_CHEST_OPTIONS = [MAGIC_POWDER, BOMBS_10, MEDICINE, RUPEES_50, RUPEES_20, RUPEES_100, RUPEES_200, RUPEES_500, SEASHELL, GEL, ARROWS_10, SINGLE_ARROW]
 MULTI_CHEST_WEIGHTS = [20,           20,   20,       50,        50,        20,         10,         5,          5,        20,  10,        10]
 
 # List of all the possible locations where we can place our starting house
@@ -376,6 +376,8 @@ def pickPots(settings, rnd):
         from locations.indoorSpots import INDOOR_SPOTS
         by_room = {}
         for room, x, y, kind, near in INDOOR_SPOTS:
+            if room == 0x2A9 and settings.evilshop:  # (Ulrira's house is the shop: patches/evilshop.py)
+                continue
             if kind == "bush" and settings.bowwow != "normal":
                 continue  # (the cave bushes are $DD objects, which the BowWow modes take away: patches/bowwow.py)
             by_room.setdefault(room, []).append((room, x, y, None, kind))

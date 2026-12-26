@@ -21,6 +21,8 @@ BuildItemMessageGo:
 .notRupoor:
 #ENDIF
 #IF WALLETS
+    cp   $7F
+    jp   z, WalletItemMessageFar
     cp   $1B ; the rupees say how many, in the same words
     jr   c, .notRupees
     cp   $20

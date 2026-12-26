@@ -1,13 +1,18 @@
-**New in v0.21**
-- Overworld trees (setting): 15 trees that stand on their own, and the two seashell trees, have a color while they hold a check. Ram one with the real boots, its item flies to Link and the color fades
-- Checks left in room (setting): the status bar counts them down, then shows a green check
-- Skip fishing (setting): buy the fisherman's 5 fish for 10 rupees each
-- Traps can look like dungeon items
-- Fairies, bombs and seashells hidden in trees fly to Link too
+**New in v0.22**
+- Bomb bag: you need it to use bombs, and the logic counts it. Bomb packs and drops only refill it, and are lost until you have it
+- Far fewer rupoors, and none of 1 or 5
+- Seeds with many checks get a set mix of rupees, with a new white and pink 999
+- Steer while dashing (setting): press to the side and Link runs diagonally
+- 47 more rocks and pots are checks
+- The beach monkey is gone for good once you knock him down
+- Seeds with many checks generate much faster
 
 **Fixed**
-- Bushes cut over a room line coming back
-- Shots vanishing as they start
-- Buying a shop's first item marking the second as done too
+- Every monster shows in full, with or without the free camera
+- RetroArch's run-ahead hiding monsters and restarting the music pack
+- Bushes over stairs losing their check
+- Stalfos landing in holes and walls
+- Blaino not glowing when he holds a check
+- A bomb drop landing on Link giving him bombs too early
 
-Install the new core for the tree colors and the checks left.
+Install the new core to see every monster in full.

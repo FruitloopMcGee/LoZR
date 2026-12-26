@@ -17,7 +17,7 @@ from assembler import ASM
 from patches import banks
 import assembler
 import patches.freecamera
-from locations.constants import CHEST_ITEMS, INVENTORY_MAP
+from locations.constants import CHEST_ITEMS, INVENTORY_MAP, MINUS_FIRST
 from locations.items import *
 
 TRAP_BANK = banks.TRAPS
@@ -36,15 +36,20 @@ RUPOORS_AT = 0x7F40      # the rupoors' amounts (2 bytes each), as RUPEE_STEPS: 
 LEVELS = {"off": 0, "easy": 1, "medium": 2, "hard": 3, "insane": 4, "random": 5}
 DAMAGE_KIND, FREEZE_KIND, INVERT_KIND, AMBUSH_KIND, LOCK_KIND = range(5)
 RUPEE_STEPS = (1, 5, 20, 50, 100, 200, 500, 999, 9999)  # (9999: all of them)
-RUPOOR_AMOUNTS = {"easy": (5, 20, 50), "medium": (20, 50, 100), "hard": (50, 100, 200), "insane": (100, 200, 500)}
+# The rupoors follow the seed's rupees: one can come for every RUPEES_A_RUPOOR rupees of its value (none of 1 or 5), up to the
+# level's biggest (else they took all the rupees of a seed with many checks)
+RUPEES_A_RUPOOR = 4
+RUPOOR_BIGGEST = {"easy": 50, "medium": 100, "hard": 200, "insane": 500, "random": 9999}
 
 
-def rupoorAmounts(settings):
-    """The amounts a rupoor of the level can take (itempool.py rolls one for each). Random: any, up to all the rupees
-    (Casual: 999)"""
-    if settings.traprupoor == "random":
-        return RUPEE_STEPS if settings.logic != "casual" else RUPEE_STEPS[:-1]
-    return RUPOOR_AMOUNTS[settings.traprupoor]
+def rupoorSet(settings, rupees):
+    """What the rupoors of the level take, one number for each a seed can have (itempool.py draws them). rupees: its rupees by
+    value (9999: max rupees). Random: up to all the rupees Link holds (Casual: 999)"""
+    biggest = RUPOOR_BIGGEST[settings.traprupoor]
+    if settings.logic == "casual":
+        biggest = min(biggest, 999)
+    return [amount for amount in RUPEE_STEPS if 20 <= amount <= biggest
+            for _ in range((rupees.get(amount, 0) + RUPEES_A_RUPOOR // 2) // RUPEES_A_RUPOOR)]
 
 
 def rollMinusDrops(spots, settings, rnd):
@@ -86,8 +91,8 @@ KEY_COUNTS = {1: (0xDA78, 0, 3), 5: (0xDA78, 3, 3), 3: (0xDA36, 0, 4), 8: (0xDA3
 # What a trap can look like: the items to own, those of the dungeons, and what Link picks up all the time
 LOOK_LIKE = {item: int(INVENTORY_MAP[item], 16) for item in (
     SWORD, POWER_BRACELET, SHIELD, BOW, HOOKSHOT, MAGIC_ROD, PEGASUS_BOOTS, OCARINA, FEATHER, SHOVEL, MAGIC_POWDER,
-    BOOMERANG)}
-LOOK_REFILLS = (RUPEES_20, BOMB, ARROWS_10, RUPEES_50, RUPEES_100, BOMB, ARROWS_10, RUPEES_20) * 2
+    BOOMERANG, BOMB)}
+LOOK_REFILLS = (RUPEES_20, BOMBS_10, ARROWS_10, RUPEES_50, RUPEES_100, BOMBS_10, ARROWS_10, RUPEES_20) * 2
 
 
 def dungeonLooks(item_list, settings):
@@ -139,7 +144,7 @@ def addTrapLooks(rom, item_list, seed, settings):
     for refill in refills:
         order = sorted(weights, key=lambda w: rnd.random() ** (1 / w[1]), reverse=True)
         ids = bytes(CHEST_ITEMS[item] for item, _ in order)
-        assert len(ids) + 2 <= LOOKS_SIZE and max(ids, default=0) < 0xA0
+        assert len(ids) + 2 <= LOOKS_SIZE and max(ids, default=0) < MINUS_FIRST
         data += (ids + bytes([0xFF, CHEST_ITEMS[refill]])).ljust(LOOKS_SIZE, b"\0")
     assert len(data) == 16 * LOOKS_SIZE
     bank = rom.banks[TRAP_BANK]
@@ -725,7 +730,7 @@ TrapLooks:
     ld   [hl], a
     push bc
     ld   hl, LOOK_OK
-    ld   b, $A0
+    ld   b, MINUS_FIRST         ; (the chest items before the minus drops)
     xor  a
 .clear:
     ld   [hl+], a

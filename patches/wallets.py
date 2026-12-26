@@ -47,6 +47,11 @@ def _tile(rom, index, data):
     rom.banks[0x3F][0x2800 + index * 0x10:0x2800 + index * 0x10 + len(data)] = data
 
 
+def addPouch(rom):
+    """The small wallet's picture, in every game: the bomb bag has it too (patches/bank3e.asm/chest.asm LargeItemSpriteTable)"""
+    _tile(rom, WALLET_TILE, createTileData(WALLET.strip("\n").replace(".", " "), " 123"))
+
+
 def addWallets(rom):
     asm = assembler.Assembler()
     asm.processFile(os.path.dirname(__file__), "wallets.asm", base_address=CODE_ADDR, bank=CODE_BANK)
@@ -58,9 +63,8 @@ def addWallets(rom):
         assert rom.banks[CODE_BANK][start:start + len(section.data)] == bytes(len(section.data)), "bank $38 is not free"
         rom.banks[CODE_BANK][start:start + len(section.data)] = section.data
 
-    # Sprites: the wallet (the rupees: patches/rupees.py)
+    # The golden wallet (the others: addPouch; the rupees: patches/rupees.py)
     wallet = createTileData(WALLET.strip("\n").replace(".", " "), " 123")
-    _tile(rom, WALLET_TILE, wallet)
     _tile(rom, WALLET_GOLD_TILE, remap(wallet, {1: 3, 2: 1, 3: 2}))
 
     # Bank 2: a call into bank $3E that comes back to bank 2 (the rst 8 trampoline returns to wCurrentBank, which is

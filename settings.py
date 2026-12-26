@@ -134,9 +134,9 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
 # [JSON] Creates a .json file with a little more information and meant for a computer to read.""")
             Setting('heartpiece', 'Items', 'h', 'Randomize heart pieces', default=True,
                 description='Includes heart pieces in the item pool'),
-            Setting('startitem1', 'Items', '_1', 'Starting item 1', options=[('', '', 'None'), ('SWORD', 's', 'Sword'), ('SHIELD', 'h', 'Shield'), ('POWER_BRACELET', 'p', 'Power Bracelet'), ('FEATHER', 'f', "Roc's Feather"), ('PEGASUS_BOOTS', 'b', 'Pegasus Boots'), ('BOMB', 'o', 'Bombs'), ('BOW', 'w', 'Bow'), ('HOOKSHOT', 'k', 'Hookshot'), ('MAGIC_ROD', 'r', 'Magic Rod'), ('BOOMERANG', 'g', 'Boomerang'), ('SHOVEL', 'v', 'Shovel'), ('MAGIC_POWDER', 'm', 'Magic Powder'), ('FLIPPERS', 'l', 'Flippers'), ('OCARINA', 'c', 'Ocarina')], default='',
+            Setting('startitem1', 'Items', '_1', 'Starting item 1', options=[('', '', 'None'), ('SWORD', 's', 'Sword'), ('SHIELD', 'h', 'Shield'), ('POWER_BRACELET', 'p', 'Power Bracelet'), ('FEATHER', 'f', "Roc's Feather"), ('PEGASUS_BOOTS', 'b', 'Pegasus Boots'), ('BOMB', 'o', 'Bomb bag'), ('BOW', 'w', 'Bow'), ('HOOKSHOT', 'k', 'Hookshot'), ('MAGIC_ROD', 'r', 'Magic Rod'), ('BOOMERANG', 'g', 'Boomerang'), ('SHOVEL', 'v', 'Shovel'), ('MAGIC_POWDER', 'm', 'Magic Powder'), ('FLIPPERS', 'l', 'Flippers'), ('OCARINA', 'c', 'Ocarina')], default='',
                 description="Start with this item. It's taken out of the item pool, and the logic counts it."),
-            Setting('startitem2', 'Items', '_2', 'Starting item 2', options=[('', '', 'None'), ('SWORD', 's', 'Sword'), ('SHIELD', 'h', 'Shield'), ('POWER_BRACELET', 'p', 'Power Bracelet'), ('FEATHER', 'f', "Roc's Feather"), ('PEGASUS_BOOTS', 'b', 'Pegasus Boots'), ('BOMB', 'o', 'Bombs'), ('BOW', 'w', 'Bow'), ('HOOKSHOT', 'k', 'Hookshot'), ('MAGIC_ROD', 'r', 'Magic Rod'), ('BOOMERANG', 'g', 'Boomerang'), ('SHOVEL', 'v', 'Shovel'), ('MAGIC_POWDER', 'm', 'Magic Powder'), ('FLIPPERS', 'l', 'Flippers'), ('OCARINA', 'c', 'Ocarina')], default='',
+            Setting('startitem2', 'Items', '_2', 'Starting item 2', options=[('', '', 'None'), ('SWORD', 's', 'Sword'), ('SHIELD', 'h', 'Shield'), ('POWER_BRACELET', 'p', 'Power Bracelet'), ('FEATHER', 'f', "Roc's Feather"), ('PEGASUS_BOOTS', 'b', 'Pegasus Boots'), ('BOMB', 'o', 'Bomb bag'), ('BOW', 'w', 'Bow'), ('HOOKSHOT', 'k', 'Hookshot'), ('MAGIC_ROD', 'r', 'Magic Rod'), ('BOOMERANG', 'g', 'Boomerang'), ('SHOVEL', 'v', 'Shovel'), ('MAGIC_POWDER', 'm', 'Magic Powder'), ('FLIPPERS', 'l', 'Flippers'), ('OCARINA', 'c', 'Ocarina')], default='',
                 description="Start with this item. It's taken out of the item pool, and the logic counts it."),
             Setting('pseudoboots', 'Items', '_b', 'Pseudo boots', default=False,
                 description='Double tap a direction to run, even without the Pegasus Boots. The logic still expects the real boots.'),
@@ -161,8 +161,7 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
 [Easy] 1 heart/s. [Medium] 2. [Hard] 4. [Insane] 8."""),
             Setting('traprupoor', 'Items', '-u', 'Rupoors', options=[('off', 'n', 'Off'), ('easy', '', 'Easy'), ('medium', 'm', 'Medium'), ('hard', 'h', 'Hard'), ('insane', 'i', 'Insane'), ('random', 'r', 'Random')], default='easy',
                 visible_if=['traps', 'few', 'many'],
-                description="""[Easy] 5-50. [Medium] 20-100. [Hard] 50-200. [Insane] 100-500. [Random] 1 to all (999 in Casual).
-Casual may need up to 100 farmed rupees."""),
+                description="""[Easy] 20-50. [Medium] 20-100. [Hard] 20-200. [Insane] 20-500. [Random] 20 to all (999 in Casual)."""),
             Setting('trapinvert', 'Items', '-i', 'Inverted controls traps', default=False,
                 visible_if=['traps', 'few', 'many'],
                 description='Directions flip for 20 seconds.'),
@@ -472,6 +471,9 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
                 description='''Double tap a direction to use an item without equipping it, once you own it.
 [Dash] Run with the Pegasus Boots.
 [Jump] While holding the shield, jump with Roc's Feather.''',
+                aesthetic=True),
+            Setting('steerdash', 'User options', '_S', 'Steer while dashing', default=False,
+                description='Press a direction to the side while you dash to run diagonally.',
                 aesthetic=True),
             Setting('fastwalk', 'User options', '_f', 'Faster walking', default=False,
                 description='Link walks a little faster (about 20%). Running and the Piece of Power stay the same.',

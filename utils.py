@@ -9,7 +9,7 @@ class Error(Exception):
 
 _NAMES = {
     SWORD: "Sword",
-    BOMB: "Bombs",
+    BOMB: "Bomb Bag",
     POWER_BRACELET: "Power Bracelet",
     SHIELD: "Shield",
     BOW: "Bow",
@@ -39,6 +39,7 @@ _NAMES = {
     RUPEES_100: "100 Rupees",
     RUPEES_200: "200 Rupees",
     RUPEES_500: "500 Rupees",
+    RUPEES_999: "999 Rupees",
     RUPEES_1: "1 Rupee",
     RUPEES_5: "5 Rupees",
     MAX_RUPEES: "Max Rupees",
@@ -136,6 +137,7 @@ _NAMES = {
     BOWWOW: "Bowwow",
     ARROWS_10: "10 Arrows",
     SINGLE_ARROW: "Single Arrow",
+    BOMBS_10: "10 Bombs",
     MEDICINE: "Medicine",
 
     MAX_POWDER_UPGRADE: "Magic Powder upgrade",

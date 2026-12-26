@@ -34,7 +34,7 @@ ItemNamePointers:
     dw M"Got the {FEATHER}"
     dw M"Got the {SHOVEL}"
     dw M"Got {MAGIC_POWDER}"
-    dw M"Got {BOMB}"
+    dw M"Got {BOMBS_10}"
     dw M"Got a {SWORD}"
     dw M"Got the {FLIPPERS}"
     dw ItemNameNone
@@ -151,7 +151,7 @@ ItemNamePointers:
     dw M"It's a trap!" ; 0x7c
     dw M"It's a trap!" ; 0x7d
     dw M"It's a trap!" ; 0x7e
-    dw ItemNameNone ; 0x7f
+    dw M"Got 999 {RUPEES}!" ; 0x7f
 
     dw M"Got the {HEART_PIECE}" ; 0x80
     dw M"Got the {BOWWOW}"
@@ -194,6 +194,7 @@ ItemNamePointers:
     dw M"You've got the {TRADING_ITEM_NECKLACE}"
     dw M"You've got the {TRADING_ITEM_SCALE}"
     dw M"You've got the {TRADING_ITEM_MAGNIFYING_GLASS}"
+    dw M"Got the {BOMB}!"
 
 ShopItemNamePointers:
     dw M"{POWER_BRACELET}"
@@ -206,7 +207,7 @@ ShopItemNamePointers:
     dw M"{FEATHER}"
     dw M"{SHOVEL}"
     dw M"{MAGIC_POWDER}"
-    dw M"{BOMB}"
+    dw M"{BOMBS_10}"
     dw M"{SWORD}"
     dw M"{FLIPPERS}"
     dw ItemNameNone
@@ -323,7 +324,7 @@ ShopItemNamePointers:
     dw M"Trap" ; 0x7c
     dw M"Trap" ; 0x7d
     dw M"Trap" ; 0x7e
-    dw ItemNameNone ; 0x7f
+    dw M"999 {RUPEES}" ; 0x7f
 
     dw M"{HEART_PIECE}" ; 0x80
     dw M"{BOWWOW}"
@@ -366,6 +367,7 @@ ShopItemNamePointers:
     dw M"{TRADING_ITEM_NECKLACE}"
     dw M"{TRADING_ITEM_SCALE}"
     dw M"{TRADING_ITEM_MAGNIFYING_GLASS}"
+    dw M"{BOMB}"
 
 ItemNameNone:
     db m"NONE", $ff

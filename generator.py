@@ -17,6 +17,9 @@ import patches.enemydrops
 import patches.pickups
 import patches.traps
 import patches.trees
+import patches.stalfos
+import patches.sprites
+import patches.monkey
 import patches.mystery
 import patches.bootsbreak
 import patches.pausescreen
@@ -141,6 +144,9 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     assembler.const("TREE_CHECKS", 1 if trees else 0)  # patches/trees.py
     assembler.const("TREE_REDRAW", 1 if trees and settings.treecolor != "off" else 0)
     assembler.const("TREE_BANK", patches.trees.TREE_BANK)
+    assembler.const("STALFOS_BANK", patches.stalfos.STALFOS_BANK)
+    assembler.const("ENTITY_SPRITES_BANK", patches.sprites.SPRITES_BANK)
+    assembler.const("MONKEY_BANK", patches.monkey.MONKEY_BANK)
     spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor, settings.treecolor))
     assembler.const("SPOT_COLORS", 1 if logic.world_setup.pots and spot_colored else 0)  # patches/spotcolors.py
     tile_colors = bool(settings.chestcolors or logic.world_setup.pots and spot_colored)
@@ -178,11 +184,14 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.owl.removeOwlEvents(rom)
     patches.enemies.fixArmosKnightAsMiniboss(rom)
     patches.enemies.enemyQoL(rom)
+    patches.stalfos.stalfosLanding(rom)
+    patches.monkey.onlyOnce(rom)
     patches.bank3e.addBank3E(rom, seed, settings)
     patches.pickups.addPickups(rom)
     patches.bank3f.addBank3F(rom)
     patches.rupees.addRupeeColors(rom)
     patches.rupees.instantCount(rom)
+    patches.wallets.addPouch(rom)
     if settings.wallets:
         patches.wallets.addWallets(rom)
     patches.core.removeGhost(rom)
@@ -259,7 +268,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     # patches.reduceRNG.slowdownThreeOfAKind(rom)
     patches.reduceRNG.fixHorseHeads(rom)
     progress.report(78, "Placing items in the ROM")
-    patches.bomb.onlyDropBombsWhenHaveBombs(rom)
+    patches.bomb.bombDropsNeedBag(rom)
     patches.colorBook.fixColorBook(rom)
     patches.aesthetics.noSwordMusic(rom)
     patches.aesthetics.reduceMessageLengths(rom, rnd)
@@ -491,6 +500,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.music.writeMusicPackTable(rom)
     if settings.freecamera:  # last: it copies the final overworld rooms
         patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, spots, chest_entries))
+    patches.sprites.moreSprites(rom, settings.freecamera)
     progress.report(95, "Finishing the ROM")
     for pymod in pymods:
         pymod.postPatch(rom)

@@ -23,6 +23,7 @@ COLORS = {
     (PALE_TILE, 0x1B): ((29, 30, 31), (16, 18, 22), BLACK),     # 100: silver
     (GAME_TILE, 0x1C): ((31, 31, 8), (27, 22, 1), BLACK),       # 200: yellow
     (RUPEE_TILE, 0x19): ((31, 15, 2), (22, 7, 0), BLACK),       # 500: orange
+    (PALE_TILE, 0x1A): ((31, 31, 31), (31, 21, 26), (24, 2, 12)),  # 999: white with a pink edge
     (RUPEE_TILE, 0x1C): ((30, 23, 8), (18, 11, 1), (31, 30, 20)),  # max: gold
     (BLACK_TILE, 0x1C): ((3, 3, 4), (9, 9, 11), (24, 0, 3)),    # a rupoor
 }
