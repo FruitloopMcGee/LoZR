@@ -60,6 +60,7 @@ def setConstants(settings):
     assembler.const("FREE_CAMERA_FA", FC_ADDR + 3)
     from patches import banks
     assembler.const("CUTS_BANK", banks.CAMERA_CUTS)  # patches/freecamera.py CUT_SRC
+    assembler.const("CAMERA_MARKS_BANK", banks.CAMERA_MARKS)  # patches/freecamera.py MARK_SRC
     assembler.const("WARP_LOG_BANK", banks.WARP_LOG)  # patches/warplog.py
     assembler.const("ITEM_NAMES_BANK", banks.ITEM_NAMES)  # patches/bank3e.asm/itemnames.asm
     assembler.const("GOAL_MIX_BANK", banks.GOAL_MIX)  # patches/bank3e.asm/goalmixcount.asm

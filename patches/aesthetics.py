@@ -561,7 +561,7 @@ def reduceMessageLengths(rom, rnd):
     rom.texts[0x96] = formatText("You've got the {OCARINA}! You should learn to play many songs!")
     rom.texts[0x97] = formatText("You've got the {FEATHER}! It feels like your body is a  lot lighter!")
     rom.texts[0x98] = formatText("You've got a {SHOVEL}! Now you can feel the joy of digging!")
-    rom.texts[0x99] = formatText("You've got some {MAGIC_POWDER}! Try sprinkling it on a variety of things!")
+    rom.texts[0x99] = formatText("You found {POWDER_10}!")
     rom.texts[0x9b] = formatText("You found your {SWORD}!  It must be yours because it has your name engraved on it!")
     rom.texts[0x9c] = formatText("You've got the {FLIPPERS}! If you press the B Button while you swim, you can dive underwater!")
     rom.texts[0x9d] = formatText("You've got the {TRADING_ITEM_MAGNIFYING_GLASS}! This will reveal many things you couldn't see before!")

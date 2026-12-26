@@ -14,10 +14,10 @@ NUMBER_TILE = 0x4E  # the sprite tiles they show in (4E-51 in VRAM bank 1: free 
 NUMBER_IN = 0xCE70  # which one is in them, + 1 (0: none. The game uses none of $C5E0-$CE7F, and wipes it as it loads a room)
                     # ($CE71: the number of the last pop-up, chest.asm MysteryReveal)
 LOST = (1, 3, 5, 10, 20, 30, 40, 50, 60, 2)
-GAINED = (1, 5, 10, 20, 50, 100)
+GAINED = (1, 5, 10, 20, 50, 100, 3)
 COUNTS = {
     RUPEES_1: 1, RUPEES_5: 5, RUPEES_20: 20, RUPEES_50: 50, RUPEES_100: 100, ARROWS_10: 10, SINGLE_ARROW: 1, BOMBS_10: 10,
-    MAGIC_POWDER: 10, RUPOOR_1: -1, RUPOOR_5: -5, RUPOOR_20: -20, TRAP_RUPEES: -50}
+    POWDER_10: 10, HEARTS_3: 3, RUPOOR_1: -1, RUPOOR_5: -5, RUPOOR_20: -20, TRAP_RUPEES: -50}
 
 DIGITS = {
     "-": ("   ", "   ", "   ", "111", "   ", "   ", "   "), "+": ("   ", "   ", " 1 ", "111", " 1 ", "   ", "   "),
@@ -30,6 +30,7 @@ NARROW = {"0": (" 1 ", "1 1", "1 1", "1 1", "1 1", "1 1", " 1 "), "1": (" 1", "1
 
 def setConstants():
     assembler.const("MINUS_FIRST", MINUS_FIRST)
+    assembler.const("HEARTS_ITEM", CHEST_ITEMS[HEARTS_3])
     assembler.const("NUMBER_TILE", NUMBER_TILE)
     assembler.const("PICKUP_BANK", PICKUP_BANK)
 

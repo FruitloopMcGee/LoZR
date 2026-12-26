@@ -1,5 +1,5 @@
 diff --git a/Core/display.c b/Core/display.c
-index 47887d9..485cf64 100644
+index 47887d9..afa1d6a 100644
 --- a/Core/display.c
 +++ b/Core/display.c
 @@ -92,7 +92,136 @@ static const GB_fifo_item_t *fifo_pop(GB_fifo_t *fifo)
@@ -247,7 +247,7 @@ index 47887d9..485cf64 100644
      
      /* TODO: It appears that DMA blocks PPU access to OAM, but it needs verification. */
      if (unlikely(GB_is_dma_active(gb) && (gb->halted || gb->stopped))) {
-@@ -650,6 +843,314 @@ static void add_object_from_index(GB_gameboy_t *gb, unsigned index)
+@@ -650,6 +843,340 @@ static void add_object_from_index(GB_gameboy_t *gb, unsigned index)
      }
  }
  
@@ -303,6 +303,29 @@ index 47887d9..485cf64 100644
 +    return true;
 +}
 +
++/* LoZR per-room BG: the tiles the game changes in VRAM for the room Link is in, in each room that has them, as they are
++   now: its own table (a byte a room, as the room table): bit 0: switch blocks, tiles $04-$07 and $08-$0B: lowered, half or
++   raised, by wSwitchBlocksState and the step of the change (UpdateSwitchBlockTiles, 00:1ED7), bit 1: conveyor belts, tiles
++   $0C-$0F: wAnimatedScrollingTilesStorage. tiles: its tileset's (NULL: VRAM's) */
++static const uint8_t *lozr_moving(GB_gameboy_t *gb, uint8_t *to, const uint8_t *tiles, uint8_t kinds)
++{
++    memcpy(to, tiles? tiles : gb->vram + 0x1000, 0x100);
++    if (kinds & 1) {
++        const uint8_t *blocks = lozr_rom(gb, 0x2C, 0x6800, 0xC0); /* SwitchBlockTiles: lowered, half, raised ($40 each) */
++        unsigned raised = gb->ram[0x16FB]? 0 : 1; /* the kind that is up at the end */
++        unsigned step = gb->ram[0x124]? 0 : gb->ram[0x16F8]; /* (it stands still in a room change) */
++        if (blocks) {
++            for (unsigned kind = 0; kind < 2; kind++) {
++                bool half = kind? step >= 6 && step < 10 : step >= 4 && step < 8;
++                bool before = step == 3 || (kind && (step == 4 || step == 5)); /* (the state turns at step 3) */
++                memcpy(to + 0x40 + kind * 0x40, blocks + (half? 0x40 : (kind == raised) != before? 0x80 : 0), 0x40);
++            }
++        }
++    }
++    if (kinds & 2) memcpy(to + 0xC0, gb->ram + 0x1CC0, 0x40);
++    return to;
++}
++
 +void GB_lozr_rooms_latch(GB_gameboy_t *gb)
 +{
 +    typeof(gb->lozr_rm) *rm = &gb->lozr_rm;
@@ -317,6 +340,7 @@ index 47887d9..485cf64 100644
 +    rm->side_y = cy > 0? 1 : cy < 0? -1 : 0;
 +    uint8_t center = rm->pending[1];
 +    const uint8_t *c = table + center * 8;
++    const uint8_t *moving = (rm->pending[5] & 4) && rm->pending[0] >= 0x40? lozr_rom(gb, rm->pending[8], rm->pending[0] << 8, 256) : NULL;
 +    /* palette slots a room has to itself (its checks' colours, in its table's palettes: patches/spotcolors.py,
 +       chestcolors.py; pending 6-7: per room a byte, bit p = slot p, ROM address in the table's bank): not blended,
 +       each room's tiles there get its own colours (the current room's: its table's in its own slots, they come
@@ -396,6 +420,8 @@ index 47887d9..485cf64 100644
 +        if (length > 0x200) length = 0x200;
 +        rm->tiles[q] = lozr_rom(gb, d[3], d[4] << 8, length);
 +        rm->tiles_end[q] = 0x1000 + length;
++        uint8_t kinds = moving? moving[y * 16 + x] : 0;
++        if (kinds && length == 0x100) rm->tiles[q] = lozr_moving(gb, rm->moved[q], rm->tiles[q], kinds);
 +        const uint8_t *page = lozr_rom(gb, d[5], d[6] << 8, 0x100);
 +        if (loaded && page && page != loaded) rm->anim[q] = page + frame * 0x40;
 +        const uint8_t *pal = lozr_rom(gb, d[0], d[1] | d[2] << 8, 64);
@@ -562,7 +588,7 @@ index 47887d9..485cf64 100644
  static void render_pixel_if_possible(GB_gameboy_t *gb)
  {
      const GB_fifo_item_t *fifo_item = NULL;
-@@ -674,10 +1175,12 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+@@ -674,10 +1201,12 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
          fifo_item = fifo_pop(&gb->bg_fifo);
      }
      bg_priority = fifo_item->bg_priority;
@@ -576,7 +602,7 @@ index 47887d9..485cf64 100644
              draw_oam = true;
              bg_priority |= oam_fifo_item->bg_priority;
          }
-@@ -761,7 +1264,16 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+@@ -761,7 +1290,16 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
              *dest = gb->rgb_encode_callback(gb, 0, 0, 0);
          }
          else {
@@ -594,7 +620,7 @@ index 47887d9..485cf64 100644
          }
      }
      
-@@ -795,10 +1307,245 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+@@ -795,10 +1333,245 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
          }
      }
      
@@ -840,7 +866,7 @@ index 47887d9..485cf64 100644
  static inline void dma_sync(GB_gameboy_t *gb, unsigned *cycles)
  {
      if (unlikely(GB_is_dma_active(gb))) {
-@@ -947,6 +1694,7 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -947,6 +1720,7 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
                  gb->fetcher_y = y;
              }
              gb->last_tile_index_address = map + x + y / 8 * 32;
@@ -848,7 +874,7 @@ index 47887d9..485cf64 100644
          }
          gb->fetcher_state++;
          break;
-@@ -1005,6 +1753,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -1005,6 +1779,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
              }
              if (!use_glitched) {
                  gb->current_tile_data[0] = vram_read(gb, gb->last_tile_data_address);
@@ -859,7 +885,7 @@ index 47887d9..485cf64 100644
              }
              if (gb->last_tileset && gb->tile_sel_glitch) {
                  gb->data_for_sel_glitch = vram_read(gb, gb->last_tile_data_address);
-@@ -1063,6 +1815,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -1063,6 +1841,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
              if (!use_glitched) {
                  gb->data_for_sel_glitch = gb->current_tile_data[1] =
                      vram_read(gb, gb->last_tile_data_address);
@@ -870,7 +896,7 @@ index 47887d9..485cf64 100644
              }
              if (gb->last_tileset && gb->tile_sel_glitch) {
                  gb->data_for_sel_glitch = vram_read(gb, gb->last_tile_data_address);
-@@ -1098,8 +1854,16 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -1098,8 +1880,16 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
                  }
              }
              
@@ -889,7 +915,7 @@ index 47887d9..485cf64 100644
              gb->fetcher_state = GB_FETCHER_GET_TILE_T1;
          }
          break;
-@@ -1132,10 +1896,30 @@ static inline uint8_t flip(uint8_t x)
+@@ -1132,10 +1922,30 @@ static inline uint8_t flip(uint8_t x)
      return x;
  }
  
@@ -921,7 +947,7 @@ index 47887d9..485cf64 100644
      
      uint16_t tile_address = 0;
      
-@@ -1155,6 +1939,10 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
+@@ -1155,6 +1965,10 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
      
      *data0 = gb->vram[tile_address +  ((y & 7) ^ y_flip) * 2];
      *data1 = gb->vram[tile_address +  ((y & 7) ^ y_flip) * 2 + 1];
@@ -932,7 +958,7 @@ index 47887d9..485cf64 100644
      
      if (*attributes & 0x20) {
          *data0 = flip(*data0);
-@@ -1163,6 +1951,11 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
+@@ -1163,6 +1977,11 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
  
  }
  
@@ -944,7 +970,7 @@ index 47887d9..485cf64 100644
  static void render_line(GB_gameboy_t *gb)
  {
      if (gb->disable_rendering) return;
-@@ -1172,7 +1965,7 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1172,7 +1991,7 @@ static void render_line(GB_gameboy_t *gb)
      struct {
          unsigned pixel:2; // Color, 0-3
          unsigned priority:6; // Object priority – 0 in DMG, OAM index in CGB
@@ -953,7 +979,7 @@ index 47887d9..485cf64 100644
          bool bg_priority:1; // BG priority bit
      } _object_buffer[160 + 16]; // allocate extra to avoid per pixel checks
      static const uint8_t empty_object_buffer[sizeof(_object_buffer)];
-@@ -1213,7 +2006,7 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1213,7 +2032,7 @@ static void render_line(GB_gameboy_t *gb)
                      p->priority = priority;
                      
                      if (gb->cgb_mode) {
@@ -962,7 +988,7 @@ index 47887d9..485cf64 100644
                      }
                      else {
                          p->palette = (object->flags & 0x10) >> 4;
-@@ -1242,12 +2035,15 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1242,12 +2061,15 @@ static void render_line(GB_gameboy_t *gb)
      if (unlikely(gb->background_disabled) || (!gb->cgb_mode && !(gb->io_registers[GB_IO_LCDC] & GB_LCDC_BG_EN))) {
          uint32_t bg = gb->background_palettes_rgb[gb->cgb_mode? 0 : (gb->io_registers[GB_IO_BGP] & 3)];
          for (unsigned i = 160; i--;) {
@@ -979,7 +1005,7 @@ index 47887d9..485cf64 100644
              }
              else {
                  *(p++) = bg;
-@@ -1267,26 +2063,37 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1267,26 +2089,37 @@ static void render_line(GB_gameboy_t *gb)
      uint8_t y = gb->current_line + gb->io_registers[GB_IO_SCY];
      uint8_t attributes;
      uint8_t data0, data1;
@@ -1021,7 +1047,7 @@ index 47887d9..485cf64 100644
  pixels++;\
  object_buffer_pointer++\
      
-@@ -1298,7 +2105,7 @@ object_buffer_pointer++\
+@@ -1298,7 +2131,7 @@ object_buffer_pointer++\
          if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
  activate_window:
              check_window = false;
@@ -1030,7 +1056,7 @@ index 47887d9..485cf64 100644
              tile_x = -1;
              y = ++gb->window_y;
              break;
-@@ -1308,7 +2115,8 @@ activate_window:
+@@ -1308,7 +2141,8 @@ activate_window:
      tile_x++;
      
      while (pixels < 160 - 8) {
@@ -1040,7 +1066,7 @@ index 47887d9..485cf64 100644
          nounroll for (unsigned i = 0; i < 8; i++) {
              if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
                  goto activate_window;
-@@ -1319,7 +2127,8 @@ activate_window:
+@@ -1319,7 +2153,8 @@ activate_window:
      }
      
      gb->fetcher_state = (160 - pixels) & 7;
@@ -1050,7 +1076,7 @@ index 47887d9..485cf64 100644
      while (pixels < 160) {
          if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
              goto activate_window;
-@@ -1641,6 +2450,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -1641,6 +2476,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
          GB_STATE(gb, display, 41);
          GB_STATE(gb, display, 42);
          GB_STATE(gb, display, 43);
@@ -1058,7 +1084,7 @@ index 47887d9..485cf64 100644
      }
      
      gb->wy_check_modulo = cycles;
-@@ -1848,8 +2658,9 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -1848,8 +2684,9 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
              fifo_clear(&gb->bg_fifo);
              fifo_clear(&gb->oam_fifo);
              /* Fill the FIFO with 8 pixels of "junk", it's going to be dropped anyway. */
@@ -1069,7 +1095,7 @@ index 47887d9..485cf64 100644
              
              /* The actual rendering cycle */
              gb->fetcher_state = GB_FETCHER_GET_TILE_T1;
-@@ -2011,7 +2822,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -2011,7 +2848,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
                      
                      uint8_t palette = (gb->object_flags & 0x10) ? 1 : 0;
                      if (gb->cgb_mode) {
@@ -1078,7 +1104,7 @@ index 47887d9..485cf64 100644
                      }
                      fifo_overlay_object_row(&gb->oam_fifo,
                                              gb->object_tile_data[0],
-@@ -2073,6 +2884,8 @@ skip_slow_mode_3:
+@@ -2073,6 +2910,8 @@ skip_slow_mode_3:
  
              }
              
@@ -1087,7 +1113,7 @@ index 47887d9..485cf64 100644
              /* TODO: Verify timing { */
              if (gb->current_line == 143) {
                  gb->window_y = -1;
-@@ -2170,6 +2983,20 @@ skip_slow_mode_3:
+@@ -2170,6 +3009,20 @@ skip_slow_mode_3:
              GB_SLEEP(gb, display, 24, 1);
  
              if (gb->current_line == LINES) {
@@ -1171,7 +1197,7 @@ index e6d6c12..e5620a5 100644
      /* TODO: AGS-101 is inverted in comparison to AGS-001 and AGB */
      gb->is_odd_frame = gb->model > GB_MODEL_CGB_E;
 diff --git a/Core/gb.h b/Core/gb.h
-index 8773702..b96532b 100644
+index 8773702..481bed7 100644
 --- a/Core/gb.h
 +++ b/Core/gb.h
 @@ -257,6 +257,10 @@ typedef enum {
@@ -1185,7 +1211,7 @@ index 8773702..b96532b 100644
  #define LCDC_PERIOD 70224
  #define CPU_FREQUENCY 0x400000
  #define SGB_NTSC_FREQUENCY (21477272 / 5)
-@@ -668,6 +672,73 @@ struct GB_gameboy_internal_s {
+@@ -668,6 +672,75 @@ struct GB_gameboy_internal_s {
          bool is_mbc30;
  
          unsigned pending_cycles;
@@ -1230,7 +1256,8 @@ index 8773702..b96532b 100644
 +        /* LoZR per-room BG (command 8, taken at the game's SCX write: GB_lozr_rooms_latch): each room the view shows
 +           is drawn with its own BG palettes, tileset tiles ($00-$1F) and animated tiles ($6C-$6F), from the ROM */
 +        struct {
-+            uint8_t pending[9];     /* command 8: on, the room at the BG scroll origin, its room table (ROM
++            uint8_t pending[9];     /* command 8: on (from $40 on, with bit 2 of the blend: the high byte of lozr_moving's
++                                       table), the room at the BG scroll origin, its room table (ROM
 +                                       address, bank: 8 bytes a room, lozr_room_latch), the blend (lozr_colour),
 +                                       the rooms' own palette slots (ROM address, same bank: a byte a room), or with
 +                                       bit 2 of the blend the slots they share (ROM address, bank: lozr_shared) */
@@ -1241,6 +1268,7 @@ index 8773702..b96532b 100644
 +            bool pal[9];            /* per window room: its palettes are not the hardware's (rgb) */
 +            uint32_t rgb[9][32];
 +            const uint8_t *tiles[9], *anim[9]; /* its tiles $00-$1F (0x200 bytes), $6C-$6F (0x40), NULL: VRAM's */
++            uint8_t moved[9][0x100]; /* tiles $00-$0F of a room with some that move (lozr_moving), for tiles */
 +            uint16_t tiles_end[9];  /* the end of its tiles in VRAM: $1200, or $1100 indoors (a table row's byte 7:
 +                                       their length in $100 bytes, 0: $200) */
 +            /* the colours blend from room to room: mode 0 none, 1 across each room line (blend: half width in
@@ -1259,7 +1287,7 @@ index 8773702..b96532b 100644
                 
          /* Various RAMs */
          uint8_t *ram;
-@@ -677,7 +748,7 @@ struct GB_gameboy_internal_s {
+@@ -677,7 +750,7 @@ struct GB_gameboy_internal_s {
          /* I/O */
          uint32_t *screen;
          uint32_t background_palettes_rgb[0x20];
@@ -1268,7 +1296,7 @@ index 8773702..b96532b 100644
          const GB_palette_t *dmg_palette;
          GB_color_correction_mode_t color_correction_mode;
          double light_temperature;
-@@ -696,9 +767,32 @@ struct GB_gameboy_internal_s {
+@@ -696,9 +769,32 @@ struct GB_gameboy_internal_s {
          bool background_disabled;
          bool joyp_accessed;
          bool illegal_inputs_allowed;
@@ -1301,7 +1329,7 @@ index 8773702..b96532b 100644
  
          /* Timing */
          uint64_t last_sync;
-@@ -910,6 +1004,11 @@ bool GB_is_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2
+@@ -910,6 +1006,11 @@ bool GB_is_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2
  bool GB_is_hle_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2 and the SFC/SNES side is HLE'd
  GB_model_t GB_get_model(GB_gameboy_t *gb);
  void GB_reset(GB_gameboy_t *gb);
@@ -1374,7 +1402,7 @@ index 160f5f8..a6a56be 100644
  void GB_set_update_input_hint_callback(GB_gameboy_t *gb, GB_update_input_hint_callback_t callback);
  void GB_set_use_faux_analog_inputs(GB_gameboy_t *gb, unsigned player, bool use);
 diff --git a/Core/memory.c b/Core/memory.c
-index 876a717..9e93db4 100644
+index 876a717..8b26d3a 100644
 --- a/Core/memory.c
 +++ b/Core/memory.c
 @@ -537,6 +537,15 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
@@ -1429,7 +1457,7 @@ index 876a717..9e93db4 100644
  }
  
  static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
-@@ -1362,6 +1393,426 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
+@@ -1362,6 +1393,427 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
      }
  }
  
@@ -1697,7 +1725,8 @@ index 876a717..9e93db4 100644
 +            lozr_write(gb, 0xC10F, 0, 0);
 +            break;
 +        }
-+        case 8: /* Per-room BG: param 0 = on, 1 = the room at the BG scroll origin (hBaseScrollX/Y), 2-4 = the room
++        case 8: /* Per-room BG: param 0 = on (from $40 on, with bit 2 of 5: the high byte of the address of the rooms' moving
++                   tiles, in 8's bank: lozr_moving), 1 = the room at the BG scroll origin (hBaseScrollX/Y), 2-4 = the room
 +                   table (address, ROM bank; GB_lozr_rooms_latch), 5 = the colour blend: mode (bits 0-1, lozr_rm.blend),
 +                   half width in tiles (bits 4-7), 6-7 = the rooms' own palette slots (address in that bank: a byte a
 +                   room, as the table; 0: none). With bit 2 of 5: 6-8 = the slots a room shares with the one on its right
@@ -1856,7 +1885,7 @@ index 876a717..9e93db4 100644
  static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  {
      if (addr < 0xFE00) {
-@@ -1444,6 +1895,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1444,6 +1896,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
              case GB_IO_PSW:
              case GB_IO_PGB:
                  gb->io_registers[addr & 0xFF] = value;
@@ -1864,7 +1893,7 @@ index 876a717..9e93db4 100644
                  return;
              case GB_IO_OPRI:
                  if ((!gb->boot_rom_finished || (gb->io_registers[GB_IO_KEY0] & 8)) && GB_is_cgb(gb)) {
-@@ -1638,6 +2090,19 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1638,6 +2091,19 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
                  return;
  
              case GB_IO_DMA:
@@ -1884,7 +1913,7 @@ index 876a717..9e93db4 100644
                  gb->dma_restarting = (gb->dma_current_dest != 0xA1 && gb->dma_current_dest != 0xA0);
                  gb->dma_cycles = 0;
                  gb->dma_cycles_modulo = 2;
-@@ -1778,10 +2243,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1778,10 +2244,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  
              default:
                  if ((addr & 0xFF) >= GB_IO_NR10 && (addr & 0xFF) <= GB_IO_WAV_END) {

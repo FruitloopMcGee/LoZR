@@ -1,18 +1,17 @@
-**New in v0.22**
-- Bomb bag: you need it to use bombs, and the logic counts it. Bomb packs and drops only refill it, and are lost until you have it
-- Far fewer rupoors, and none of 1 or 5
-- Seeds with many checks get a set mix of rupees, with a new white and pink 999
-- Steer while dashing (setting): press to the side and Link runs diagonally
-- 47 more rocks and pots are checks
-- The beach monkey is gone for good once you knock him down
-- Seeds with many checks generate much faster
+**New in v0.23**
+- Free camera in dungeons 2 to 8, and in the fallen Eagle's Tower. Boss rooms, locked doors, bomb walls, dark rooms and the Color Dungeon still change screens
+- More of Tail Cave is free too
+- Powder bag: you need it to use magic powder, and the logic counts it. Powder packs and drops only refill it
+- The bombs upgrade needs the bomb bag to be of use
+- 3-heart refills can turn up as junk items
 
 **Fixed**
-- Every monster shows in full, with or without the free camera
-- RetroArch's run-ahead hiding monsters and restarting the music pack
-- Bushes over stairs losing their check
-- Stalfos landing in holes and walls
-- Blaino not glowing when he holds a check
-- A bomb drop landing on Link giving him bombs too early
+- Dashing into a cracked block froze the game
+- Link charging through a bomb wall he breaks with the boots. He bounces off it now
+- Garbage at the edge of the screen when walking into a trap room
+- Monsters jumping sideways or blinking while the screen slides
+- Link falling forever after jumping between rooms over a pit or lava
+- Link sliding into a wall between two rooms
+- Beaten monsters coming back too soon
 
-Install the new core to see every monster in full.
+Install the new core for the switch blocks and moving floors in the rooms next to Link's.

@@ -204,8 +204,18 @@ def addBootsBreak(rom):
         and  a
         ret
 
-    ; the object's pieces fly off, as a dashed rock's (02:736A)
+    ; Link bounces off it, as off any wall: the bounce (02:74B8) wants both corners of the side he runs to stopped, and
+    ; the second corner finds the way open already. Then the object's pieces fly off, as a dashed rock's (02:736A)
     Smash:
+        ld   hl, $C133          ; wCollisionType: bits 0-1 up or down, 2-3 left or right
+        ldh  a, [$FF9E]         ; hLinkDirection
+        and  $02
+        ld   a, $0C
+        jr   z, hitSide
+        ld   a, $03
+    hitSide:
+        or   [hl]
+        ld   [hl], a
         ld   hl, $DA33          ; it broke: bit 6 of the bingo goals' event flags (patches/bingo.py EVENT_FLAGS)
         set  6, [hl]
         ld   hl, $DAD4          ; and one more (WALL_COUNT), up to 255
@@ -316,7 +326,7 @@ def addBootsBreak(rom):
         pop  de
         pop  bc
         jr   nc, original
-        pop  af                 ; it broke: the dash's own collision (.checkPegasusBoots), no message
+        pop  af                 ; it broke: the dash's own collision (.checkPegasusBoots: he bounces), no message
         jp   $72FA
     original:
         ld   a, [$DBA5]         ; wIsIndoor

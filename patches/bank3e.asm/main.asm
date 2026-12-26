@@ -1,4 +1,11 @@
+        ; (h = a, the routine: rst 8.) These routines make farcalls of their own: the return bank of one they run in is put
+        ; back after, or it would come back to this bank
+        ld   a, [$DE04]         ; wFarcallReturnBank
+        push af
+        ld   a, h
         call MainJumpTable
+        pop  af
+        ld   [$DE04], a
         pop af
         jp $080C ; switch bank and return to normal code.
 
@@ -79,6 +86,10 @@ MainJumpTable:
         dw   SpritesAllGo                         ; 48 (extra.asm: the game hides all sprites, 01:5F2E, patches/sprites.py)
         dw   SpritesBehind                        ; 49 (... those behind the menu's window or a text box, 01:5F4B)
         dw   BeachMonkey                          ; 4A (extra.asm: he is loaded, or knocked out of his tree, patches/monkey.py)
+#IF FREE_CAMERA
+        dw   VacuumMeets                          ; 4B (patches/freecamera.py ownRoomVacuums)
+        dw   OutOfViewFar                         ; 4C (extra.asm: does a thing show while the room changes, 00:3D57)
+#ENDIF
 
 SolvedJingle:
         ; MarkTriggerAsResolved (00:0C71): the puzzle solved jingle, or not (solvedjingle.asm, in its own bank)
@@ -122,6 +133,32 @@ SideRun:
         ld   [hl], $03
 #ENDIF
         ret
+
+#IF FREE_CAMERA
+VacuumMeets:
+        ; l = 1: the vacuum (entity c) moves thing hMultiPurpose0. Not itself, not an empty slot, not one of another room
+        ldh  a, [$FFD7]
+        cp   c
+        jr   z, .no
+        ld   e, a
+        ld   d, b
+        ld   hl, $C280      ; wEntitiesStatusTable
+        add  hl, de
+        ld   a, [hl]
+        and  a
+        jr   z, .no
+        ld   hl, $C3E0      ; wEntitiesRoomTable
+        add  hl, bc
+        ld   a, [hl]
+        ld   hl, $C3E0
+        add  hl, de
+        cp   [hl]
+        ld   l, $01
+        ret  z
+.no:
+        ld   l, $00
+        ret
+#ENDIF
 
 ShotInView:
         ; patches/freecamera.py: a thing that flies (entity c) is past the edge of the game's screen, where its code

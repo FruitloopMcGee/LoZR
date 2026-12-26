@@ -52,6 +52,13 @@ HeartsDrawFar:
         ld   hl, HEARTS_DRAW
         jr   HeartsFar
 
+#IF FREE_CAMERA
+OutOfViewFar:                   ; 4C: patches/freecamera.py OutOfView (MARK_CODE + $1E). Keeps bc
+        ld   hl, $621E
+        ld   a, CAMERA_MARKS_BANK
+        jp   FarBank
+#ENDIF
+
 ; patches/freecamera.py: the camera's routines are in its bank (its jump table after FREE_CAMERA_FA)
 KillCountSkip:                  ; 34: the kill-all trigger (02:6008)
         ld   hl, FREE_CAMERA_FA + 3

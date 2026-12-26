@@ -9,7 +9,7 @@ CAMERA_MAPS = 0x41      # to CAMERA_MAPS_END - 1: each room's tiles, attributes 
 CAMERA_MAPS_END = 0x70
 CAMERA_ZONES = 0x70     # zones (where the view stops)
 CAMERA_ROOM_BG = 0x71   # each room's graphics and colours (the LoZR core)
-CAMERA_SHEETS = 0x72    # indoor sprite sheets, and the overworld attribute table at $7800
+CAMERA_ROOM_BG3 = 0x72  # each room's graphics and colours, of the 15th world on, and the overworld attribute table at $7800
 WARP_LOG = 0x73         # patches/warplog.py: the door log for the tracker
 ITEM_NAMES = 0x74       # patches/bank3e.asm/itemnames.asm: the item names of the item messages
 GOAL_MIX = 0x75         # patches/bank3e.asm/goalmixcount.asm: the mix and match goal's count
@@ -25,7 +25,7 @@ POTS = 0x7E             # patches/pots.py (locations/pot.py)
 PAUSE_SCREEN = 0x7F     # patches/bank3e.asm/pausescreen.asm: pause screen additions (patches/pausescreen.py)
 CAMERA_SPRITES = 0x80   # patches/freecamera.py: the sprite sheets each overworld room and indoor slot needs
 CAMERA_ROOM_BG2 = 0x81  # each room's graphics and colours, of the 8th world on (more dungeons)
-CAMERA_WORLDS = 0x82    # the dungeons' room layouts, and each indoor room's maps (its first slot)
+CAMERA_WORLDS = 0x82    # the dungeons' room layouts
 CAMERA_MARKS = 0x83     # patches/freecamera.py MARK_SRC: check marks in the rooms around, and code that moved out of $40
 CAMERA_ACTORS = 0x84    # patches/freecamera.py ACTOR_SRC: which entity gets a slot when many are around
 LOST_CHECKS = 0x85      # patches/lostchecks.py: how checks come out of enemies, and items that fall in come back
@@ -37,11 +37,14 @@ TREES = 0x8A            # patches/trees.py: the trees that hold a check
 STALFOS = 0x8B          # patches/stalfos.py: evasive stalfos look where they land
 SPRITES = 0x8C          # patches/sprites.py: the entity loop without the free camera, room for every entity's sprites
 MONKEY = 0x8D           # patches/monkey.py: the beach monkey comes once
+CAMERA_ROOMS = 0x8E     # patches/freecamera.py: per indoor room, where its maps are, its status bits, its open sides
+CAMERA_SHEETS = 0x8F    # patches/freecamera.py: per indoor room, the sprite sheets it loads
 CAMERA_IMAGES = 0x90    # to CAMERA_IMAGES_END - 1: each room as the camera remembers it (roomImage), a bank per bank of CAMERA_MAPS
 CAMERA_IMAGES_END = CAMERA_IMAGES + CAMERA_MAPS_END - CAMERA_MAPS
-# ($8C-$8F and $BF-$FF are free: a new feature takes the next one)
+CAMERA_NEEDS = 0xBF     # patches/freecamera.py: per indoor room, the sprite sheets its entities use
+# ($C0-$FF are free: a new feature takes the next one)
 
-_owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_SHEETS, CAMERA_TABLES, TILE_COLORS, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
+_owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_ROOM_BG3, CAMERA_ROOMS, CAMERA_SHEETS, CAMERA_NEEDS, CAMERA_TABLES, TILE_COLORS, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
           GOAL_MIX, BOSS_SOULS, SOLVED_JINGLE,
           BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN, CAMERA_SPRITES, CAMERA_ROOM_BG2, CAMERA_WORLDS,
           CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES, STALFOS, SPRITES, MONKEY,

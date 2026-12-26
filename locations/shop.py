@@ -31,7 +31,7 @@ class ShopItem(ItemInfo):
         if options.shopsanity in ('important', 'mixed'):
             self.IMPORTANT_OPTIONS = [opt for opt in self.OPTIONS if opt not in [
                 MAGNIFYING_LENS, MEDICINE, GOLD_LEAF,
-                MAGIC_POWDER, BOMBS_10,
+                BOMBS_10, POWDER_10, HEARTS_3,
                 RUPEES_50, RUPEES_20, RUPEES_100, RUPEES_200, RUPEES_500,
                 RUPEES_999, RUPEES_1, RUPEES_5, MAX_RUPEES,
                 SEASHELL, HEART_PIECE, BOWWOW, ARROWS_10, SINGLE_ARROW,
