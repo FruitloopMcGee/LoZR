@@ -94,54 +94,70 @@ def checkFlag(name_id):
 
 # The mermaid statue moves away: its stairs are not in the room's data
 STATUE_CAVE = {0x297: 0xE9}
+# Where a fall outside leads into a cave, the same with shuffled entrances: the pit in the mountains, Lanmola's sinkhole
+DROPS = {0x1E: "heartpiece_swim_cave", 0xCE: "desert_cave"}
 
 
 def checkCells(rom, logic):
-    """Map cell of every check: where you go on the overworld to reach it."""
+    """Map cell of every check: where you go on the overworld to reach it (the first door, if there are several)."""
+    return {item: min(cells) for item, cells in checkDoors(rom, logic, drops=False).items()}
+
+
+def checkDoors(rom, logic, drops=True):
+    """The map cells of every check: its own outside, else those of all doors that lead into its cave or house (and of the
+    places where one falls into it)."""
     world = logic.world
     entrances = getattr(world, "entrances", {})
     mapping = getattr(logic.world_setup, "entrance_mapping", None) or {}
     outside = {e.location for n, e in entrances.items() if not n.endswith(":inside") and e.location}
+    # The ways from one interior into another the wild modes make: another door's business, if it has one
+    crossings = {(entrances[source].location, entrances[target].location) for source, target in mapping.items()
+                 if source.endswith(":inside") and target.endswith(":inside") and source in entrances and target in entrances}
     door_of_target = {}  # interior entrance name -> cell of the door that leads to it
-    cells = {}
-    for source in sorted(mapping, key=lambda s: ENTRANCE_INFO[s].room if s in ENTRANCE_INFO else 999):
-        target = mapping[source]
-        if source.endswith(":inside") or not target.endswith(":inside") or source not in ENTRANCE_INFO:
-            continue
-        door = ENTRANCE_INFO[source].room
+    cells = {}   # check -> the cells of the doors into its interior
+    beyond = {}  # check -> the cell of the first door that leads there through other interiors
+    ways = [(ENTRANCE_INFO[source].room, target) for source, target in mapping.items()
+            if source in ENTRANCE_INFO and target.endswith(":inside")]
+    for door, target in sorted(ways) + ([(cell, name + ":inside") for cell, name in DROPS.items()] if drops else []):
         door_of_target.setdefault(target[:-7], door)
         start = entrances[target].location if target in entrances else None
         if start is None:
             continue
-        seen = {start}
-        todo = [start]
-        while todo:
-            location = todo.pop()
-            for item in location.items:
-                cells.setdefault(item, door)
-            for other, _ in location.connections:
-                if other not in seen and other not in outside:
-                    seen.add(other)
-                    todo.append(other)
+        for past in (False, True):
+            seen = {start}
+            todo = [start]
+            while todo:
+                location = todo.pop()
+                for item in location.items:
+                    if past:
+                        beyond.setdefault(item, door)
+                    else:
+                        cells.setdefault(item, set()).add(door)
+                for other, _ in location.connections:
+                    if other not in seen and other not in outside and (past or (location, other) not in crossings):
+                        seen.add(other)
+                        todo.append(other)
+    for item, door in beyond.items():
+        cells.setdefault(item, {door})
 
     result = {}
     for item in logic.iteminfo_list:
         if isinstance(item, KeyLocation) or item.room is None:
             continue
         if item.room < 0x100:
-            result[item] = item.room
+            result[item] = {item.room}
         elif item in cells:
             result[item] = cells[item]
         else:
             # Reached in another way (a hole, a jump): the door of the interior with this room
             for name, info in ENTRANCE_INFO.items():
                 if info.target == item.room and name in door_of_target:
-                    result[item] = door_of_target[name]
+                    result[item] = {door_of_target[name]}
                     break
             else:
                 for name, info in ENTRANCE_INFO.items():
                     if info.target == item.room:
-                        result[item] = info.room
+                        result[item] = {info.room}
                         break
     # The doors that are never shuffled and the logic knows nothing of (the well, the fishing pond, the fisher under the
     # bridge): the screen they are on, by the rooms' own data
@@ -156,7 +172,7 @@ def checkCells(rom, logic):
             if item.room not in doors:
                 doors.update({item.room: warp.room for warp in RoomEditor(rom, item.room).getWarps() if warp.room < 0x100})
             if item.room in doors:
-                result[item] = doors[item.room]
+                result[item] = {doors[item.room]}
     return result
 
 
@@ -251,20 +267,19 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
 
     checks = [Checks() for _ in groups]
     dungeon_checks = {n: Checks() for n in COLUMN_DUNGEONS}
-    cells = checkCells(rom, logic) if show_checks else {}
+    cells = checkDoors(rom, logic) if show_checks else {}
     for item in logic.iteminfo_list if show_checks else ():
         if isinstance(item, KeyLocation) or item.room is None:
             continue
         dungeon = item.location.dungeon if item.location is not None else None
         if dungeon in dungeon_checks:
-            of = dungeon_checks[dungeon]  # counted on the dungeon's own map page
-        elif item in cells:
-            of = checks[group_of_cell[cells[item]]]
-        else:
-            continue
-        if isinstance(item, Pot):  # pots, bushes, rocks, trees, enemies
-            of.addSpot(item.index)
-        else:
+            lists = [dungeon_checks[dungeon]]  # counted on the dungeon's own map page
+        else:  # (a cave with doors in two areas counts in both)
+            lists = [checks[area] for area in {group_of_cell[cell] for cell in cells.get(item, ())}]
+        for of in lists:
+            if isinstance(item, Pot):  # pots, bushes, rocks, trees, enemies
+                of.addSpot(item.index)
+                continue
             flag = checkFlag(item.nameId)
             if flag is not None:
                 of.addFlag(flag)
