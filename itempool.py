@@ -108,7 +108,9 @@ class ItemPool:
         self.__pool = {}
         # Rupees kept in the pool, whatever else takes their place: every purchase of the logic (as
         # randomizer.__ensureRupees), plus in Casual what the rupoors take (no farming them back)
-        self.__rupee_floor = max(1600, 100 + sum(rupeeCost(req) for location in logic.location_list for target, req in location.connections))
+        prices = 100 + sum(rupeeCost(req) for location in logic.location_list for target, req in location.connections)
+        self.__rupee_floor = max(1600, prices)
+        self.__rupee_need = prices if settings.logic == 'casual' else 0  # (other logic counts on farming, too)
         self.__rupoor_loss = 0
         self.__wallets = bool(settings.wallets)
         self.__refills = None  # (__rupeeSet) how many rupees became refills
@@ -194,7 +196,7 @@ class ItemPool:
     def __makeRoom(self):
         """No junk left that can go (small worlds with many extra items): two small rupee items become one worth as much, or a
         spare copy of an item goes (casual), or a bad heart container (path of pain). With wallets a rupee counts 99 at most:
-        50 and 50 may become 99, the floor has 100 to spare."""
+        50 and 50 may become 99, the floor has 100 to spare. Last, rupees go that no purchase needs."""
         kinds = [RUPEES_1, RUPEES_5, RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500]
         for n, second in enumerate(kinds):
             for first in kinds[:n + 1]:
@@ -210,6 +212,10 @@ class ItemPool:
         for item in self.__spares:
             if self.get(item) > 1:
                 self.__spares.remove(item)
+                self.remove(item)
+                return True
+        for item in kinds:  # (below the floor, but the shops can still be paid)
+            if self.get(item) > 0 and self.__rupees() - rupeeValue(item, self.__wallets) >= self.__rupee_need + self.__rupoor_loss:
                 self.remove(item)
                 return True
         return False
