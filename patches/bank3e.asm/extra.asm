@@ -18,18 +18,13 @@ FarBank:
         jp   $3FF5
 
 #IF NOTHING_ITEMS
-ChestNothing:                   ; chest.asm: the chest is empty (patches/nothing.py). Keeps bc
+ChestNothing:                   ; chest.asm: the chest or the spot is empty (patches/nothing.py). Keeps bc
         ld   hl, $4000
         ld   a, NOTHING_BANK
         jr   FarBank
 
-NothingFound:                   ; chest.asm: Link takes an item that is none: its sound. Keeps bc
+NothingFound:                   ; chest.asm: an empty chest opens: its sound. Keeps bc
         ld   hl, $4003
-        ld   a, NOTHING_BANK
-        jr   FarBank
-
-NothingPicked:                  ; rst 8 $4D: its sound. Keeps bc
-        ld   hl, $4006
         ld   a, NOTHING_BANK
         jr   FarBank
 #ENDIF

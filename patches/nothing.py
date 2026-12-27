@@ -7,8 +7,8 @@ containers are never empty: refills.
 
 In the game: a chest opens and that is all (ChestNothing in NOTHING_BANK, from RenderChestItem, patches/bank3e.asm/chest.asm); of a
 pot, bush, rock, tree or enemy no item comes (the code this puts at POT_NOTHING, called by patches/pots.py: PotLookup and
-PotSpawnAt); on the ground there is nothing to see. It counts as done once Link opens, breaks or walks over it, and the chosen
-sound plays.
+PotSpawnAt). It counts as done once Link opens or breaks it, and the chosen sound plays. A thing on the ground is no check at all
+then (dropGround): the lists of the checks leave it out, and it is gone as it appears, as if it had been taken.
 """
 import binascii
 import assembler
@@ -33,8 +33,7 @@ import patches.pots
 
 NOTHING_BANK = banks.NOTHING
 POT_NOTHING = 0x5F60     # in POT_BANK, after patches/pots.py's code at POT_GONE
-EMPTY = (Chest, DroppedKey, HeartPiece, Seashell, GoldLeaf, SlimeKey, AnglerKey, BirdKey, FaceKey, HookshotDrop, Pot)
-PICK_SOUND = 0x4D        # rst 8 (patches/bank3e.asm/main.asm)
+GROUND = (DroppedKey, HeartPiece, Seashell, GoldLeaf, SlimeKey, AnglerKey, BirdKey, FaceKey, HookshotDrop)
 EXTRAS = (SWORD, RED_TUNIC, BLUE_TUNIC, HEART_CONTAINER)
 HEARTS = 3               # the heart containers of them left
 JINGLE, WAVE = 0xF2, 0xF3  # hJingle, hWaveSfx
@@ -45,7 +44,16 @@ SOUNDS = {
 
 
 def canBeEmpty(spot):
-    return isinstance(spot, Pot) or issubclass(type(spot), Chest) or type(spot) in EMPTY
+    return isinstance(spot, (Pot, Chest)) or type(spot) in GROUND
+
+
+def dropGround(logic, rom=None):
+    """Takes the empty spots of the ground out of the logic: they are no checks. rom: to read what the spots hold from. Those spots"""
+    gone = {spot for spot in logic.iteminfo_list if type(spot) in GROUND and (spot.read(rom) if rom else spot.item) == NOTHING}
+    logic.iteminfo_list[:] = [spot for spot in logic.iteminfo_list if spot not in gone]
+    for location in logic.location_list:
+        location.items = [spot for spot in location.items if spot not in gone]
+    return gone
 
 
 def emptyChecks(logic, settings, rnd):
@@ -95,6 +103,7 @@ def emptyChecks(logic, settings, rnd):
             rnd.choice(spots).item = item
         return bool(spots)
 
+    rupees = [(spot, spot.item) for spot, _ in changes if spot.item.startswith("RUPEES_") or spot.item == MAX_RUPEES]
     BUY.paid = True  # (rupees are no matter yet)
     try:
         if not beatable():
@@ -124,6 +133,12 @@ def emptyChecks(logic, settings, rnd):
         tries += 1
         if tries > 60 or not put("RUPEES_%d" % amount, before):
             break
+    rnd.shuffle(rupees)
+    while rupees and not beatable():  # (Casual, with much to buy: the seed's own come back)
+        now, rupees = rupees[:8], rupees[8:]
+        for spot, item in now:
+            if spot.item == NOTHING or spot.item in small:
+                spot.item = item
     if not beatable():
         raise RuntimeError("Not enough room for the rupees")
 
@@ -131,6 +146,7 @@ def emptyChecks(logic, settings, rnd):
     hearts = [item for item in extras if item == HEART_CONTAINER][:HEARTS]
     for item in [item for item in extras if item != HEART_CONTAINER] + hearts:
         put(item, reached())
+    logic.no_checks = dropGround(logic)
 
 
 def setConstants(settings):
@@ -180,42 +196,55 @@ def addNothing(rom, settings, pots):
         assert not any(rom.banks[bank][address - 0x4000:address - 0x4000 + len(code)]), "nothing.py: in use"
         rom.banks[bank][address - 0x4000:address - 0x4000 + len(code)] = code
 
-    # bc: the item's entity. A chest's (entity $07; its item was given as the chest opened, 03:509C): gone. Another shows nothing.
-    # l: 0. Keeps bc
+    # bc: the item's entity, not drawn, and gone: a chest's (entity $07; its item was given as the chest opened, 03:509C), or a thing
+    # on the ground, as if Link had taken it (its room is done: 03:512A). l: 0. Keeps bc
     put(NOTHING_BANK, 0x4000, """
         jp   show
-        jp   playSound          ; $4003: Link takes it (GiveItemFromChest)
-        ; $4006: Link touches a thing on the ground (03:6319): the sound the game plays for it, none for this one
-        ldh  a, [$FFEB]         ; hActiveEntityType
-        cp   $2F                ; hearts and rupees
-        jr   nc, item
-        ld   a, $14             ; JINGLE_GOT_HEART
-        ldh  [$FFF2], a
-        ret
-    item:
-        ldh  a, [$FFF1]         ; hActiveEntitySpriteVariant
-        cp   NOTHING_ITEM
-        ret  z
-        ld   a, $01             ; WAVE_SFX_SEASHELL
-        ldh  [$FFF3], a
-        ret
+        jp   playSound          ; $4003: Link opens it (GiveItemFromChest)
     show:
-        ldh  a, [$FFEB]
-        cp   $07                ; ENTITY_CHEST_WITH_ITEM
-        ld   l, b
-        ret  nz
         ld   hl, $C280          ; wEntitiesStatusTable
         add  hl, bc
         ld   [hl], b
+        ldh  a, [$FFEB]         ; hActiveEntityType
+        cp   $07                ; ENTITY_CHEST_WITH_ITEM
+        jr   z, shown
+        ld   a, $F0             ; (nothing Link can touch in what is left of its turn)
+        ldh  [$FFEC], a         ; hActiveEntityVisualPosY
+        ldh  [$FFEF], a         ; hActiveEntityPosY
+        ldh  a, [$FFF6]         ; hMapRoom
+        ld   e, a
+        cp   $7C                ; (Angler's Tunnel: the key fell from the room above: patches/droppedKey.py)
+        jr   nz, room
+        ld   hl, $D969
+        set  4, [hl]
+    room:
+        ld   hl, $D800          ; the room's status (03:5134): outside, indoors A, B, the Color Dungeon
+        ld   a, [$DBA5]         ; wIsIndoor
+        ld   d, a
+        ldh  a, [$FFF7]         ; hMapId
+        cp   $FF
+        jr   nz, group
+        ld   hl, $DDE0
+        ld   d, b
+        jr   status
+    group:
+        cp   $1A
+        jr   nc, status
+        cp   $06
+        jr   c, status
+        inc  d
+    status:
+        add  hl, de
+        set  4, [hl]
+        ld   a, [hl]
+        ldh  [$FFF8], a         ; hRoomStatus
+    shown:
         ld   l, b
         ret
     playSound:
     """ + sound + """
         ret
     """ + table)
-    rom.patch(0x03, 0x2319, ASM("ldh a, [$FFEB]\nsub $2D\ncp $02\njr nc, $07\nld hl, $FFF2\nld [hl], $14\njr $05\nld hl, $FFF3\nld [hl], $01"),
-              ASM("ld a, $%02X\nrst 8\nldh a, [$FFEB]\nsub $2D" % PICK_SOUND), fill_nop=True)
-
     if pots:
         # bc: a check's index, hl, d: its byte and bit (PotBit). It holds something: back (keeps bc, d, hl). It holds nothing: it is
         # taken now, and back to where the routine that called this was called from: h 0 and l 1

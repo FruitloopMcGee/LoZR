@@ -456,6 +456,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         if spot.item and spot.item.startswith("*"):
             spot.item = spot.item[1:]
         spot.patch(rom, spot.item)
+    for spot in logic.no_checks:  # (patches/nothing.py)
+        spot.patch(rom, spot.item)
     patches.enemies.changeBosses(rom, world_setup.boss_mapping)
     patches.enemies.changeMiniBosses(rom, world_setup.miniboss_mapping)
     if settings.bosssouls:

@@ -89,12 +89,6 @@ MainJumpTable:
 #IF FREE_CAMERA
         dw   VacuumMeets                          ; 4B (patches/freecamera.py ownRoomVacuums)
         dw   OutOfViewFar                         ; 4C (extra.asm: does a thing show while the room changes, 00:3D57)
-#ELSE
-        dw   $0000
-        dw   $0000
-#ENDIF
-#IF NOTHING_ITEMS
-        dw   NothingPicked                        ; 4D (patches/nothing.py: Link touches a thing on the ground, 03:6319)
 #ENDIF
 
 SolvedJingle:

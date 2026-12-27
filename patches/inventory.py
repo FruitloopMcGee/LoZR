@@ -291,6 +291,10 @@ HammerUse:
 
 
 def advancedInventorySubscreen(rom):
+    # A cave, a house or the egg: the pause screen as outside (TILEMAP_INVENTORY). The game leaves the one it has there, and loads
+    # clouds nobody sees: straight from a dungeon (shuffled entrances) that was the dungeon's, with pieces of its map
+    rom.patch(0x01, 0x03FA, "FE082827FE0A3023", "FE082816FE0A3012")
+
     # Instrument positions
     rom.patch(0x01, 0x2BCF,
               "0F51B1EFECAA4A0C",
