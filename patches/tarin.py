@@ -46,6 +46,19 @@ def updateTarin(rom):
     rom.patch(0x05, 0x1202, ASM("ld a, [wShieldLevel]\nand a"), ASM("ldh a, [hRoomStatus]\nand $20"))
     rom.patch(0x05, 0x0C6D, ASM("ld a, [wShieldLevel]\nand a"), ASM("ldh a, [hRoomStatus]\nand $20"))
 
+    # Marin and Tarin leave the house once Link has a sword: only after Tarin gave his item. With a sword as a starting
+    # item they were gone before Marin woke Link up, and he stayed in bed for good.
+    rom.patch(0x05, 0x3F66, "00" * 10, ASM("""
+        ldh  a, [hRoomStatus]
+        and  $20
+        ret  z
+        ld   a, [wSwordLevel]
+        and  a
+        ret
+    """))
+    for addr in (0x0C0D, 0x11FB):  # Tarin, Marin
+        rom.patch(0x05, addr, ASM("ld a, [wSwordLevel]\nand a"), ASM("call $7F66"), fill_nop=True)
+
     # If the starting item is picked up, load the right palette when entering the room
     rom.patch(0x21, 0x0176, ASM("ld a, [wTarinFlag]\ncp $01"), ASM("ld a, [$DAA3]\ncp $A1"), fill_nop=True)
     rom.patch(0x05, 0x0C94, "FF473152C5280000", "FD2ED911CE100000")

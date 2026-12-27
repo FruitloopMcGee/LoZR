@@ -9,6 +9,8 @@ The LoZR core does all of it, from the table below (the signature at the start o
 which item is on each button, and it draws them over the bar's two item boxes, in the world and on the pause screen
 (display.c lozr_items_line, lozr_gear_look). The game's own bar stays as it is in its memory: any other core shows that one.
 """
+import zlib
+
 from patches import banks
 from patches.checksleft import CHECK_ROWS
 
@@ -31,6 +33,32 @@ GAME = {1: ((136, 136, 160), (40, 48, 80), (0, 0, 0)), 2: ((248, 56, 88), (112, 
 SWORDS = (((176, 104, 48), (112, 60, 20), (64, 32, 12)), ((208, 224, 248), (72, 120, 208), (56, 72, 160)),
           ((248, 72, 56), (184, 16, 24), (88, 12, 20)), ((255, 232, 112), (224, 152, 16), (168, 88, 8)))
 SHIELDS = (((216, 152, 88), (136, 80, 32), (96, 56, 24)), ((216, 224, 240), (120, 136, 176), (64, 80, 128)))
+# Link's pictures with a shield (bank 2C, from 5800 on), by tile: the picture's CRC32 and which pixels of its 16 rows are the
+# shield. The core draws these in the shield's colours (lozr_shield_look); other pictures (a graphics pack's) stay as they are
+SHIELD_PICTURES = {
+    0x80: (0x860B24AA, "00000000000000404040404040000000"),
+    0x82: (0xFC96420D, "00000000000000006070707070300000"),
+    0x84: (0x6A1630B4, "000000000000000000363e223e3e1c00"),
+    0x88: (0xE2515DBF, "0000000000000000363e223e3e1c0000"),
+    0x8C: (0x5B6C75FF, "00000000000000007f737f7f7f7f3f00"),
+    0x8E: (0x3816AA74, "00000000000000008080808080800000"),
+    0x90: (0x222CF6CB, "000000000000007f737f7f7f7f3f0000"),
+    0x92: (0x3453A20E, "00000000000000808080808080000000"),
+    0x94: (0x49C3179A, "00000000000040400040404040400000"),
+    0x98: (0x4E1F58B3, "00000000000000404000404040400000"),
+    0x9E: (0x81C41769, "00000000000002020002020202020000"),
+    0xA2: (0x15776010, "00000000000000020200020202020000"),
+    0xA4: (0xBD48E7AC, "0000000000000000006c7c447c7c3800"),
+    0xA6: (0x93D42EA0, "000000000000000000363e223e3e1c00"),
+    0xA8: (0xB830ED76, "000000000000001f1c1f1f1f1f0f0000"),
+    0xAA: (0xF251469B, "00000000000000e0e0e0e0e0e0c00000"),
+    0xAC: (0x91E45745, "000000000000003f393f3f3f3f1f0000"),
+    0xAE: (0xDC5BFB67, "00000000000000c0c0c0c0c0c0800000"),
+    0xB2: (0xCE212F10, "00021e02020202020000000000000000"),
+    0xB6: (0xE3B001E4, "0000020e020202020200000000000000"),
+    0xC0: (0xC0675E79, "00000000000002020202020202000000"),
+    0xC2: (0xBA089F31, "00000000000000020606060606040000"),
+}
 ART_COLORS = {"K": INK, "G": (112, 120, 160), "L": (200, 208, 232), "O": (240, 120, 24), "P": (248, 56, 104), "Q": (168, 24, 64),
               "D": (48, 64, 112), "B": (152, 72, 16), "W": (248, 248, 240), "N": (40, 56, 104), "T": (248, 176, 72)}
 
@@ -221,6 +249,12 @@ def addItemBar(rom, layout, buttons, dash="", always_boots=False, colors=False, 
                 at = SPRITES + (n * 4 + level) * 4
                 data[at:at + 4] = b"".join(_rgb(color).to_bytes(2, "little") for color in pair)
         data[0x19:0x1B] = bytes((sword_levels, 2))
+        shield = bytearray(b"".join(_rgb(color).to_bytes(2, "little") for level in SHIELDS for color in level[:2]))
+        for tile, (crc, rows) in SHIELD_PICTURES.items():
+            picture = rom.banks[0x2C][0x1800 + tile * 16:0x1820 + tile * 16]
+            if zlib.crc32(picture) == crc:
+                shield += picture + bytes.fromhex(rows)
+        data[0x1B] = len(shield) // 48
     if dungeon_list or doors:
         if dungeon_list:
             data[0x12] |= 2 | (4 if small_keys else 0) | (8 if checks_left else 0)
@@ -245,6 +279,9 @@ def addItemBar(rom, layout, buttons, dash="", always_boots=False, colors=False, 
     for n, (width, height, address) in enumerate(table.pictures):
         data[PICTURES + n * 4:PICTURES + n * 4 + 4] = bytes((width, height)) + address.to_bytes(2, "little")
     data += table.pixels
+    if colors:
+        data[0x1C:0x1E] = len(data).to_bytes(2, "little")
+        data += shield
     bank = rom.banks[banks.ITEM_BAR]
     assert len(data) <= 0x4000 and not any(bank[:len(data)]), "item bar: %d bytes" % len(data)
     bank[:len(data)] = data
