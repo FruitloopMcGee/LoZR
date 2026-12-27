@@ -117,6 +117,7 @@ Stat:
 .vblank:
     call SwapOut
     call Fade
+    call Ground
     ldh  a, [$FF43]     ; SCX again, as it is: the LoZR core takes the room's colours at SCX writes (per-room BG,
     ldh  [$FF43], a     ; command 8), and the game's VBlank handler wrote it while the bar's were in
     ld   a, d
@@ -197,6 +198,16 @@ Fade:
     pop  de
     ret
 
+Ground:
+    ; behind the hearts: what the bar has behind the rest (GROUND, not read from the hardware, like SAVE)
+    ld   a, [GROUND]
+    ld   [HeartColors], a
+    ld   [HeartColors + 8], a
+    ld   a, [GROUND + 1]
+    ld   [HeartColors + 1], a
+    ld   [HeartColors + 9], a
+    ret
+
 Channel:
     ; a, at the level b (bit 7: that much lighter, else that at least). Keeps b
     bit  7, b
@@ -268,13 +279,15 @@ WaitAccess:
     ret
 
 HeartColors:
-    ; set 6: blue, set 7: gold (colour 0 the bar's, 3 black, like the red hearts' set 2)
+    ; set 6: blue, set 7: gold (colour 0 the bar's: Ground; 3 black, like the red hearts' set 2)
     dw   $47FF, BLUE_LIGHT, BLUE_DARK, $0000
     dw   $47FF, GOLD_LIGHT, GOLD_DARK, $0000
 HeartChannels:          ; the same, red, green, blue
     db   HEART_CHANNELS
 SAVE:
     ds   16
+GROUND:                 ; set 1's colour 0 (the room's, or the inventory's), as SAVE (PalSave)
+    ds   2
 SWAPPED:
     db   $00
 LEVEL:                  ; Fade: HeartColors are faded this far

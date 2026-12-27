@@ -77,7 +77,7 @@ def addOverworldEnemies(world, r, enemies, options):
         for entrance, level in near:
             way = level_req[level]
             if room >= 0x100 and level in (1, 2):
-                way = SWORD if level == 1 else AND(SWORD, POWER_BRACELET)
+                way = SWORD if level == 1 else AND(SWORD, r.pot)
             req = kill if way is None else AND(kill, way)
             world.entrances[entrance].location.connect(spot, req, back=False)
 

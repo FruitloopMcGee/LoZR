@@ -69,6 +69,8 @@ _NAMES = {
     KEYRING0: "Key Ring for Color Dungeon",
 
     TRAP_DAMAGE: "Trap",
+    NOTHING: "Nothing",
+    NO_CHECK: "Nothing",
     RUPOOR_1: "Rupoor (1)",
     RUPOOR_5: "Rupoor (5)",
     RUPOOR_20: "Rupoor (20)",

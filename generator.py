@@ -10,18 +10,21 @@ import utils
 import mapgen
 import patches.overworld
 import patches.checksleft
+import patches.itembar
 import patches.chestcolors
 import patches.spotcolors
 import patches.tilecolors
 import patches.enemydrops
 import patches.pickups
 import patches.traps
+import patches.nothing
 import patches.trees
 import patches.stalfos
 import patches.sprites
 import patches.monkey
 import patches.mystery
 import patches.bootsbreak
+import patches.swordpots
 import patches.pausescreen
 import patches.bosssouls
 import patches.swords
@@ -121,6 +124,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.wallets.setConstants(settings)
     patches.rupees.setConstants()
     patches.traps.setConstants(settings)
+    patches.nothing.setConstants(settings)
     patches.pickups.setConstants()
     patches.mystery.setConstants(settings)
     patches.hearts.setConstants(settings)
@@ -318,7 +322,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.swords.patchSilverArrows(rom, settings.silvernightmare)
     if (settings.checksonmap or settings.warpmenu) and settings.overworld in ("normal", "nodungeons"):
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, warps=settings.warpmenu or None,
-                                  notes=bool(settings.mapnotes))
+                                  notes=bool(settings.mapnotes), skip_fishing=bool(settings.skipfishing))
     if settings.checksleft:
         patches.checksleft.addChecksLeft(rom, logic.iteminfo_list, bool(settings.freecamera), bool(settings.skipfishing))
     if settings.textmode == 'instant':
@@ -438,7 +442,9 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if trees and settings.treecolor != "off":
         spots += patches.trees.seashellTrees(logic.iteminfo_list)
     if world_setup.pots or world_setup.enemies:
-        patches.pots.addPots(rom, spots)  # pot sanity (and the enemies' items: patches/enemydrops.py)
+        patches.pots.addPots(rom, spots, settings.nothing)  # pot sanity (and the enemies' items: patches/enemydrops.py)
+    if settings.nothing:
+        patches.nothing.addNothing(rom, settings, world_setup.pots or world_setup.enemies)
 
     # Patch the generated logic into the rom
     patches.chest.setMultiChest(rom, world_setup.multichest)
@@ -449,6 +455,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     for spot in item_list:
         if spot.item and spot.item.startswith("*"):
             spot.item = spot.item[1:]
+        spot.patch(rom, spot.item)
+    for spot in logic.no_checks:  # (patches/nothing.py)
         spot.patch(rom, spot.item)
     patches.enemies.changeBosses(rom, world_setup.boss_mapping)
     patches.enemies.changeMiniBosses(rom, world_setup.miniboss_mapping)
@@ -469,6 +477,12 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)
+    doors = patches.mapbar.shuffledDungeonDoors(logic) if settings.overworld in ("normal", "nodungeons") else None
+    if settings.itembar or settings.gearcolors or doors or 'keysanity' in (settings.dungeon_keys, settings.nightmare_keys):  # (after everything that changes the item pictures)
+        patches.itembar.addItemBar(rom, settings.itembar, bool(settings.itembuttons or settings.dashbutton), settings.dashbutton, bool(settings.pseudoboots),
+                                   bool(settings.gearcolors), 4 if settings.swords4 else 2,
+                                   'keysanity' in (settings.dungeon_keys, settings.nightmare_keys), settings.dungeon_keys == 'keysanity', bool(settings.checksleft),
+                                   doors, bool(settings.checksonmap or settings.warpmenu))
     chest_entries = []
     if settings.chestcolors:
         chest_entries = patches.chestcolors.chestColors(rom, item_list)
@@ -488,6 +502,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.fishingMinigame.skipFishing(rom, seed, settings.textmode != 'notextbox')
     if settings.bootsbreak:
         patches.bootsbreak.addBootsBreak(rom)
+    if settings.potsword:
+        patches.swordpots.swordBreaksPots(rom, int(settings.potsword))
     if settings.layeredhearts:
         patches.hearts.addLayeredHearts(rom)
     if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)

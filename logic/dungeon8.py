@@ -109,7 +109,7 @@ class Dungeon8:
         sw_vire_room.connect(sw_vire_room_drop1, r.attack_hookshot_no_bomb, back=False) # takes 11 bombs minimum to get this from entrance, so bombs are excluded
         vacuum_room.connect((vacuum_room_chest4, entrance), back=False) # let vacuum warp you to entrance
         # east
-        spark_pot_room.connect((entrance, slime_trap_room, mimic_room), POWER_BRACELET, back=False)
+        spark_pot_room.connect((entrance, slime_trap_room, mimic_room), r.pot, back=False)
         slime_trap_room.connect((slime_trap_room_chest5, spark_pot_room), back=False)
         slime_trap_room.connect(zamboni_pit_west, FEATHER, back=OR(FEATHER, HOOKSHOT))
         mimic_room.connect(spark_pot_room, back=False)
@@ -119,11 +119,11 @@ class Dungeon8:
         switch_room.connect((zamboni_pit_east, before_c_passage), r.bomb_wall)
         switch_room.connect(switch_room_switch, r.hit_switch, back=False)
         miniboss3_room.connect((zamboni_pit_east, after_a_passage, pot_pit_room_doorway), r.miniboss_requirements["SMASHER"], back=False)
-        after_a_passage.connect(miniboss3_room, POWER_BRACELET, back=False)
-        pot_pit_room_doorway.connect(miniboss3_room, AND(OR(FEATHER, POWER_BRACELET), r.enemy_requirements["SNAKE"]), back=False)
-        pot_pit_room_doorway.connect(pot_pit_room, OR(FEATHER, POWER_BRACELET))
+        after_a_passage.connect(miniboss3_room, r.pot, back=False)
+        pot_pit_room_doorway.connect(miniboss3_room, AND(OR(FEATHER, r.pot), r.enemy_requirements["SNAKE"]), back=False)
+        pot_pit_room_doorway.connect(pot_pit_room, OR(FEATHER, r.pot))
         pot_pit_room.connect(pot_pit_room_chest6, back=False)
-        pot_pit_room.connect(after_e_passage, POWER_BRACELET)
+        pot_pit_room.connect(after_e_passage, r.pot)
         # center
         entrance.connect(pre_center_zamboni, FEATHER)
         pre_center_zamboni.connect((bombwall_corridor, before_e_passage, pre_center_keyblock, loop_ledge, before_c_passage, before_b_passage), back=False)

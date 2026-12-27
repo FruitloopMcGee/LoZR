@@ -1292,6 +1292,7 @@ PARAMS    := $DDB0          ; their parameters; FF7F: the command
 LOOP_ROOM := $DDA6          ; EntityLoop: the room whose entities run (LOOP_KIND 1)
 LINK_DX   := $CE5E          ; ApplyCamera: Link's draw offsets with the view's (a menu that opens keeps them)
 LINK_DY   := $CE5F
+DREW      := $CE7E          ; 1: the entities were drawn (EntityLoop) and are not moved by the camera yet (ApplyCamera, MenuDrawn)
 ROOM_KEPT := $CE6D          ; 1 while the camera runs, 2: a menu or the map was closed (CameraOff), 3: and the rooms around are drawn
                             ; again (KeptDraw). (The game wipes it as it loads a room by a door: 0), 4: the view was put on Link in
                             ; that room, and the rooms around are drawn (KeptDraw)
@@ -1579,21 +1580,8 @@ FreeCameraMain:
     ld   a, [ACTIVE]
     and  a
     ret  z
-    ld   a, [CAM_X]         ; (that frame's game code may have changed the offsets: a shaking screen sets the vertical one to 0)
-    ld   [$C1BF], a
-    ld   a, [CAM_Y]
-    ld   [$C156], a
-    ld   a, [LINK_DX]       ; and Link (the VBlank handler draws him on; the frame the menu came the game had set these to 0)
-    ld   [$C13C], a
-    ld   a, [LINK_DY]
-    ld   [$C13B], a
-    ld   a, [$DB95]
-    cp   $07
-    ret  nz
-    ld   a, [$DB96]         ; the map: the game drew Link and the entities once more, at 0 (00:10D3)
-    and  a
-    ret  nz
-    jp   CameraSprites
+    ld   a, $1E             ; MenuDrawn
+    jp   ActorCall
 .away:
     xor  a
     ld   [$C1BF], a         ; wScrollXOffset
@@ -5708,7 +5696,7 @@ MarkGo:
     ld   [$DE04], a
     jp   $0BD7              ; (Farcall)
 
-; ACTOR_SRC's routine a (ACTOR_BANK), with bc and de: 0 RoomyPage, 3 Victim, 6 NeedsSlot, 9 KeepSprites, C PageLook, F RestStart, 12 RestRoom, 15 RoomPage, 18 BlockTable, 1B CameraRomSprites
+; ACTOR_SRC's routine a (ACTOR_BANK), with bc and de: 0 RoomyPage, 3 Victim, 6 NeedsSlot, 9 KeepSprites, C PageLook, F RestStart, 12 RestRoom, 15 RoomPage, 18 BlockTable, 1B CameraRomSprites, 1E MenuDrawn
 ActorCall:
     ld   [$DE03], a
     ld   a, ACTOR_BANK
@@ -7197,6 +7185,8 @@ EntityLoop:
     ld   a, [ACTIVE]
     and  a
     jr   z, .all
+    ld   a, $01
+    ld   [DREW], a
     ldh  a, [$FFF6]
     call BlockIndex
     jr   c, .leaves         ; leaving the block: the game's
@@ -11591,6 +11581,8 @@ ApplyCamera:
     sub  b
     ld   [$C13B], a
     ld   [LINK_DY], a
+    xor  a
+    ld   [DREW], a
     call CameraBias
     jr   CameraSprites
 
@@ -12599,6 +12591,11 @@ REST_BY   := $C5EF
 REST_CODE := $C5F1
 REST_LINK := $C5F2
 REST_TOOL := $C5F4
+LINK_DX   := $CE5E
+LINK_DY   := $CE5F
+DREW      := $CE7E
+HELPERS   := $DDA9
+PARAMS    := $DDB0
 
     jp   RoomyPage          ; ActorCall
     jp   Victim             ; +3
@@ -12610,6 +12607,71 @@ REST_TOOL := $C5F4
     jp   RoomPage           ; +15
     jp   BlockTable         ; +18
     jp   CameraRomSprites   ; +1B
+    jp   MenuDrawn          ; +1E
+
+; The menu, the map or the save screen opens (MenuOpens): the view stays as it was while the room fades out
+MenuDrawn:
+    ld   a, [$C13C]         ; d = 0: Link's draw offsets are the view's already (from the frame before)
+    ld   hl, LINK_DX
+    sub  [hl]
+    ld   d, a
+    ld   a, [$C13B]
+    ld   hl, LINK_DY
+    sub  [hl]
+    or   d
+    ld   d, a
+    ld   a, [CAM_X]         ; (that frame's game code may have changed the offsets: a shaking screen sets the vertical one to 0)
+    ld   [$C1BF], a
+    ld   a, [CAM_Y]
+    ld   [$C156], a
+    ld   a, [LINK_DX]       ; and Link (the VBlank handler draws him on; the frame the menu came the game had set these to 0)
+    ld   [$C13C], a
+    ld   a, [LINK_DY]
+    ld   [$C13B], a
+    ld   hl, DREW           ; the game drew the entities (and Link's sword) once more, at 0: in the frame the menu came, and nothing
+    ld   a, [hl]            ; after it (they stay on the screen while the room fades); the map and the save screen in each frame
+    and  a
+    ret  z
+    ld   [hl], $00
+    ld   a, d
+    and  a
+    jr   nz, .move
+    ld   a, [CAM_X]         ; Link was drawn with them: back, his two sprites are moved with all the others
+    ld   b, a
+    ld   a, [CAM_Y]
+    ld   c, a
+    ld   hl, $C008
+    call .back
+    call .back
+.move:
+    ld   a, [HELPERS]
+    and  a
+    jp   z, CameraRomSprites
+    ld   hl, PARAMS         ; as CameraSprites, and "KP": the core keeps the extra sprites until the game hides its own
+    ld   a, [CAM_X]
+    ld   [hl+], a
+    ld   a, [CAM_Y]
+    ld   [hl+], a
+    ld   a, LOW(ROOMCODE)
+    ld   [hl+], a
+    ld   a, HIGH(ROOMCODE)
+    ld   [hl+], a
+    ld   a, $4B
+    ld   [hl+], a
+    ld   [hl], $50
+    ld   a, $03
+    ldh  [$FF7F], a
+    ret
+.back:
+    ld   a, [hl]
+    add  a, c
+    ld   [hl+], a
+    ld   a, [hl]
+    add  a, b
+    ld   [hl+], a
+    inc  hl
+    inc  hl
+    ret
 
 ; e = the first page (0: page 1) with b free entries or more, carry; else the emptiest, no carry. d = its free ones.
 RoomyPage:

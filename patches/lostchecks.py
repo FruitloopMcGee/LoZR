@@ -50,6 +50,10 @@ EnemyDrop:
     push de
     call Far                    ; PotSpawnAt: h 1 and de the item's entity, h 0: taken
     db   POT_BANK, $06
+    ld   a, l
+    dec  a
+    or   h
+    jr   z, .empty
     ld   a, h
     pop  hl                     ; (l: e, above)
     pop  bc
@@ -57,6 +61,12 @@ EnemyDrop:
     jr   z, .taken
     call EnemyOut
     call Place
+    ld   a, $FF
+    jr   .drop
+.empty:                         ; (patches/nothing.py) it held nothing, and nothing drops
+    pop  hl
+    pop  bc
+    call EnemyOut
     ld   a, $FF
     jr   .drop
 .taken:

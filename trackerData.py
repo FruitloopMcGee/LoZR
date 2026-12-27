@@ -19,6 +19,7 @@ import logic.main
 from locations.keyLocation import KeyLocation
 from locations.pot import Pot
 import patches.mapbar
+import patches.nothing
 
 POT_BITS = 0xB300  # patches/pots.py PotBit: a spot's bit (pots, bushes, rocks and enemy drops share them)
 HEADER = (0x134, 0x150)
@@ -757,7 +758,9 @@ def fromRom(data):
     world_setup = worldSetup.WorldSetup()
     world_setup.loadFromRom(rom)
     seed_logic = logic.main.Logic(settings, world_setup=world_setup)
-    cells = patches.mapbar.checkCells(seed_logic)
+    if settings.nothing:
+        patches.nothing.dropNoChecks(seed_logic, rom)
+    cells = patches.mapbar.checkCells(rom, seed_logic)
     shuffled, inside = entrances(seed_logic, settings, world_setup, rom)
 
     checks = []

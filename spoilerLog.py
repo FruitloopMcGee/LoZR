@@ -7,6 +7,7 @@ import patches.lostwoods
 import patches.enemizer
 import patches.eggpath
 import patches.shop
+import patches.nothing
 from settings import Settings
 import worldSetup
 
@@ -35,7 +36,7 @@ class SpoilerItemInfo:
 
 
 class SpoilerLog:
-    def __init__(self, settings, args, rom):
+    def __init__(self, settings, args, rom, random_map=None):
         if rom.banks[0][7] == 0x01:
             raise RaceRomException()
 
@@ -53,9 +54,12 @@ class SpoilerLog:
 
         world_setup = worldSetup.WorldSetup()
         world_setup.loadFromRom(rom)
+        world_setup.map = random_map  # (Random overworld: it can't be read from the ROM)
 
         self.logic = logic.main.Logic(self.settings, world_setup=world_setup)
 
+        if self.settings.nothing:
+            patches.nothing.dropNoChecks(self.logic, rom)
         self._loadItems(self.settings, rom)
         self.lostWoods = patches.lostwoods.spoilerLines(rom)
         self.enemySwaps = patches.enemizer.spoilerLines(rom)

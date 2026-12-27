@@ -142,6 +142,8 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description='Double tap a direction to run, even without the Pegasus Boots. The logic still expects the real boots.'),
             Setting('bootsbreak', 'Items', '_x', 'Boots break walls', default=False,
                 description="Real boots break bombable walls. Changes logic."),
+            Setting('potsword', 'Items', '_K', 'Swords break pots', options=[('', '', 'Off'), ('1', '1', 'Level 1 and up'), ('2', '2', 'Level 2 and up')], default='',
+                description="Swords break pots in dungeons, caves and houses. Changes logic. Doors with a pot on them still need a thrown pot."),
             Setting('layeredhearts', 'Items', '_L', 'Layered hearts', default=False,
                 description="Blue mail doubles your hearts instead of halving damage. The acorn adds gold hearts until they're used up. Both mails combine into purple mail."),
             Setting('goldenleaves', 'Items', '_g', '1 golden leaf', default=False,
@@ -174,6 +176,12 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('trapminus', 'Items', '-m', 'Minus drops', default=False,
                 visible_if=['traps', 'few', 'many'],
                 description='Bombs, arrows and powder (1 to 60) or hearts (1 to 3) that you lose instead of get.'),
+            Setting('nothing', 'Items', '-n', 'Only what you need', default=False,
+                visible_if=['accessibility', 'goal'],
+                description='Only the items you need to win are left, plus all swords, the mails and a few heart containers. Every other check is empty, and some places never open. Very hard!'),
+            Setting('nothingsound', 'Items', '-s', 'Empty checks', options=[('', '', 'Silent'), ('wrong', 'w', 'Wrong answer'), ('cucco', 'c', 'Cucco'), ('monkey', 'm', 'Monkey'), ('seagull', 'g', 'Seagull'), ('ocarina', 'o', 'Off-key ocarina'), ('poof', 'p', 'Poof'), ('fall', 'f', 'Falling Link'), ('secret', 's', 'Secret'), ('random', 'r', 'Random')], default='',
+                visible_if=['nothing', 'true'],
+                description='The sound of a check with nothing in it.'),
             Setting('wallets', 'Items', '0', 'Wallets', options=[('', '', 'Off'), ('on', 'o', 'On'), ('nowallet', 'n', 'Start without wallet')], default='',
                 description="""Changes how Link carries rupees. Adds the small, large and tycoon wallets to the game and to the logic, and new rupee counts as drops and chest rewards.
 [On] Start with the small wallet (99 rupees).
@@ -449,7 +457,7 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
             Setting('checksonmap', 'Map', '_C', 'Checks on map', default=False,
                 description='The map shows how many checks are left in the area under the cursor.'),
             Setting('checksleft', 'Map', '_i', 'Checks left in room', default=False,
-                description="The status bar shows how many checks are left in the room you're in, then a green check.",
+                description="The status bar shows how many checks are left in the room you're in, then a green check. With keysanity, the pause screen counts them for each dungeon whose compass you have.",
                 needs_core=True),
             Setting('mapnotes', 'Map', '_N', 'Map notes', default=True,
                 description='''Write notes on the overworld map, e.g. to keep track of where entrances lead (Game Boy Color only).
@@ -463,6 +471,15 @@ In the editor: A types, B deletes, Start saves, Select cancels. Notes are kept p
                 description='''Up to 6 more buttons that each use an item: X, Y, L, R, L2 and R2 with the "SameBoy (Extra Buttons)" RetroArch core, or hold Select and press A, B, Left, Right, Up or Down on any emulator.
 On the pause screen, highlight an item and press the button (or Select + button) to bind it; bindings are kept per save file. The HUD shows the items on Y and X.
 Tapping Select still opens the map; on the pause screen a Select tap toggles the status panel.''',
+                aesthetic=True, needs_core=True),
+            Setting('itembar', 'User options', '_I', 'Items on the status bar', options=[('', '', 'Two (normal)'), ('big', 'b', 'Four, full size'), ('small', 's', 'Four, small'), ('six', '6', 'Six, small')], default='',
+                description='''Shows the items of all your buttons at once, with swords and shields colored by level.
+[Four] Y, X, B and A.
+[Six] L and R too.
+X, Y, L and R need the extra item buttons.''',
+                aesthetic=True, needs_core=True),
+            Setting('gearcolors', 'User options', '_G', 'Sword and shield colors', default=False,
+                description='Swords and shields have their own color for each level: in your hand, on the ground and on the pause screen.',
                 aesthetic=True, needs_core=True),
             Setting('dashbutton', 'User options', '_B', 'Dash button', options=[('', '', 'None'), ('x', 'x', 'X'), ('y', 'y', 'Y'), ('l1', 'l', 'L1'), ('r1', 'r', 'R1'), ('l2', 'L', 'L2'), ('r2', 'R', 'R2')], default='',
                 description='Hold this button to dash right away, once you have the Pegasus Boots (or from the start with Pseudo boots). Turns on the extra item buttons; the button is not used for an item.',
@@ -609,6 +626,7 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
         for key in ("potsanity", "bushsanity", "rocksanity", "cavesanity", "enemysanity", "treesanity"):
             if getattr(self, key) and self.overworld != "normal":
                 dis(key, getattr(self, key), False if key == "treesanity" else "", "Pot, bush, rock and tree checks need the normal overworld")
+        triforce = self.mix_triforce
         if self.overworld == "nodungeons":  # (fewer checks: no room for the pieces)
             dis("goal", "triforce", "instruments", "No dungeons has no room for triforce pieces")
             dis("mix_triforce", True, False, "No dungeons has no room for triforce pieces")
@@ -621,12 +639,17 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
             dis("goal", "triforce", "instruments", "Dungeon chain has no room for triforce pieces")
             dis("mix_triforce", True, False, "Dungeon chain has no room for triforce pieces")
             dis("silverarrows", "on", "", "Dungeon chain has no room for the silver arrows")
+        if self.overworld == "dungeondive":
+            dis("goal", "triforce", "instruments", "Dungeon dive has no room for triforce pieces")
+            dis("mix_triforce", True, False, "Dungeon dive has no room for triforce pieces")
         if self.overworld in ("dungeondive", "dungeonchain"):  # (no seashells in their item pools)
             dis("goal", "seashells", "instruments", "This overworld has no seashells")
             if self.goal == "mix" and self.mix_seashells:
                 req("mix_seashells", "", "This overworld has no seashells")
                 if not (self.mix_instruments or self.mix_triforce or self.mix_bingo):
                     req("mix_instruments", "8", "Mix and match goal: instruments in place of the seashells")
+        if self.goal == "mix" and triforce and not (self.mix_instruments or self.mix_seashells or self.mix_triforce or self.mix_bingo):
+            req("mix_instruments", "8", "Mix and match goal: instruments in place of the triforce pieces")
         if self.goal == "mix":
             if not (self.mix_instruments or self.mix_seashells or self.mix_triforce or self.mix_bingo):
                 raise ValueError("Mix and match goal: pick at least one goal")
@@ -654,8 +677,6 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
             req("entranceshuffle", "none", "Dungeon dive has only the dungeons' doors: dungeon shuffle shuffles them")
             req("randomstartlocation", False, "Dungeon dive has no overworld house to start in")
             dis("bosssouls", True, False, "Dungeon dive has no room for boss souls")
-            dis("goal", "triforce", "instruments", "Dungeon dive has no room for triforce pieces")
-            dis("mix_triforce", True, False, "Dungeon dive has no room for triforce pieces")
             if (self.itempool == "pain") & (self.owlstatues == ""):
                 req("accessibility", "goal", "Dungeon dive with Path of pain has too few rupees for all accessibility")
         if self.overworld == "nodungeons":
@@ -674,10 +695,14 @@ Tapping Select still opens the map; on the pause screen a Select tap toggles the
             if not bingo:  # (4 dungeons on its map; bingo picks the goals it can do, patches/bingo.py NEEDS)
                 req("goal", "instruments", "Random overworld has a goal of 4 instruments")
                 req("goalcount", "4", "Random overworld has a goal of 4 instruments")
-            elif self.goal == "mix" and self.mix_instruments and int(self.mix_instruments) > 4:
-                req("mix_instruments", "4", "Random overworld has 4 dungeons: 4 instruments at most")
+            elif self.goal == "mix":
+                req("mix_seashells", "", "Random overworld has too few seashells for a goal")
+                if self.mix_instruments and int(self.mix_instruments) > 4:
+                    req("mix_instruments", "4", "Random overworld has 4 dungeons: 4 instruments at most")
         if self.hpmode == '5hit':
             req("heartpiece", True, "5hit removes heart pieces")
+        if self.nothing and (self.accessibility != "goal" or self.logic == "nologic"):
+            req("nothing", False, "Only what you need: needs Accessibility: Beatable and logic")
 
     def set(self, value: str) -> None:
         if "=" in value:

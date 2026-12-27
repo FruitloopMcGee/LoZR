@@ -61,6 +61,8 @@ NumberOf:
     ; the sprite tiles NUMBER_TILE to + 3. Keeps bc
     push bc
     ldh  a, [$FFF1]
+    cp   NOTHING_ITEM           ; (patches/nothing.py)
+    jr   z, .none
     cp   MINUS_FIRST
     jr   nc, .minus
     ld   b, a

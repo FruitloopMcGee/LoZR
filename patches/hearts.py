@@ -76,7 +76,7 @@ def addLayeredHearts(rom):
     assert len(image) <= STAT_END - STAT_ADDR, "heartsstat.asm: %d bytes" % len(image)
     save = {name: addr for name, addr, _ in asm.getLabels()}["SAVE"]
     # CopyPalettesToVRAM (21:4000, in VBlank, WRAM bank 1 on): its two ends ("xor a / ld [wPaletteDataFlags], a / ret")
-    # go to PalSave, which also puts the game's colour sets 6 and 7 (wBGPal7, wBGPal8) in the bar's SAVE, for it to
+    # go to PalSave, which also puts the game's colour sets 6 and 7 (wBGPal7, wBGPal8; and set 1's colour 0) in the bar's SAVE, for it to
     # put them back after the bar: the room's colours as the game last copied them, whenever it did (patches/
     # chestcolors.py comes back to its $4005: the same ends)
     pal_save = ASM("""
@@ -93,7 +93,6 @@ def addLayeredHearts(rom):
         push af
         ld   hl, $DC40      ; wBGPal7, wBGPal8
         ld   de, $%04X      ; SAVE
-        ld   b, 16
     .loop:
         ld   a, $01
         ldh  [$FF70], a
@@ -104,7 +103,12 @@ def addLayeredHearts(rom):
         ld   a, c
         ld   [de], a
         inc  de
-        dec  b
+        ld   a, l
+        cp   $50
+        jr   nz, .next
+        ld   l, $18         ; then GROUND: wBGPal2's colour 0
+    .next:
+        cp   $1A
         jr   nz, .loop
         ld   a, $01
         ldh  [$FF70], a
@@ -113,6 +117,7 @@ def addLayeredHearts(rom):
         ret
     """ % (save, STAT_BANK), PAL_SAVE)
     code = bytes.fromhex(pal_save.decode() if isinstance(pal_save, bytes) else pal_save)
+    assert {name: addr for name, addr, _ in asm.getLabels()}["GROUND"] == save + 16
     assert PAL_SAVE + len(code) <= 0x7F00, "PalSave runs into patches/chestcolors.py's bank $21 space"
     assert not any(rom.banks[0x21][PAL_SAVE - 0x4000:PAL_SAVE - 0x4000 + len(code)]), "bank $21 space for PalSave is not free"
     rom.banks[0x21][PAL_SAVE - 0x4000:PAL_SAVE - 0x4000 + len(code)] = code

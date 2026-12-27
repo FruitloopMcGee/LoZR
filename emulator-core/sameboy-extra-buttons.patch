@@ -1,8 +1,8 @@
 diff --git a/Core/display.c b/Core/display.c
-index 47887d9..afa1d6a 100644
+index 47887d9..ea5b5bc 100644
 --- a/Core/display.c
 +++ b/Core/display.c
-@@ -92,7 +92,136 @@ static const GB_fifo_item_t *fifo_pop(GB_fifo_t *fifo)
+@@ -92,7 +92,157 @@ static const GB_fifo_item_t *fifo_pop(GB_fifo_t *fifo)
      return ret;
  }
  
@@ -26,6 +26,12 @@ index 47887d9..afa1d6a 100644
 +    gb->lozr_left = -1;
 +    gb->lozr_left_room = gb->lozr_left_new = 0xFFFF;
 +    gb->lozr_left_wait = 0;
++    gb->lozr_items_n = 0;
++    gb->lozr_gear_on = false;
++    memset(gb->lozr_shield, 0, sizeof(gb->lozr_shield));
++    memset(gb->lozr_gear, 0, sizeof(gb->lozr_gear));
++    memset(gb->lozr_gear_had, 0xFF, sizeof(gb->lozr_gear_had));
++    memset(gb->lozr_gear_given, 0, sizeof(gb->lozr_gear_given));
 +    gb->overclock_requested = 0;
 +    gb->overclock_left = 0;
 +    gb->overclock_busy = 0;
@@ -44,6 +50,7 @@ index 47887d9..afa1d6a 100644
 +    FIELD(lozr_tint_n) FIELD(lozr_tint) FIELD(lozr_set_rgb) FIELD(lozr_split_pal)
 +    FIELD(lozr_mark_n) FIELD(lozr_mark) FIELD(lozr_mark_rgb15) FIELD(lozr_fade_n) FIELD(lozr_fade)
 +    FIELD(lozr_left) FIELD(lozr_left_room) FIELD(lozr_left_new) FIELD(lozr_left_wait) FIELD(lozr_hud_clip)
++    FIELD(lozr_items_n) FIELD(lozr_items) FIELD(lozr_gear_on) FIELD(lozr_gear) FIELD(lozr_gear_had) FIELD(lozr_gear_given)
 +    FIELD(lozr_ext_n) FIELD(lozr_ext_done) FIELD(lozr_ext_show_n) FIELD(lozr_ext) FIELD(lozr_ext_show)
 +    FIELD(lozr_hide) FIELD(lozr_dialog) FIELD(lozr_sheet_cfg) FIELD(lozr_rm.pending)
 +    FIELD(overclock_requested) FIELD(overclock_left) FIELD(overclock_busy)
@@ -63,6 +70,8 @@ index 47887d9..afa1d6a 100644
 +        gb->lozr_tint_n = MIN(gb->lozr_tint_n, LOZR_TINTS);
 +        gb->lozr_mark_n = MIN(gb->lozr_mark_n, LOZR_MARKS);
 +        gb->lozr_fade_n = MIN(gb->lozr_fade_n, LOZR_FADES);
++        gb->lozr_items_n = MIN(gb->lozr_items_n, LOZR_ITEM_SLOTS);
++        memset(gb->lozr_gear, 0, sizeof(gb->lozr_gear)); /* the colours of swords and shields are looked up again (lozr_gear_look): an older core's could be others */
 +        gb->lozr_ext_n = MIN(gb->lozr_ext_n, sizeof(gb->lozr_ext) / 5);
 +        gb->lozr_ext_done = MIN(gb->lozr_ext_done, gb->lozr_ext_n);
 +        gb->lozr_ext_show_n = MIN(gb->lozr_ext_show_n, sizeof(gb->lozr_ext_show) / 6);
@@ -73,7 +82,7 @@ index 47887d9..afa1d6a 100644
 +            gb->lozr_fade[i][1] &= 0x1F;
 +            gb->lozr_fade[i][2] = MIN(gb->lozr_fade[i][2], 128);
 +        }
-+        for (unsigned i = 0; i <= LOZR_TINTS; i++) GB_lozr_set_changed(gb, i);
++        for (unsigned i = 0; i <= LOZR_TINTS + LOZR_GEAR_SETS; i++) GB_lozr_set_changed(gb, i);
 +        GB_lozr_marks_changed(gb);
 +    }
 +    return size;
@@ -86,12 +95,24 @@ index 47887d9..afa1d6a 100644
 +static inline uint8_t lozr_obj_set(const GB_gameboy_t *gb, uint8_t tile, uint8_t attributes)
 +{
 +    if (unlikely(gb->lozr_obj8) && (attributes & 0x1F) == 0x13) return 8;
++    if (unlikely(gb->lozr_gear_on) && !(attributes & 0x08)) {
++        if ((attributes & 7) == 3 && tile >= 0x04 && tile < 0x0E) return LOZR_TINT_SET + LOZR_TINTS; /* the sword Link swings */
++        if ((attributes & 7) == 5 && (tile & 0xFC) == 0x84) return LOZR_TINT_SET + LOZR_TINTS + 1 + (tile >> 1 & 1); /* items */
++    }
 +    if ((attributes & 0x18) == 0x18) {
 +        for (unsigned i = 0; i < gb->lozr_tint_n; i++) {
 +            if (gb->lozr_tint[i][0] == (tile & 0xFE) && gb->lozr_tint[i][1] == (attributes & 0x1F)) return LOZR_TINT_SET + i;
 +        }
 +    }
 +    return attributes & 7;
++}
++
++/* Which pixels of a row of a sprite are Link's shield (lozr_shield_look), by the row's place in VRAM: they take
++   LOZR_SHIELD_SET (0: none). Not while he flashes (colour set 4: the sword is charged) */
++#define LOZR_SHIELD_SET (LOZR_TINT_SET + LOZR_TINTS + 3)
++static inline uint8_t lozr_shield_of(const GB_gameboy_t *gb, unsigned address, uint8_t attributes)
++{
++    return unlikely(gb->lozr_gear_on) && address < 0x40 && (attributes & 7) != 4? gb->lozr_shield[address >> 1] : 0;
 +}
 +
 +/* LoZR command 12: the colour set of pixel x (0-7, on screen) of a BG tile with these attributes */
@@ -140,7 +161,7 @@ index 47887d9..afa1d6a 100644
  {
      assert(fifo->size == 0);
      fifo->size = 8;
-@@ -100,8 +229,8 @@ static void fifo_push_bg_row(GB_fifo_t *fifo, uint8_t lower, uint8_t upper, uint
+@@ -100,8 +250,8 @@ static void fifo_push_bg_row(GB_fifo_t *fifo, uint8_t lower, uint8_t upper, uint
          unrolled for (unsigned i = 0; i < 8; i++) {
              fifo->fifo[i] = (GB_fifo_item_t) {
                  (lower >> 7) | ((upper >> 7) << 1),
@@ -151,7 +172,7 @@ index 47887d9..afa1d6a 100644
                  bg_priority,
              };
              lower <<= 1;
-@@ -112,8 +241,8 @@ static void fifo_push_bg_row(GB_fifo_t *fifo, uint8_t lower, uint8_t upper, uint
+@@ -112,8 +262,8 @@ static void fifo_push_bg_row(GB_fifo_t *fifo, uint8_t lower, uint8_t upper, uint
          unrolled for (unsigned i = 0; i < 8; i++) {
              fifo->fifo[i] = (GB_fifo_item_t) {
                  (lower & 1) | ((upper & 1) << 1),
@@ -162,7 +183,7 @@ index 47887d9..afa1d6a 100644
                  bg_priority,
              };
              lower >>= 1;
-@@ -474,6 +603,64 @@ uint32_t GB_convert_rgb15(GB_gameboy_t *gb, uint16_t color, bool for_border)
+@@ -474,6 +624,68 @@ uint32_t GB_convert_rgb15(GB_gameboy_t *gb, uint16_t color, bool for_border)
      return gb->rgb_encode_callback(gb, r, g, b);
  }
  
@@ -195,16 +216,20 @@ index 47887d9..afa1d6a 100644
 +    gb->lozr_light = light;
 +    if (gb->lozr_obj8) GB_lozr_set_changed(gb, 0);
 +    for (unsigned i = 1; i <= gb->lozr_tint_n; i++) GB_lozr_set_changed(gb, i);
++    if (gb->lozr_gear_on) {
++        for (unsigned i = 1; i <= LOZR_GEAR_SETS; i++) GB_lozr_set_changed(gb, LOZR_TINTS + i);
++    }
 +}
 +
 +/* LoZR: a colour of the core's own on the status bar or the BG (RGB555), faded to white as far as the BG's are. The status
-+   bar's colour set 1 tells: its colour 3 is a black, 0 a yellow (31, 31, 17). Out: all colours get lighter by the same; in:
-+   nothing is darker than that. */
++   bar's colour set 1 tells: its colour 3 is a black, 0 the bar's ground, whose darkest channel is 17 (the yellow of most
++   rooms) or more (the pause screen 21). Out: all colours get lighter by the same; in: nothing is darker than that. */
 +static uint16_t lozr_faded_as_bar(const GB_gameboy_t *gb, uint16_t colour)
 +{
 +    const uint8_t *bar = gb->background_palettes_data + 8;
-+    unsigned light = bar[6] & 31, yellow = (bar[1] >> 2) & 31;
-+    bool out = yellow > 17 && yellow > light;
++    uint16_t ground = bar[0] | bar[1] << 8;
++    unsigned light = bar[6] & 31, least = MIN(MIN(ground & 31, (ground >> 5) & 31), (ground >> 10) & 31);
++    bool out = least >= MIN(light + 17, 31);
 +    uint16_t shown = 0;
 +    for (unsigned s = 0; s < 15; s += 5) {
 +        unsigned c = (colour >> s) & 31;
@@ -227,7 +252,7 @@ index 47887d9..afa1d6a 100644
  void GB_palette_changed(GB_gameboy_t *gb, bool background_palette, uint8_t index)
  {
      if (!gb->rgb_encode_callback || !GB_is_cgb(gb)) return;
-@@ -481,6 +668,8 @@ void GB_palette_changed(GB_gameboy_t *gb, bool background_palette, uint8_t index
+@@ -481,6 +693,8 @@ void GB_palette_changed(GB_gameboy_t *gb, bool background_palette, uint8_t index
      uint16_t color = palette_data[index & ~1] | (palette_data[index | 1] << 8);
  
      (background_palette? gb->background_palettes_rgb : gb->object_palettes_rgb)[index / 2] = GB_convert_rgb15(gb, color, false);
@@ -236,7 +261,7 @@ index 47887d9..afa1d6a 100644
  }
  
  void GB_set_color_correction_mode(GB_gameboy_t *gb, GB_color_correction_mode_t mode)
-@@ -616,6 +805,10 @@ static void add_object_from_index(GB_gameboy_t *gb, unsigned index)
+@@ -616,6 +830,10 @@ static void add_object_from_index(GB_gameboy_t *gb, unsigned index)
      }
  
      if (unlikely(gb->n_visible_objs == 10)) return;
@@ -247,7 +272,7 @@ index 47887d9..afa1d6a 100644
      
      /* TODO: It appears that DMA blocks PPU access to OAM, but it needs verification. */
      if (unlikely(GB_is_dma_active(gb) && (gb->halted || gb->stopped))) {
-@@ -650,6 +843,340 @@ static void add_object_from_index(GB_gameboy_t *gb, unsigned index)
+@@ -650,6 +868,340 @@ static void add_object_from_index(GB_gameboy_t *gb, unsigned index)
      }
  }
  
@@ -588,7 +613,7 @@ index 47887d9..afa1d6a 100644
  static void render_pixel_if_possible(GB_gameboy_t *gb)
  {
      const GB_fifo_item_t *fifo_item = NULL;
-@@ -674,10 +1201,12 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+@@ -674,10 +1226,12 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
          fifo_item = fifo_pop(&gb->bg_fifo);
      }
      bg_priority = fifo_item->bg_priority;
@@ -602,7 +627,7 @@ index 47887d9..afa1d6a 100644
              draw_oam = true;
              bg_priority |= oam_fifo_item->bg_priority;
          }
-@@ -761,7 +1290,16 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+@@ -761,7 +1315,16 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
              *dest = gb->rgb_encode_callback(gb, 0, 0, 0);
          }
          else {
@@ -620,7 +645,7 @@ index 47887d9..afa1d6a 100644
          }
      }
      
-@@ -795,10 +1333,245 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+@@ -795,10 +1358,547 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
          }
      }
      
@@ -681,7 +706,9 @@ index 47887d9..afa1d6a 100644
 +                if ((info & 4) && !gb->lozr_ext_show_front) continue;
 +                if (lozr_hidden(gb, x, y)) continue;
 +                if ((info & 1) && ((info & 2) || (attr & 0x80))) continue;
-+                screen[y * pitch + x] = gb->object_palettes_rgb[lozr_obj_set(gb, tile, attr) * 4 + colour];
++                uint8_t set = lozr_obj_set(gb, tile, attr);
++                if (data < gb->vram + 0x40 && data >= gb->vram && (lozr_shield_of(gb, data - gb->vram, attr) >> bit & 1)) set = LOZR_SHIELD_SET;
++                screen[y * pitch + x] = gb->object_palettes_rgb[set * 4 + colour];
 +            }
 +        }
 +    }
@@ -746,7 +773,7 @@ index 47887d9..afa1d6a 100644
 +   the signature; 0x10 the chest's 4 colours (RGB555; bit 15: the bar's yellow) and the check mark's; 0x20 the digits, 8 bytes
 +   each (1 bit a pixel); 0x70 the chest, a tile; 0x80 the check mark, 8 bytes; 0x88 where the game keeps the bits of the taken
 +   pots, bushes and enemies (cartridge RAM): this session's, the saved ones, the session they are of, their signature, and the
-+   session number (work RAM); 0x92 bit 0: the free camera is on; 0x100 the list of each room, group * 256 + room (0
++   session number (work RAM); 0x92 bit 0: the free camera is on; 0x94 the lists of dungeons 1-8 and the Color Dungeon; 0x100 the list of each room, group * 256 + room (0
 +   overworld, 1 and 2 indoors, 3 Color Dungeon), as an address (0: no checks). A list: how many flags, how many spots; per
 +   flag its address, mask and another address (0: none), per spot the number of its bit. */
 +#define LOZR_LEFT_BANK 0x89
@@ -765,6 +792,36 @@ index 47887d9..afa1d6a 100644
 +    return 0;
 +}
 +
++/* How many checks of the list at this address (0: none) are left */
++static unsigned lozr_left_of(GB_gameboy_t *gb, const uint8_t *table, uint16_t at)
++{
++    unsigned left = 0;
++    if (at < 0x4000 || at > 0x7FFE) return 0;
++    const uint8_t *list = table + at - 0x4000;
++    unsigned flags = list[0], spots = list[1];
++    if (at - 0x4000 + 2 + flags * 5 + spots * 2 > 0x4000) return 0;
++    list += 2;
++    for (; flags; flags--, list += 5) {
++        uint16_t other = list[3] | list[4] << 8;
++        left += !((lozr_peek(gb, list[0] | list[1] << 8) | (other? lozr_peek(gb, other) : 0)) & list[2]);
++    }
++    uint16_t ram[5];
++    for (unsigned i = 0; i < 5; i++) ram[i] = table[0x88 + i * 2] | table[0x89 + i * 2] << 8;
++    bool set_up = lozr_peek(gb, ram[3]) == 0xA5; /* (else none is taken yet) */
++    uint16_t bits = lozr_peek(gb, ram[2]) == lozr_peek(gb, ram[4])? ram[0] : ram[1];
++    for (; spots; spots--, list += 2) {
++        unsigned index = list[0] | list[1] << 8;
++        left += !(set_up && (lozr_peek(gb, bits + index / 8) >> (index & 7) & 1));
++    }
++    return left;
++}
++
++/* The game is still in a frame that takes too long: what it works on can be half done */
++static bool lozr_frame_busy(GB_gameboy_t *gb)
++{
++    return GB_overclock_factor(gb) > 1 && gb->overclock_busy && gb->hram[gb->overclock_busy - 0x80];
++}
++
 +/* once a frame */
 +static void lozr_bar_count(GB_gameboy_t *gb)
 +{
@@ -774,7 +831,7 @@ index 47887d9..afa1d6a 100644
 +        return;
 +    }
 +    uint8_t type = lozr_peek(gb, 0xDB95); /* wGameplayType: the world or the inventory; else as it was */
-+    bool busy = GB_overclock_factor(gb) > 1 && gb->overclock_busy && gb->hram[gb->overclock_busy - 0x80];
++    bool busy = lozr_frame_busy(gb);
 +    /* (a frame that took too long: the room can be one around that the camera runs) */
 +    if ((type == 0x0B || type == 0x0C) && !(busy && gb->lozr_left_room != 0xFFFF)) {
 +        uint8_t map = lozr_peek(gb, 0xFFF7), room = lozr_peek(gb, 0xFFF6), group = 0;
@@ -790,25 +847,7 @@ index 47887d9..afa1d6a 100644
 +        if (gb->lozr_left_wait == 2 || gb->lozr_left_room == 0xFFFF) gb->lozr_left_room = now;
 +    }
 +    if (gb->lozr_left_room >= 0x400) return;
-+    uint16_t at = table[0x100 + gb->lozr_left_room * 2] | table[0x101 + gb->lozr_left_room * 2] << 8;
-+    gb->lozr_left = 0;
-+    if (at < 0x4000 || at > 0x7FFE) return;
-+    const uint8_t *list = table + at - 0x4000;
-+    unsigned flags = list[0], spots = list[1];
-+    if (at - 0x4000 + 2 + flags * 5 + spots * 2 > 0x4000) return;
-+    list += 2;
-+    for (; flags; flags--, list += 5) {
-+        uint16_t other = list[3] | list[4] << 8;
-+        gb->lozr_left += !((lozr_peek(gb, list[0] | list[1] << 8) | (other? lozr_peek(gb, other) : 0)) & list[2]);
-+    }
-+    uint16_t ram[5];
-+    for (unsigned i = 0; i < 5; i++) ram[i] = table[0x88 + i * 2] | table[0x89 + i * 2] << 8;
-+    bool set_up = lozr_peek(gb, ram[3]) == 0xA5; /* (else none is taken yet) */
-+    uint16_t bits = lozr_peek(gb, ram[2]) == lozr_peek(gb, ram[4])? ram[0] : ram[1];
-+    for (; spots; spots--, list += 2) {
-+        unsigned index = list[0] | list[1] << 8;
-+        gb->lozr_left += !(set_up && (lozr_peek(gb, bits + index / 8) >> (index & 7) & 1));
-+    }
++    gb->lozr_left = lozr_left_of(gb, table, table[0x100 + gb->lozr_left_room * 2] | table[0x101 + gb->lozr_left_room * 2] << 8);
 +}
 +
 +/* The colour of a pixel of the window (the status bar), as the hardware draws it */
@@ -823,6 +862,12 @@ index 47887d9..afa1d6a 100644
 +    return gb->background_palettes_rgb[(attributes & 7) * 4 + ((gb->vram[data] >> bit & 1) | (gb->vram[data + 1] >> bit & 1) << 1)];
 +}
 +
++/* The window's map has the status bar: the borders of its boxes, the rupee */
++static bool lozr_bar_in(const GB_gameboy_t *gb, uint16_t map)
++{
++    return gb->vram[map] == 0xBD && gb->vram[map + 5] == 0xBB && gb->vram[map + 10] == 0xCF;
++}
++
 +/* A line was drawn: if it is the status bar's (the window's first 16, with the bar's tiles in the map), its middle again:
 +   the second item box (x 40-73) 5 pixels to the left, then the chest and the checks left (or the check mark) in the upper
 +   row, and the rupee (x 81-87 there) before its count in the lower one. Sprites stay over it. */
@@ -832,7 +877,7 @@ index 47887d9..afa1d6a 100644
 +    if (gb->lozr_left < 0 || y == gb->lozr_window_y || y >= 16 || gb->current_line >= LINES || gb->io_registers[GB_IO_WX] != 7 ||
 +        !gb->screen || gb->disable_rendering) return;
 +    uint16_t map = (gb->io_registers[GB_IO_LCDC] & GB_LCDC_WIN_MAP)? 0x1C00 : 0x1800;
-+    if (gb->vram[map] != 0xBD || gb->vram[map + 5] != 0xBB || gb->vram[map + 10] != 0xCF) return;
++    if (!lozr_bar_in(gb, map)) return;
 +    const uint8_t *table = lozr_left_table(gb);
 +    if (!table) return;
 +    uint32_t *line = gb->border_mode != GB_BORDER_ALWAYS? gb->screen + gb->current_line * WIDTH :
@@ -863,10 +908,292 @@ index 47887d9..afa1d6a 100644
 +    }
 +}
 +
++/* LoZR items on the status bar (the ROM's own table, patches/itembar.py: nothing for the game to do). At the start of ROM
++   bank $C0: the signature; 0x10 how many slots, 0x11 how many pictures; 0x20 the slots, 12 bytes each: which item (0 the B
++   button's, 1 the A button's, 2-7 an extra button's, 8 the boots once Link has them, 9 the boots), the badge's picture and
++   place, the item's place and the height it is centred in, the x (0: after the item) and y of a number of two digits, the x
++   of one of one, and where the slot ends; 0x80 the colours (RGB555, from 1); 0x100 the items, 16 bytes each: where its number
++   is, how (0 none, 1 a level, 2 BCD, 3 the song), its picture at level 1-4; 0x280 the pictures, from 1 (1-10 the digits):
++   width, height, address of its pixels (a byte each: a colour, 0 none). For the swords and shields everywhere else: 0x12 bit 0
++   on; 0x13 the pictures of the swords of level 1-4, 0x17 of the shields of level 1-2; 0x19 the highest level of each; 0x68
++   colours 1 and 2 of their sprites, per level. For the pause screen's list of the dungeons: 0x12 bit 1
++   on, bit 2 with small keys, bit 3 with the checks left (patches/checksleft.py); 0x210 pictures: a small key, one for none,
++   the 1 of 100, "??", a check mark, a 0 for none, the numbers of the dungeons (1-8, the Color Dungeon), and with their
++   nightmare key; the 1 of 100 and the digits in another colour, for every second dungeon. The doors to the dungeons on the
++   world map: 0x12 bit 4 on, bit 5 the map has pages (patches/mapbar.py wMapPage); 0x240 the map cell of each (0xFF: none). */
++#define LOZR_ITEMS_BANK 0xC0
++#define LOZR_ITEMS_KNOWN 0x11 /* (item numbers below) */
++
++static const uint8_t *lozr_items_table(GB_gameboy_t *gb)
++{
++    const uint8_t *table = lozr_rom(gb, LOZR_ITEMS_BANK, 0x4000, 0x4000);
++    return table && !memcmp(table, "LoZR item bar  1", 16)? table : NULL;
++}
++
++/* once a frame: which item each button has, and its number. An extra button's item is in the A or B button's place while it
++   is used (patches/controls.asm Borrow): that button's own is where it came from ($DE25, $DE26) */
++static void lozr_items_look(GB_gameboy_t *gb)
++{
++    const uint8_t *table = gb->cgb_mode && !gb->sgb && gb->ram_size >= 0x2000? lozr_items_table(gb) : NULL;
++    if (!table) {
++        gb->lozr_items_n = 0;
++        return;
++    }
++    uint8_t type = lozr_peek(gb, 0xDB95); /* wGameplayType: the world, the pause screen; else (a map fading in) as it was */
++    if ((type != 0x0B && type != 0x0C) || (gb->lozr_items_n && lozr_frame_busy(gb))) return;
++    bool extra = lozr_peek(gb, 0xDE20) == 0xC3 && lozr_peek(gb, 0xDE2F) == 0x5A; /* wCtlInit, wCtlInit2 */
++    gb->lozr_items_n = MIN(table[0x10], LOZR_ITEM_SLOTS);
++    for (unsigned i = 0; i < gb->lozr_items_n; i++) {
++        const uint8_t *slot = table + 0x20 + i * 12;
++        uint8_t *shown = gb->lozr_items[i], item = 0;
++        memset(shown, 0, 3);
++        if (slot[0] < 2) {
++            uint8_t from = extra? lozr_peek(gb, slot[0]? 0xDE25 : 0xDE26) : 0; /* wBorrowA, wBorrowB */
++            item = lozr_peek(gb, 0xDB00 + (from && from < 16? from : slot[0]));
++        }
++        else if (slot[0] < 8) item = extra? lozr_peek(gb, 0xDE30 + slot[0] - 2) : 0; /* wBind */
++        else item = 0x08;
++        if (!item || item >= LOZR_ITEMS_KNOWN) continue;
++        if (slot[0] >= 2 && slot[0] != 9) { /* (only what Link has) */
++            unsigned at = 0;
++            while (at < 16 && lozr_peek(gb, 0xDB00 + at) != item) at++;
++            if (at == 16) continue;
++        }
++        const uint8_t *entry = table + 0x100 + item * 16;
++        uint8_t value = entry[2]? lozr_peek(gb, entry[0] | entry[1] << 8) : 0;
++        shown[0] = entry[3 + (entry[2] == 1 && value > 1? MIN(value, 4) - 1 : 0)];
++        shown[2] = value;
++        if (entry[2] == 1) shown[1] = value && value < 10;
++        else if (entry[2] == 2) shown[1] = 2;
++        else if (entry[2] == 3 && lozr_peek(gb, 0xDB49)) { /* wOcarinaSongFlags */
++            shown[1] = value < 3;
++            shown[2] = value + 1;
++        }
++    }
++}
++
++/* once a frame: the colours of Link's sword (its level's), and of a sword and a shield to find: of the level they give him,
++   which is the one he has once he got it (as he holds it up) */
++static void lozr_gear_look(GB_gameboy_t *gb)
++{
++    const uint8_t *table = gb->cgb_mode && !gb->sgb && gb->ram_size >= 0x2000? lozr_items_table(gb) : NULL;
++    uint8_t type = lozr_peek(gb, 0xDB95); /* wGameplayType: the world or the pause screen */
++    gb->lozr_gear_on = table && (table[0x12] & 1) && (type == 0x0B || type == 0x0C);
++    if (!gb->lozr_gear_on) return;
++    bool seen[2] = {false, false};
++    for (unsigned i = 0; i < 40; i++) {
++        const uint8_t *s = gb->oam + i * 4;
++        if (s[0] && s[0] < 160 && (s[2] & 0xFC) == 0x84 && (s[3] & 0x0F) == 5) seen[s[2] >> 1 & 1] = true;
++    }
++    for (unsigned i = 0; i < gb->lozr_ext_show_n; i++) {
++        const uint8_t *s = gb->lozr_ext_show + i * 6;
++        if ((s[2] & 0xFC) == 0x84 && (s[3] & 0x0F) == 5) seen[s[2] >> 1 & 1] = true;
++    }
++    uint8_t now[LOZR_GEAR_SETS];
++    for (unsigned i = 0; i < 2; i++) {
++        uint8_t level = lozr_peek(gb, i? 0xDB44 : 0xDB4E), most = MAX(1, MIN(table[0x19 + i], i? 2 : 4)); /* wShieldLevel, wSwordLevel */
++        if (gb->lozr_gear_had[i] != 0xFF && level > gb->lozr_gear_had[i]) gb->lozr_gear_given[i] = 90;
++        else if (gb->lozr_gear_given[i]) gb->lozr_gear_given[i] = seen[i]? 90 : gb->lozr_gear_given[i] - 1;
++        gb->lozr_gear_had[i] = level;
++        if (!i) now[0] = MAX(1, MIN(level, most));
++        else now[3] = MAX(1, MIN(level, most));
++        now[1 + i] = MAX(1, MIN(level + !gb->lozr_gear_given[i], most));
++    }
++    for (unsigned i = 0; i < LOZR_GEAR_SETS; i++) {
++        if (now[i] == gb->lozr_gear[i]) continue;
++        gb->lozr_gear[i] = now[i];
++        if (i == 3) { /* (its frame and its face; colour 1 is Link's black) */
++            const uint8_t *shield = table + (table[0x1C] | table[0x1D] << 8) + (now[i] - 1) * 4;
++            gb->lozr_set_rgb[LOZR_TINTS + 1 + i][1] = 0;
++            gb->lozr_set_rgb[LOZR_TINTS + 1 + i][2] = shield[0] | shield[1] << 8;
++            gb->lozr_set_rgb[LOZR_TINTS + 1 + i][3] = shield[2] | shield[3] << 8;
++            GB_lozr_set_changed(gb, LOZR_TINTS + 1 + i);
++            continue;
++        }
++        const uint8_t *colours = table + 0x68 + ((i == 2? 4 : 0) + now[i] - 1) * 4;
++        if (i == 0) { /* (in Link's hand: a black edge, the guard, the blade; the ones to find: the blade, its dark side, black) */
++            gb->lozr_set_rgb[LOZR_TINTS + 1][1] = 0;
++            gb->lozr_set_rgb[LOZR_TINTS + 1][2] = colours[2] | colours[3] << 8;
++            gb->lozr_set_rgb[LOZR_TINTS + 1][3] = colours[0] | colours[1] << 8;
++            GB_lozr_set_changed(gb, LOZR_TINTS + 1);
++            continue;
++        }
++        gb->lozr_set_rgb[LOZR_TINTS + 1 + i][1] = colours[0] | colours[1] << 8;
++        gb->lozr_set_rgb[LOZR_TINTS + 1 + i][2] = colours[2] | colours[3] << 8;
++        gb->lozr_set_rgb[LOZR_TINTS + 1 + i][3] = 0;
++        GB_lozr_set_changed(gb, LOZR_TINTS + 1 + i);
++    }
++}
++
++/* A row of a picture, at left */
++static void lozr_items_draw_row(GB_gameboy_t *gb, const uint8_t *table, unsigned number, unsigned left, int row, uint32_t *line,
++                                const uint8_t *sprites)
++{
++    if (!number || number > table[0x11]) return;
++    const uint8_t *picture = table + 0x280 + (number - 1) * 4;
++    unsigned width = picture[0], at = (picture[2] | picture[3] << 8) - 0x4000u;
++    if (row < 0 || row >= picture[1] || at + width * picture[1] > 0x4000) return;
++    for (unsigned x = 0; x < width && left + x < WIDTH; x++) {
++        uint8_t colour = table[at + row * width + x];
++        if (!colour || colour > 64 || (sprites[left + x] & 4)) continue;
++        uint16_t rgb = table[0x7E + colour * 2] | table[0x7F + colour * 2] << 8;
++        line[left + x] = GB_convert_rgb15(gb, lozr_faded_as_bar(gb, rgb), false);
++    }
++}
++
++/* The line of a picture at (left, top) of the window */
++static void lozr_items_draw(GB_gameboy_t *gb, const uint8_t *table, unsigned number, unsigned left, int top, uint32_t *line,
++                            const uint8_t *sprites)
++{
++    lozr_items_draw_row(gb, table, number, left, gb->window_y - top, line, sprites);
++}
++
++/* A line of the window was drawn (the status bar, the pause screen; after lozr_bar_line): its swords and shields (tiles
++   $84-$87) again. (lozr_bar_line has the second box 5 pixels to the left) */
++/* before the first line: which of Link's pictures with a shield are in his tiles, and the pixels that are the shield. The
++   table's: its colours (8 bytes), then of each picture its 32 bytes and the shield's bits of its 16 rows */
++static void lozr_shield_look(GB_gameboy_t *gb)
++{
++    if (!gb->lozr_gear_on) return;
++    const uint8_t *table = lozr_items_table(gb);
++    if (!table) return;
++    const uint8_t *pictures = table + (table[0x1C] | table[0x1D] << 8) + 8;
++    for (unsigned sprite = 0; sprite < 2; sprite++) {
++        unsigned i = 0;
++        while (i < table[0x1B] && memcmp(gb->vram + sprite * 32, pictures + i * 48, 32)) i++;
++        if (i < table[0x1B]) memcpy(gb->lozr_shield + sprite * 16, pictures + i * 48 + 32, 16);
++        else memset(gb->lozr_shield + sprite * 16, 0, 16);
++    }
++}
++
++static void lozr_gear_line(GB_gameboy_t *gb)
++{
++    uint8_t y = gb->window_y;
++    if (!gb->lozr_gear_on || y == gb->lozr_window_y || y >= LINES || gb->current_line >= LINES || gb->io_registers[GB_IO_WX] != 7 ||
++        !gb->screen || gb->disable_rendering) return;
++    const uint8_t *table = lozr_items_table(gb);
++    if (!table) return;
++    uint32_t *line = gb->border_mode != GB_BORDER_ALWAYS? gb->screen + gb->current_line * WIDTH :
++        gb->screen + gb->current_line * BORDERED_WIDTH + (BORDERED_WIDTH - WIDTH) / 2 + (BORDERED_HEIGHT - LINES) / 2 * BORDERED_WIDTH;
++    unsigned map = (gb->io_registers[GB_IO_LCDC] & GB_LCDC_WIN_MAP)? 0x1C00 : 0x1800, cells = map + y / 8 * 32;
++    bool moved = gb->lozr_left >= 0 && y < 16 && lozr_bar_in(gb, map);
++    for (unsigned x = 0; x < WIDTH / 8; x++) {
++        uint8_t tile = gb->vram[cells + x];
++        if ((tile & 0xFC) != 0x84 || (gb->vram[0x2000 + cells + x] & 0x08)) continue;
++        bool shield = tile & 2;
++        uint8_t level = MAX(1, MIN(lozr_peek(gb, shield? 0xDB44 : 0xDB4E), shield? 2 : 4));
++        lozr_items_draw(gb, table, table[(shield? 0x16 : 0x12) + level], x * 8 - (moved && x >= 5 && x < 9? 5 : 0), (y & ~7) - (tile & 1) * 8, line,
++                        gb->lozr_px + gb->current_line * WIDTH);
++    }
++}
++
++/* A line was drawn: on the world map, the number of each dungeon whose map Link has, at its door (a cell is 7x7 pixels) */
++static void lozr_doors_line(GB_gameboy_t *gb)
++{
++    if (gb->current_line >= LINES || !gb->cgb_mode || gb->sgb || !gb->screen || gb->disable_rendering ||
++        lozr_peek(gb, 0xDB95) != 0x07) return;
++    uint8_t part = lozr_peek(gb, 0xDB96); /* wGameplaySubtype: the map fades in, is there, fades out */
++    if (part < 4 || part > 6) return;
++    const uint8_t *table = lozr_items_table(gb);
++    if (!table || !(table[0x12] & 0x10) || ((table[0x12] & 0x20) && lozr_peek(gb, 0xDEF2))) return;
++    uint32_t *line = gb->border_mode != GB_BORDER_ALWAYS? gb->screen + gb->current_line * WIDTH :
++        gb->screen + gb->current_line * BORDERED_WIDTH + (BORDERED_WIDTH - WIDTH) / 2 + (BORDERED_HEIGHT - LINES) / 2 * BORDERED_WIDTH;
++    const uint8_t *sprites = gb->lozr_px + gb->current_line * WIDTH;
++    uint8_t y = gb->current_line + gb->io_registers[GB_IO_SCY];
++    for (unsigned i = 0; i < 9; i++) {
++        uint8_t cell = table[0x240 + i];
++        uint16_t has = i < 8? 0xDB16 + i * 5 : 0xDDDA;
++        uint8_t left = 17 + (cell & 15) * 8 - gb->io_registers[GB_IO_SCX];
++        int row = y - 9 - (cell >> 4) * 8;
++        if (cell == 0xFF || !lozr_peek(gb, has) || row < 0 || row >= 7 || left > WIDTH - 7) continue;
++        unsigned here = 0, turn = 0; /* (doors in the same cell take turns) */
++        for (unsigned j = 0; j < 9; j++) {
++            if (table[0x240 + j] != cell || !lozr_peek(gb, j < 8? 0xDB16 + j * 5 : 0xDDDA)) continue;
++            if (j == i) turn = here;
++            here++;
++        }
++        if (here > 1 && (lozr_peek(gb, 0xFFE7) >> 6) % here != turn) continue; /* hFrameCounter */
++        lozr_items_draw_row(gb, table, table[0x210 + (lozr_peek(gb, has + 3)? 15 : 6) + i], left, row, line, sprites);
++    }
++}
++
++/* A line of the window was drawn: on the pause screen, over the list of each dungeon's keys (its row "L-12...", and the two
++   above), a table of the dungeons: the number (gold with the nightmare key), the checks left (once Link has the compass), the
++   small keys */
++static void lozr_dungeons_line(GB_gameboy_t *gb)
++{
++    uint8_t y = gb->window_y;
++    if (y < 102 || y >= 136 || y == gb->lozr_window_y || gb->current_line >= LINES || gb->io_registers[GB_IO_WX] != 7 ||
++        !gb->cgb_mode || gb->sgb || !gb->screen || gb->disable_rendering || lozr_peek(gb, 0xDB95) != 0x0C) return;
++    uint16_t map = (gb->io_registers[GB_IO_LCDC] & GB_LCDC_WIN_MAP)? 0x1C00 : 0x1800;
++    if (gb->vram[map + 0x1E9] != 0xBA || gb->vram[map + 0x1EA] != 0xB1 || gb->vram[map + 0x1EB] != 0xB2) return;
++    const uint8_t *table = lozr_items_table(gb);
++    if (!table || !(table[0x12] & 2)) return;
++    uint32_t *line = gb->border_mode != GB_BORDER_ALWAYS? gb->screen + gb->current_line * WIDTH :
++        gb->screen + gb->current_line * BORDERED_WIDTH + (BORDERED_WIDTH - WIDTH) / 2 + (BORDERED_HEIGHT - LINES) / 2 * BORDERED_WIDTH;
++    const uint8_t *sprites = gb->lozr_px + gb->current_line * WIDTH, *pictures = table + 0x210;
++    const uint8_t *checks = (table[0x12] & 8)? lozr_left_table(gb) : NULL;
++    for (unsigned x = 71; x < WIDTH; x++) {
++        if (!(sprites[x] & 4)) line[x] = gb->background_palettes_rgb[4];
++    }
++    bool small = table[0x12] & 4;
++    unsigned top = checks && small? 105 : 109, left_at = top + 10, keys_at = checks? left_at + 8 : top + 10;
++    for (unsigned i = 0; i < 9; i++) {
++        unsigned x = 71 + i * 10; /* (9 wide) */
++        uint16_t has = i < 8? 0xDB16 + i * 5 : 0xDDDA; /* map, compass, beak, nightmare key, small keys */
++        lozr_items_draw(gb, table, pictures[(lozr_peek(gb, has + 3)? 15 : 6) + i], x + 1, top, line, sprites);
++        if (checks && y >= left_at && y < left_at + 6) {
++            unsigned left = MIN(lozr_left_of(gb, checks, checks[0x94 + i * 2] | checks[0x95 + i * 2] << 8), 199);
++            if (!lozr_peek(gb, has + 1)) lozr_items_draw(gb, table, pictures[3], x + 1, left_at, line, sprites);
++            else if (!left) lozr_items_draw(gb, table, pictures[4], x + 1, left_at, line, sprites);
++            else {
++                unsigned at = left < 10? x + 3 : left < 100? x + 5 : x + 6;
++                if (left >= 100) lozr_items_draw(gb, table, pictures[i & 1? 24 : 2], x, left_at, line, sprites);
++                if (left >= 10) lozr_items_draw(gb, table, i & 1? pictures[25 + left / 10 % 10] : 1 + left / 10 % 10, at - 4, left_at, line, sprites);
++                lozr_items_draw(gb, table, i & 1? pictures[25 + left % 10] : 1 + left % 10, at, left_at, line, sprites);
++            }
++        }
++        if (small) {
++            uint8_t keys = MIN(lozr_peek(gb, has + 4), 9);
++            lozr_items_draw(gb, table, pictures[!keys], x, keys_at, line, sprites);
++            lozr_items_draw(gb, table, !keys? pictures[5] : i & 1? pictures[25 + keys] : 1 + keys, x + 6, keys_at + 1, line, sprites);
++        }
++    }
++}
++
++/* A line of the status bar was drawn (after lozr_bar_line): over its two item boxes, the items of all the buttons */
++static void lozr_items_line(GB_gameboy_t *gb)
++{
++    uint8_t y = gb->window_y;
++    if (!gb->lozr_items_n || y == gb->lozr_window_y || y >= 16 || gb->current_line >= LINES || gb->io_registers[GB_IO_WX] != 7 ||
++        !gb->screen || gb->disable_rendering) return;
++    uint16_t map = (gb->io_registers[GB_IO_LCDC] & GB_LCDC_WIN_MAP)? 0x1C00 : 0x1800;
++    if (!lozr_bar_in(gb, map)) return;
++    const uint8_t *table = lozr_items_table(gb);
++    if (!table) return;
++    uint32_t *line = gb->border_mode != GB_BORDER_ALWAYS? gb->screen + gb->current_line * WIDTH :
++        gb->screen + gb->current_line * BORDERED_WIDTH + (BORDERED_WIDTH - WIDTH) / 2 + (BORDERED_HEIGHT - LINES) / 2 * BORDERED_WIDTH;
++    const uint8_t *sprites = gb->lozr_px + gb->current_line * WIDTH;
++    for (unsigned x = 0; x < (gb->lozr_left < 0? 80 : 70); x++) {
++        if (!(sprites[x] & 4)) line[x] = gb->background_palettes_rgb[4];
++    }
++    for (unsigned i = 0; i < gb->lozr_items_n; i++) {
++        const uint8_t *slot = table + 0x20 + i * 12, *shown = gb->lozr_items[i];
++        lozr_items_draw(gb, table, slot[1], slot[2], slot[3], line, sprites);
++        if (!shown[0] || shown[0] > table[0x11]) continue;
++        const uint8_t *picture = table + 0x280 + (shown[0] - 1) * 4;
++        lozr_items_draw(gb, table, shown[0], slot[4], slot[5] + (slot[6] - picture[1]) / 2, line, sprites);
++        unsigned x = !slot[7]? slot[4] + picture[0] + 1 : shown[1] == 2? slot[7] : slot[9];
++        if (!shown[1] || x + shown[1] * 4 - 1 > slot[10]) continue; /* (no room after a long item) */
++        if (shown[1] == 2) lozr_items_draw(gb, table, 1 + MIN(shown[2] >> 4, 9), x, slot[8], line, sprites);
++        lozr_items_draw(gb, table, 1 + MIN(shown[2] & 15, 9), x + (shown[1] - 1) * 4, slot[8], line, sprites);
++    }
++}
++
  static inline void dma_sync(GB_gameboy_t *gb, unsigned *cycles)
  {
      if (unlikely(GB_is_dma_active(gb))) {
-@@ -947,6 +1720,7 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -947,6 +2047,7 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
                  gb->fetcher_y = y;
              }
              gb->last_tile_index_address = map + x + y / 8 * 32;
@@ -874,7 +1201,7 @@ index 47887d9..afa1d6a 100644
          }
          gb->fetcher_state++;
          break;
-@@ -1005,6 +1779,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -1005,6 +2106,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
              }
              if (!use_glitched) {
                  gb->current_tile_data[0] = vram_read(gb, gb->last_tile_data_address);
@@ -885,7 +1212,7 @@ index 47887d9..afa1d6a 100644
              }
              if (gb->last_tileset && gb->tile_sel_glitch) {
                  gb->data_for_sel_glitch = vram_read(gb, gb->last_tile_data_address);
-@@ -1063,6 +1841,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -1063,6 +2168,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
              if (!use_glitched) {
                  gb->data_for_sel_glitch = gb->current_tile_data[1] =
                      vram_read(gb, gb->last_tile_data_address);
@@ -896,7 +1223,7 @@ index 47887d9..afa1d6a 100644
              }
              if (gb->last_tileset && gb->tile_sel_glitch) {
                  gb->data_for_sel_glitch = vram_read(gb, gb->last_tile_data_address);
-@@ -1098,8 +1880,16 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -1098,8 +2207,16 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
                  }
              }
              
@@ -915,7 +1242,7 @@ index 47887d9..afa1d6a 100644
              gb->fetcher_state = GB_FETCHER_GET_TILE_T1;
          }
          break;
-@@ -1132,10 +1922,30 @@ static inline uint8_t flip(uint8_t x)
+@@ -1132,10 +2249,30 @@ static inline uint8_t flip(uint8_t x)
      return x;
  }
  
@@ -947,7 +1274,7 @@ index 47887d9..afa1d6a 100644
      
      uint16_t tile_address = 0;
      
-@@ -1155,6 +1965,10 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
+@@ -1155,6 +2292,10 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
      
      *data0 = gb->vram[tile_address +  ((y & 7) ^ y_flip) * 2];
      *data1 = gb->vram[tile_address +  ((y & 7) ^ y_flip) * 2 + 1];
@@ -958,7 +1285,7 @@ index 47887d9..afa1d6a 100644
      
      if (*attributes & 0x20) {
          *data0 = flip(*data0);
-@@ -1163,6 +1977,11 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
+@@ -1163,6 +2304,11 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
  
  }
  
@@ -970,7 +1297,7 @@ index 47887d9..afa1d6a 100644
  static void render_line(GB_gameboy_t *gb)
  {
      if (gb->disable_rendering) return;
-@@ -1172,7 +1991,7 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1172,7 +2318,7 @@ static void render_line(GB_gameboy_t *gb)
      struct {
          unsigned pixel:2; // Color, 0-3
          unsigned priority:6; // Object priority – 0 in DMG, OAM index in CGB
@@ -979,16 +1306,24 @@ index 47887d9..afa1d6a 100644
          bool bg_priority:1; // BG priority bit
      } _object_buffer[160 + 16]; // allocate extra to avoid per pixel checks
      static const uint8_t empty_object_buffer[sizeof(_object_buffer)];
-@@ -1213,7 +2032,7 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1192,6 +2338,7 @@ static void render_line(GB_gameboy_t *gb)
+             uint16_t line_address = get_object_line_address(gb, object->y, object->tile, object->flags);
+             uint8_t data0 = gb->vram[line_address];
+             uint8_t data1 = gb->vram[line_address + 1];
++            uint8_t shield = gb->cgb_mode? lozr_shield_of(gb, line_address, object->flags) : 0;
+             if (gb->n_visible_objs == 0) {
+                 gb->data_for_sel_glitch = data1;
+             }
+@@ -1213,7 +2360,7 @@ static void render_line(GB_gameboy_t *gb)
                      p->priority = priority;
                      
                      if (gb->cgb_mode) {
 -                        p->palette = object->flags & 0x7;
-+                        p->palette = lozr_obj_set(gb, object->tile, object->flags);
++                        p->palette = (shield >> ((object->flags & 0x20)? x : 7 - x) & 1)? LOZR_SHIELD_SET : lozr_obj_set(gb, object->tile, object->flags);
                      }
                      else {
                          p->palette = (object->flags & 0x10) >> 4;
-@@ -1242,12 +2061,15 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1242,12 +2389,15 @@ static void render_line(GB_gameboy_t *gb)
      if (unlikely(gb->background_disabled) || (!gb->cgb_mode && !(gb->io_registers[GB_IO_LCDC] & GB_LCDC_BG_EN))) {
          uint32_t bg = gb->background_palettes_rgb[gb->cgb_mode? 0 : (gb->io_registers[GB_IO_BGP] & 3)];
          for (unsigned i = 160; i--;) {
@@ -1005,7 +1340,7 @@ index 47887d9..afa1d6a 100644
              }
              else {
                  *(p++) = bg;
-@@ -1267,26 +2089,37 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1267,26 +2417,37 @@ static void render_line(GB_gameboy_t *gb)
      uint8_t y = gb->current_line + gb->io_registers[GB_IO_SCY];
      uint8_t attributes;
      uint8_t data0, data1;
@@ -1047,7 +1382,7 @@ index 47887d9..afa1d6a 100644
  pixels++;\
  object_buffer_pointer++\
      
-@@ -1298,7 +2131,7 @@ object_buffer_pointer++\
+@@ -1298,7 +2459,7 @@ object_buffer_pointer++\
          if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
  activate_window:
              check_window = false;
@@ -1056,7 +1391,7 @@ index 47887d9..afa1d6a 100644
              tile_x = -1;
              y = ++gb->window_y;
              break;
-@@ -1308,7 +2141,8 @@ activate_window:
+@@ -1308,7 +2469,8 @@ activate_window:
      tile_x++;
      
      while (pixels < 160 - 8) {
@@ -1066,7 +1401,7 @@ index 47887d9..afa1d6a 100644
          nounroll for (unsigned i = 0; i < 8; i++) {
              if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
                  goto activate_window;
-@@ -1319,7 +2153,8 @@ activate_window:
+@@ -1319,7 +2481,8 @@ activate_window:
      }
      
      gb->fetcher_state = (160 - pixels) & 7;
@@ -1076,7 +1411,7 @@ index 47887d9..afa1d6a 100644
      while (pixels < 160) {
          if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
              goto activate_window;
-@@ -1641,6 +2476,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -1641,6 +2804,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
          GB_STATE(gb, display, 41);
          GB_STATE(gb, display, 42);
          GB_STATE(gb, display, 43);
@@ -1084,7 +1419,15 @@ index 47887d9..afa1d6a 100644
      }
      
      gb->wy_check_modulo = cycles;
-@@ -1848,8 +2684,9 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -1763,6 +2927,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+             if (unlikely(gb->lcd_line_callback)) {
+                 gb->lcd_line_callback(gb, gb->current_line);
+             }
++            if (gb->current_line == 0) lozr_shield_look(gb);
+             
+             gb->oam_write_blocked = GB_is_cgb(gb) && !gb->cgb_double_speed;
+             gb->accessed_oam_row = 0;
+@@ -1848,8 +3013,9 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
              fifo_clear(&gb->bg_fifo);
              fifo_clear(&gb->oam_fifo);
              /* Fill the FIFO with 8 pixels of "junk", it's going to be dropped anyway. */
@@ -1095,25 +1438,42 @@ index 47887d9..afa1d6a 100644
              
              /* The actual rendering cycle */
              gb->fetcher_state = GB_FETCHER_GET_TILE_T1;
-@@ -2011,7 +2848,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -2011,11 +3177,18 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
                      
                      uint8_t palette = (gb->object_flags & 0x10) ? 1 : 0;
                      if (gb->cgb_mode) {
 -                        palette = gb->object_flags & 0x7;
 +                        palette = lozr_obj_set(gb, gb->mode2_y_bus, gb->object_flags);
++                    }
++                    uint8_t shield = gb->cgb_mode? lozr_shield_of(gb, gb->object_low_line_address, gb->object_flags) : 0;
++                    if (unlikely(shield)) {
++                        fifo_overlay_object_row(&gb->oam_fifo, gb->object_tile_data[0] & shield, gb->object_tile_data[1] & shield,
++                                                LOZR_SHIELD_SET, gb->object_flags & 0x80,
++                                                gb->object_priority == GB_OBJECT_PRIORITY_INDEX? gb->visible_objs[gb->n_visible_objs - 1] : 0,
++                                                gb->object_flags & 0x20);
                      }
                      fifo_overlay_object_row(&gb->oam_fifo,
-                                             gb->object_tile_data[0],
-@@ -2073,6 +2910,8 @@ skip_slow_mode_3:
+-                                            gb->object_tile_data[0],
+-                                            gb->object_tile_data[1],
++                                            gb->object_tile_data[0] & ~shield,
++                                            gb->object_tile_data[1] & ~shield,
+                                             palette,
+                                             gb->object_flags & 0x80,
+                                             gb->object_priority == GB_OBJECT_PRIORITY_INDEX? gb->visible_objs[gb->n_visible_objs - 1] : 0,
+@@ -2073,6 +3246,12 @@ skip_slow_mode_3:
  
              }
              
++            lozr_doors_line(gb);
 +            lozr_bar_line(gb);
++            lozr_gear_line(gb);
++            lozr_items_line(gb);
++            lozr_dungeons_line(gb);
 +            
              /* TODO: Verify timing { */
              if (gb->current_line == 143) {
                  gb->window_y = -1;
-@@ -2170,6 +3009,20 @@ skip_slow_mode_3:
+@@ -2170,6 +3349,22 @@ skip_slow_mode_3:
              GB_SLEEP(gb, display, 24, 1);
  
              if (gb->current_line == LINES) {
@@ -1131,6 +1491,8 @@ index 47887d9..afa1d6a 100644
 +                    }
 +                }
 +                lozr_bar_count(gb); /* (the game's frame is done: its room is the one Link is in) */
++                lozr_items_look(gb);
++                lozr_gear_look(gb);
                  /* Entering VBlank state triggers the OAM interrupt */
                  gb->io_registers[GB_IO_STAT] &= ~3;
                  gb->io_registers[GB_IO_STAT] |= 1;
@@ -1197,28 +1559,30 @@ index e6d6c12..e5620a5 100644
      /* TODO: AGS-101 is inverted in comparison to AGS-001 and AGB */
      gb->is_odd_frame = gb->model > GB_MODEL_CGB_E;
 diff --git a/Core/gb.h b/Core/gb.h
-index 8773702..481bed7 100644
+index 8773702..bde4b5a 100644
 --- a/Core/gb.h
 +++ b/Core/gb.h
-@@ -257,6 +257,10 @@ typedef enum {
+@@ -257,6 +257,12 @@ typedef enum {
  } GB_boot_rom_t;
  
  #ifdef GB_INTERNAL
 +#define LOZR_TINT_SET 9 /* LoZR command 14: the colour sets of LoZR's own sprites */
 +#define LOZR_TINTS 12
++#define LOZR_GEAR_SETS 4 /* and after them: Link's sword, a sword and a shield to find, Link's shield (lozr_gear_look) */
 +#define LOZR_MARKS 48 /* LoZR command 15: BG tiles with colours of their own */
 +#define LOZR_FADES 3 /* LoZR command 16: 4 x 4 BG tiles whose own colours (command 15) go away slowly */
++#define LOZR_ITEM_SLOTS 8 /* the slots of the item bar */
  #define LCDC_PERIOD 70224
  #define CPU_FREQUENCY 0x400000
  #define SGB_NTSC_FREQUENCY (21477272 / 5)
-@@ -668,6 +672,75 @@ struct GB_gameboy_internal_s {
+@@ -668,6 +674,82 @@ struct GB_gameboy_internal_s {
          bool is_mbc30;
  
          unsigned pending_cycles;
 +        bool lozr_obj8;         /* LoZR command 11: CGB sprites with attribute bit 4 take object colour set 8 */
 +        uint8_t lozr_tint_n, lozr_tint[LOZR_TINTS][2]; /* LoZR command 14: sprites (tile, attributes) with a colour set
 +                                                          of their own, LOZR_TINT_SET + i */
-+        uint16_t lozr_set_rgb[1 + LOZR_TINTS][4]; /* these colours and set 8's (first), as the game sent them */
++        uint16_t lozr_set_rgb[1 + LOZR_TINTS + LOZR_GEAR_SETS][4]; /* these colours and set 8's (first), as the game sent them */
 +        uint8_t lozr_light; /* how far the game's sprites are faded to white (0-31) */
 +        bool lozr_split;        /* LoZR command 12: BG tiles with attribute bit 4 draw their right half in */
 +        uint8_t lozr_split_pal[8]; /* lozr_split_pal[their colour set] */
@@ -1234,6 +1598,13 @@ index 8773702..481bed7 100644
 +        int16_t lozr_left;
 +        uint16_t lozr_left_room, lozr_left_new; /* the room counted, and the one Link may be in now (lozr_left_wait frames) */
 +        uint8_t lozr_left_wait;
++        /* LoZR items on the status bar (lozr_items_look, lozr_items_line): how many slots (0: the bar as the game draws it),
++           and of each its picture, how many digits, and its number (BCD) */
++        uint8_t lozr_items_n, lozr_items[LOZR_ITEM_SLOTS][3];
++        /* LoZR swords and shields in their level's colours (lozr_gear_look): on now; the level of each set; the levels Link had
++           a frame ago (0xFF: not known), and how long one counts as just given */
++        uint8_t lozr_gear_on, lozr_gear[LOZR_GEAR_SETS], lozr_gear_had[2], lozr_gear_given[2];
++        uint8_t lozr_shield[32]; /* the pixels that are his shield in Link's two sprites (tiles 0-3), as their rows have them */
 +        uint8_t lozr_hud_clip;  /* LoZR camera sprite pass in the last frames: no sprites on the status bar's lines */
 +        /* LoZR extra sprites: entity sprites beyond the 40 of OAM (lozr_command 4), drawn over the frame under the
 +           real sprites (lozr_overlay); the list being built, and the one shown (taken at the OAM DMA) */
@@ -1287,16 +1658,16 @@ index 8773702..481bed7 100644
                 
          /* Various RAMs */
          uint8_t *ram;
-@@ -677,7 +750,7 @@ struct GB_gameboy_internal_s {
+@@ -677,7 +759,7 @@ struct GB_gameboy_internal_s {
          /* I/O */
          uint32_t *screen;
          uint32_t background_palettes_rgb[0x20];
 -        uint32_t object_palettes_rgb[0x20];
-+        uint32_t object_palettes_rgb[(LOZR_TINT_SET + LOZR_TINTS) * 4]; /* (LoZR: + sets 8 and on, lozr_command 11, 14) */
++        uint32_t object_palettes_rgb[(LOZR_TINT_SET + LOZR_TINTS + LOZR_GEAR_SETS) * 4]; /* (LoZR: + sets 8 and on, lozr_command 11, 14) */
          const GB_palette_t *dmg_palette;
          GB_color_correction_mode_t color_correction_mode;
          double light_temperature;
-@@ -696,9 +769,32 @@ struct GB_gameboy_internal_s {
+@@ -696,9 +778,32 @@ struct GB_gameboy_internal_s {
          bool background_disabled;
          bool joyp_accessed;
          bool illegal_inputs_allowed;
@@ -1329,7 +1700,7 @@ index 8773702..481bed7 100644
  
          /* Timing */
          uint64_t last_sync;
-@@ -910,6 +1006,11 @@ bool GB_is_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2
+@@ -910,6 +1015,11 @@ bool GB_is_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2
  bool GB_is_hle_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2 and the SFC/SNES side is HLE'd
  GB_model_t GB_get_model(GB_gameboy_t *gb);
  void GB_reset(GB_gameboy_t *gb);
@@ -1402,7 +1773,7 @@ index 160f5f8..a6a56be 100644
  void GB_set_update_input_hint_callback(GB_gameboy_t *gb, GB_update_input_hint_callback_t callback);
  void GB_set_use_faux_analog_inputs(GB_gameboy_t *gb, unsigned player, bool use);
 diff --git a/Core/memory.c b/Core/memory.c
-index 876a717..8b26d3a 100644
+index 876a717..75639e3 100644
 --- a/Core/memory.c
 +++ b/Core/memory.c
 @@ -537,6 +537,15 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
@@ -1457,7 +1828,7 @@ index 876a717..8b26d3a 100644
  }
  
  static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
-@@ -1362,6 +1393,427 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
+@@ -1362,6 +1393,433 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
      }
  }
  
@@ -1653,6 +2024,12 @@ index 876a717..8b26d3a 100644
 +                k[4] = e[4] & 0xF0; /* moved: its sprite sheet tag stays */
 +            }
 +            gb->lozr_ext_n = gb->lozr_ext_done = kept;
++            /* params 4-5 = "KP": the last ones for now (a menu opens, the room fades out): they stay, as those of command 17 */
++            if (lozr_param(gb, 4) == 'K' && lozr_param(gb, 5) == 'P') {
++                gb->lozr_ext_keep = true;
++                lozr_write(gb, LOZR_PARAMS + 4, 0, 0);
++                lozr_write(gb, LOZR_PARAMS + 5, 0, 0);
++            }
 +            break;
 +        }
 +        case 4: { /* Extra sprites: param 0-1 = room code table (for the 24 sprites from C030, like command 3),
@@ -1885,7 +2262,7 @@ index 876a717..8b26d3a 100644
  static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  {
      if (addr < 0xFE00) {
-@@ -1444,6 +1896,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1444,6 +1902,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
              case GB_IO_PSW:
              case GB_IO_PGB:
                  gb->io_registers[addr & 0xFF] = value;
@@ -1893,7 +2270,7 @@ index 876a717..8b26d3a 100644
                  return;
              case GB_IO_OPRI:
                  if ((!gb->boot_rom_finished || (gb->io_registers[GB_IO_KEY0] & 8)) && GB_is_cgb(gb)) {
-@@ -1638,6 +2091,19 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1638,6 +2097,19 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
                  return;
  
              case GB_IO_DMA:
@@ -1913,7 +2290,7 @@ index 876a717..8b26d3a 100644
                  gb->dma_restarting = (gb->dma_current_dest != 0xA1 && gb->dma_current_dest != 0xA0);
                  gb->dma_cycles = 0;
                  gb->dma_cycles_modulo = 2;
-@@ -1778,10 +2244,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1778,10 +2250,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  
              default:
                  if ((addr & 0xFF) >= GB_IO_NR10 && (addr & 0xFF) <= GB_IO_WAV_END) {

@@ -48,7 +48,7 @@ def dungeonClear(dungeon_obj, dungeon, locs):
     return dungeon_obj.spot_clear
 
 
-def addDungeonPots(dungeon_obj, dungeon, pots):
+def addDungeonPots(dungeon_obj, dungeon, pots, r):
     pots = [p[:5] for p in pots if p[4] == dungeon and p[5] == "pot"]
     if not pots:
         return
@@ -56,9 +56,9 @@ def addDungeonPots(dungeon_obj, dungeon, pots):
     for room, x, y, index, d in pots:
         source = by_room.get(room) if room not in SPLIT_ROOMS else None
         if source is not None:
-            req = POWER_BRACELET
+            req = r.pot
         else:
-            source, req = dungeon_obj.entrance, AND(POWER_BRACELET, dungeonClear(dungeon_obj, dungeon, locs))
+            source, req = dungeon_obj.entrance, AND(r.pot, dungeonClear(dungeon_obj, dungeon, locs))
         source.connect(Location(dungeon=dungeon).add(Pot(room, x, y, index, d, "pot")), req, back=False)
 
 
@@ -94,7 +94,7 @@ def addOverworldSpots(world, r, pots, options):
             continue
         spot = Location().add(Pot(room, x, y, index, None, kind))
         cut = r.bush if room < 0x100 else SWORD  # (indoor "bushes" are crystals: only the sword breaks them)
-        take = {"bush": cut, "tree": PEGASUS_BOOTS}.get(kind, POWER_BRACELET)
+        take = {"bush": cut, "tree": PEGASUS_BOOTS, "pot": r.pot}.get(kind, POWER_BRACELET)
         for entrance, level in (trees if kind == "tree" else near_of)[(room, x, y)]:
             if level == 5:
                 # across a gap: the bush cut from there and its item fetched (hard logic)
@@ -103,6 +103,6 @@ def addOverworldSpots(world, r, pots, options):
                 continue
             way = level_req[level]
             if room >= 0x100 and level in (1, 2):
-                way = SWORD if level == 1 else AND(SWORD, POWER_BRACELET)
+                way = SWORD if level == 1 else AND(SWORD, r.pot)
             req = take if way is None else AND(take, way)
             world.entrances[entrance].location.connect(spot, req, back=False)

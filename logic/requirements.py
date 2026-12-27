@@ -209,6 +209,7 @@ class BUY:
     wallets = False
     wallet_fill = False
     start_wallet = 0
+    paid = False  # rupees are no matter (patches/nothing.py)
     CASUAL_FARM = 100  # Casual: the rupees a player may farm back of what rupoors took (RUPOOR_LOSS, explorer.py)
     FARM_ITEMS = (SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG)
 
@@ -228,6 +229,8 @@ class BUY:
     def test(self, inventory) -> bool:
         if BUY.wallets and walletCap(inventory) < self.amount:
             return False
+        if BUY.paid:
+            return True
         held = inventory.get("RUPEES", 0) - inventory.get("RUPEES_SPENT", 0)
         if held >= self.amount:
             return True
@@ -269,6 +272,8 @@ class RequirementsSettings:
         BUY.configure(options)
         _rupee_costs.clear()
         self.bush = OR(SWORD, MAGIC_POWDER, MAGIC_ROD, POWER_BRACELET, BOOMERANG)
+        # a pot in the way, lifted (or broken by a sword: setting potsword); what a pot is thrown at takes the bracelet
+        self.pot = {"1": OR(POWER_BRACELET, SWORD), "2": OR(POWER_BRACELET, COUNT(SWORD, 2))}.get(options.potsword, POWER_BRACELET)
         self.pit_bush = OR(SWORD, MAGIC_POWDER, MAGIC_ROD, BOOMERANG, BOMB) # unique
         self.attack = OR(SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG)
         self.attack_hookshot = OR(SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG, HOOKSHOT) # hinox, shrouded stalfos

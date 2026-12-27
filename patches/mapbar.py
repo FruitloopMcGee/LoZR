@@ -14,10 +14,16 @@ Code and data go into the free end of bank $3D. Two bank 0 trampolines (in the u
 it at the start and the end of every frame of the interactive map screen.
 """
 import binascii
+import assembler
 from assembler import ASM, Assembler
 from entranceInfo import ENTRANCE_INFO
 from checkMetadata import checkMetadataTable
 from locations.keyLocation import KeyLocation
+from locations.pot import Pot
+from patches import banks
+from roomEditor import RoomEditor
+from patches.checkcount import Checks, addCheckCount
+from patches.fishingMinigame import FISH_JUNK, FISH_STATUS
 
 BANK = 0x3D
 ADDR = 0x6550
@@ -86,54 +92,89 @@ def checkFlag(name_id):
     return address, mask, ALTERNATE_ADDRESSES.get(name_id, 0)
 
 
-def checkCells(logic):
-    """Map cell of every check: where you go on the overworld to reach it."""
+# The mermaid statue moves away: its stairs are not in the room's data
+STATUE_CAVE = {0x297: 0xE9}
+# Where a fall outside leads into a cave, the same with shuffled entrances: the pit in the mountains, Lanmola's sinkhole
+DROPS = {0x1E: "heartpiece_swim_cave", 0xCE: "desert_cave"}
+
+
+def checkCells(rom, logic):
+    """Map cell of every check: where you go on the overworld to reach it (the first door, if there are several)."""
+    return {item: min(cells) for item, cells in checkDoors(rom, logic, drops=False).items()}
+
+
+def checkDoors(rom, logic, drops=True):
+    """The map cells of every check: its own outside, else those of all doors that lead into its cave or house (and of the
+    places where one falls into it)."""
     world = logic.world
     entrances = getattr(world, "entrances", {})
     mapping = getattr(logic.world_setup, "entrance_mapping", None) or {}
     outside = {e.location for n, e in entrances.items() if not n.endswith(":inside") and e.location}
+    # The ways from one interior into another the wild modes make: another door's business, if it has one
+    crossings = {(entrances[source].location, entrances[target].location) for source, target in mapping.items()
+                 if source.endswith(":inside") and target.endswith(":inside") and source in entrances and target in entrances}
     door_of_target = {}  # interior entrance name -> cell of the door that leads to it
-    cells = {}
-    for source in sorted(mapping, key=lambda s: ENTRANCE_INFO[s].room if s in ENTRANCE_INFO else 999):
-        target = mapping[source]
-        if source.endswith(":inside") or not target.endswith(":inside") or source not in ENTRANCE_INFO:
-            continue
-        door = ENTRANCE_INFO[source].room
+    cells = {}   # check -> the cells of the doors into its interior
+    beyond = {}  # check -> the cell of the first door that leads there through other interiors
+    ways = [(ENTRANCE_INFO[source].room, target) for source, target in mapping.items()
+            if source in ENTRANCE_INFO and target.endswith(":inside")]
+    for door, target in sorted(ways) + ([(cell, name + ":inside") for cell, name in DROPS.items()] if drops else []):
         door_of_target.setdefault(target[:-7], door)
         start = entrances[target].location if target in entrances else None
         if start is None:
             continue
-        seen = {start}
-        todo = [start]
-        while todo:
-            location = todo.pop()
-            for item in location.items:
-                cells.setdefault(item, door)
-            for other, _ in location.connections:
-                if other not in seen and other not in outside:
-                    seen.add(other)
-                    todo.append(other)
+        for past in (False, True):
+            seen = {start}
+            todo = [start]
+            while todo:
+                location = todo.pop()
+                for item in location.items:
+                    if past:
+                        beyond.setdefault(item, door)
+                    else:
+                        cells.setdefault(item, set()).add(door)
+                for other, _ in location.connections:
+                    if other not in seen and other not in outside and (past or (location, other) not in crossings):
+                        seen.add(other)
+                        todo.append(other)
+    for item, door in beyond.items():
+        cells.setdefault(item, {door})
 
     result = {}
     for item in logic.iteminfo_list:
         if isinstance(item, KeyLocation) or item.room is None:
             continue
         if item.room < 0x100:
-            result[item] = item.room
+            result[item] = {item.room}
         elif item in cells:
             result[item] = cells[item]
         else:
             # Reached in another way (a hole, a jump): the door of the interior with this room
             for name, info in ENTRANCE_INFO.items():
                 if info.target == item.room and name in door_of_target:
-                    result[item] = door_of_target[name]
+                    result[item] = {door_of_target[name]}
                     break
             else:
                 for name, info in ENTRANCE_INFO.items():
                     if info.target == item.room:
-                        result[item] = info.room
+                        result[item] = {info.room}
                         break
+    # The doors that are never shuffled and the logic knows nothing of (the well, the fishing pond, the fisher under the
+    # bridge): the screen they are on, by the rooms' own data
+    lost = [item for item in logic.iteminfo_list if not isinstance(item, KeyLocation) and item.room is not None and item not in result
+            and (item.location is None or item.location.dungeon is None)]
+    if lost:
+        doors = dict(STATUE_CAVE)
+        for room in range(0x100):
+            for warp in RoomEditor(rom, room).getWarps():
+                doors.setdefault(warp.room, room)
+        for item in lost:
+            if item.room not in doors:
+                doors.update({item.room: warp.room for warp in RoomEditor(rom, item.room).getWarps() if warp.room < 0x100})
+            if item.room in doors:
+                result[item] = {doors[item.room]}
     return result
+
 
 
 def _cellNameIds(rom):
@@ -188,9 +229,17 @@ def dungeonDoor(mapping, name):
     return door[:-len(":inside")] if door.endswith(":inside") else door
 
 
+def shuffledDungeonDoors(logic):
+    """The map cell of the door to each dungeon of COLUMN_DUNGEONS ($FF: none); None if they are where they always are"""
+    mapping = getattr(logic.world_setup, "entrance_mapping", None) or {}
+    doors = {n: dungeonDoor(mapping, "d%d" % n) for n in COLUMN_DUNGEONS}
+    if all(door == "d%d" % n for n, door in doors.items()):
+        return None
+    return [ENTRANCE_INFO[doors[n]].room if doors[n] in ENTRANCE_INFO else 0xFF for n in COLUMN_DUNGEONS]
+
+
 def warpDestinations(rom, logic, dungeons):
     """(cell, unlock address or 0, unlock mask, category, map, room, x, y, position tile, z, name)"""
-    from roomEditor import RoomEditor
     result = [(0x45, 0, 0, 0x00, 0x00, 0x45, 0x38, 0x60, 0x53, 0, "Manbo's Pond")]  # Manbo's pond, like the song does
     for cell, name in WARP_HOLES:  # found when the screen was visited, like the warp holes themselves
         result.append((cell, 0xD800 + cell, 0x80, 0x00, 0x00, cell, 0x68, 0x70, 0x66, 0x78, name))
@@ -208,7 +257,7 @@ def warpDestinations(rom, logic, dungeons):
     return result
 
 
-def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False):
+def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fishing=False):
     """show_checks: the bar shows the checks left on the map. warps: None, "holes" or "dungeons": Manbo's Mambo opens the
     map to warp. notes: map notes are on; the bar shows the note of the cell under the cursor."""
     name_ids = _cellNameIds(rom)
@@ -216,17 +265,29 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False):
     group_of_cell = [groups.index(i) for i in name_ids]
     group_names = [_name(rom, i) for i in groups]
 
-    checks = [[] for _ in groups]
-    dungeon_checks = {n: [] for n in COLUMN_DUNGEONS}
-    for item, cell in checkCells(logic).items():
-        flag = checkFlag(item.nameId)
-        if flag is None:
+    checks = [Checks() for _ in groups]
+    dungeon_checks = {n: Checks() for n in COLUMN_DUNGEONS}
+    cells = checkDoors(rom, logic) if show_checks else {}
+    for item in logic.iteminfo_list if show_checks else ():
+        if isinstance(item, KeyLocation) or item.room is None:
             continue
         dungeon = item.location.dungeon if item.location is not None else None
         if dungeon in dungeon_checks:
-            dungeon_checks[dungeon].append(flag)  # counted on the dungeon's own map page
-        else:
-            checks[group_of_cell[cell]].append(flag)
+            lists = [dungeon_checks[dungeon]]  # counted on the dungeon's own map page
+        else:  # (a cave with doors in two areas counts in both)
+            lists = [checks[area] for area in {group_of_cell[cell] for cell in cells.get(item, ())}]
+        for of in lists:
+            if isinstance(item, Pot):  # pots, bushes, rocks, trees, enemies
+                of.addSpot(item.index)
+                continue
+            flag = checkFlag(item.nameId)
+            if flag is not None:
+                of.addFlag(flag)
+            if skip_fishing and item.nameId == "0x2B1":  # his other 4 fish
+                for mask in FISH_JUNK:
+                    of.addFlag((FISH_STATUS, mask, 0))
+    if show_checks:  # (the lists: the dungeons as COLUMN_DUNGEONS, then the areas)
+        addCheckCount(rom, [dungeon_checks[n] for n in COLUMN_DUNGEONS] + checks)
 
     # Glyphs: tile 0 is the space
     line2_texts = []
@@ -263,12 +324,6 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False):
     data.append("GroupNames:\n" + "\n".join("    dw   GroupName%d" % n for n in range(len(groups))))
     for n, name in enumerate(group_names):
         data.append("GroupName%d:\n" % n + _db([len(name)] + tiles(name)))
-    data.append("GroupChecks:\n" + "\n".join("    dw   Checks%d" % n for n in range(len(groups))))
-    for n, group in enumerate(checks):
-        body = [len(group)]
-        for address, mask, alternate in group:
-            body += [address & 0xFF, address >> 8, mask, alternate - 0xD800 if alternate else 0]
-        data.append("Checks%d:\n" % n + _db(body))
     data.append("BarGlyphs:\n" + _db(glyphs))
     data.append("WarpNames:\n" + "\n".join("    dw   WarpName%d" % n for n in range(len(warp_names))))
     for n, name in enumerate(warp_names):
@@ -291,14 +346,8 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False):
     for n in COLUMN_DUNGEONS:
         name = DUNGEON_NAMES["d%d" % n]
         data.append("DoorName%d:\n" % n + _db([len(name)] + tiles(name)))
-    data.append("ColumnLists:\n" + "\n".join("    dw   Dungeon%d" % n for n in COLUMN_DUNGEONS))
-    for n in COLUMN_DUNGEONS:
-        body = [len(dungeon_checks[n])]
-        for address, mask, alternate in dungeon_checks[n]:
-            body += [address & 0xFF, address >> 8, mask, alternate - 0xD800 if alternate else 0]
-        data.append("Dungeon%d:\n" % n + _db(body))
     if show_checks:
-        addCompassCount(rom, [dungeon_checks[n] for n in COLUMN_DUNGEONS])
+        addCompassCount(rom)
     farcall = binascii.unhexlify(ASM("""
         ld   [$2100], a
         call jumpHL
@@ -311,12 +360,14 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False):
     data.append("FarCallRam:\n" + _db(farcall))
     data.append("CodepointToTile:\n" + _db(tile_of.get(chr(n), 0) for n in range(256)))
     constants = "".join("%s := %d\n" % item for item in [
-        ("SLASH", tile_of["/"]),
+        ("SLASH", tile_of["/"]), ("CHECK_COUNT", banks.CHECK_COUNT), ("MAP_BANK", BANK),
         ("DIGIT0", tile_of["0"]), ("GLYPH_BYTES", len(glyphs)), ("BAR_ATTR", BAR_ATTR), ("WIDTH", WIDTH),
         ("CHECKS_ON", 1 if show_checks else 0), ("WARP_COUNT", max(1, len(destinations))), ("NOTES_ON", 1 if notes else 0), ("NOTE_LINE", 15),
         ("MINI_TILE0", 0x60), ("FARCALL_RAM", FARCALL_RAM), ("FARCALL_RAM_SIZE", len(farcall)), ("PAGES_BANK", PAGES_BANK), ("PAGES_ADDR", PAGES_ADDR), ("COLUMN_COUNT", len(COLUMN_DUNGEONS)),
         ("SCROLL_X", 0), ("SHIFT_X", 0), ("SHIFT_X_UNDO", 0), ("BAR_ROW1", 0x9BE0), ("BAR_ROW2", 0x9800)])
 
+    assembler.const("DOORS_SHUFFLED", 1 if shuffledDungeonDoors(logic) else 0)
+    assembler.const("CHECKS_COUNTED", 1 if show_checks else 0)
     asm = Assembler()
     asm.process(constants + CODE + "\n".join(data) + "\n", base_address=ADDR, bank=BANK)
     asm.link()
@@ -438,8 +489,8 @@ COMPASS_STUB = 0x7FE0  # bank $20
 COMPASS_TILE = 0x50  # 12 tiles in VRAM bank 1 ($9500): 0-9, "/", empty
 
 
-def addCompassCount(rom, lists):
-    """With a dungeon's compass, the pause screen shows "3/12" (checks done/checks) under its map (lists: D1-D8, D0)."""
+def addCompassCount(rom):
+    """With a dungeon's compass, the pause screen shows "3/12" (checks done/checks) under its map (patches/checkcount.py)."""
     import patches.controls
     codepoint_map = rom.banks[CODEPOINT_MAP_BANK][CODEPOINT_MAP_ADDR - 0x4000:CODEPOINT_MAP_ADDR - 0x4000 + 256]
     font = rom.banks[FONT_BANK][FONT_ADDR - 0x4000:]
@@ -447,16 +498,10 @@ def addCompassCount(rom, lists):
     for c in "0123456789/":
         glyphs += bytes(b ^ 0xFF for b in _fontGlyph(font, codepoint_map, c))  # dark letters like the pause screen digits
     glyphs += bytes(16)  # empty
-    data = ["CompassLists:\n" + "\n".join("    dw   CompassList%d" % n for n in range(len(lists)))]
-    for n, checks in enumerate(lists):
-        body = [len(checks)]
-        for address, mask, alternate in checks:
-            assert not alternate  # only an overworld check has one
-            body += [address & 0xFF, address >> 8, mask]
-        data.append("CompassList%d:\n" % n + _db(body))
+    data = []
     data.append("CompassGlyphs:\n" + _db(glyphs))
     asm = Assembler()
-    asm.process("COMPASS_TILE := %d\n" % COMPASS_TILE + COMPASS_CODE + "\n".join(data) + "\n",
+    asm.process("COMPASS_TILE := %d\n" % COMPASS_TILE + "CHECK_COUNT := %d\n" % banks.CHECK_COUNT + COMPASS_CODE + "\n".join(data) + "\n",
                 base_address=COMPASS_ADDR, bank=COMPASS_BANK)
     asm.link()
     code = list(asm.getSections())[0].data
@@ -478,6 +523,7 @@ def addCompassCount(rom, lists):
 
 COMPASS_CODE = """
 COUNT_ROW       := $9C00 + 17 * 32
+COUNT_WIDTH     := 7
 
 CompassCount:
     ld   a, [$DBA5]         ; wIsIndoor
@@ -506,20 +552,7 @@ CompassCount:
 .haveCompass:
     and  a
     ret  z
-    ; checks left
-    ld   l, c
-    ld   h, $00
-    add  hl, hl
-    ld   de, CompassLists
-    add  hl, de
-    ldi  a, [hl]
-    ld   h, [hl]
-    ld   l, a
-    ld   a, [hl]
-    push af
-    call CountChecks        ; c: left
-    pop  af
-    ld   b, a               ; b: checks
+    push bc                 ; c: the dungeon's list
     ; digits and "/" once: tiles and attributes
     ld   a, $01
     ldh  [$FF4F], a
@@ -528,7 +561,6 @@ CompassCount:
     ld   a, [hl]
     cp   $09
     jr   z, .tilesThere
-    push bc
     ld   hl, CompassGlyphs
     ld   de, $9000 + COMPASS_TILE * 16
     ld   bc, 12 * 16
@@ -542,36 +574,44 @@ CompassCount:
     or   c
     jr   nz, .glyph
     ld   hl, COUNT_ROW + 11
-    ld   b, 5
+    ld   b, COUNT_WIDTH
 .attr:
     call WaitVRAM
     ld   a, $09             ; VRAM bank 1, palette 1
     ldi  [hl], a
     dec  b
     jr   nz, .attr
-    pop  bc
 .tilesThere:
     xor  a
     ldh  [$FF4F], a
     ; "done/checks" in a buffer, then to the screen
     ld   hl, $DEDA
-    ld   d, 5
+    ld   d, COUNT_WIDTH
     ld   a, COMPASS_TILE + 11 ; empty
 .fill:
     ldi  [hl], a
     dec  d
     jr   nz, .fill
-    ld   hl, $DEDA
-    ld   a, b
-    sub  c
-    call CompassNumber
-    ld   a, COMPASS_TILE + 10 ; "/"
-    ldi  [hl], a
-    ld   a, b
-    call CompassNumber
+    pop  bc
+    ld   e, c
+    ld   b, COMPASS_TILE
+    ld   d, COMPASS_TILE + 10 ; "/"
+    ld   a, [$DE04]         ; wFarcallReturnBank
+    push af
+    ld   a, CHECK_COUNT
+    ld   [$DE01], a
+    ld   a, $40
+    ld   [$DE02], a
+    xor  a
+    ld   [$DE03], a
+    ld   a, $37
+    ld   [$DE04], a
+    call $0BD7              ; Farcall
+    pop  af
+    ld   [$DE04], a
     ld   hl, $DEDA
     ld   de, COUNT_ROW + 11
-    ld   b, 5
+    ld   b, COUNT_WIDTH
 .write:
     call WaitVRAM
     ldi  a, [hl]
@@ -581,50 +621,10 @@ CompassCount:
     jr   nz, .write
     ret
 
-; a (0-99) -> hl: its digit tiles
-CompassNumber:
-    cp   10
-    jr   c, .units
-    ld   e, COMPASS_TILE
-.tens:
-    inc  e
-    sub  10
-    cp   10
-    jr   nc, .tens
-    ld   [hl], e
-    inc  hl
-.units:
-    add  a, COMPASS_TILE
-    ldi  [hl], a
-    ret
-
 WaitVRAM:
     ldh  a, [$FF41]
     and  $02
     jr   nz, WaitVRAM
-    ret
-
-; hl: count, then address, mask -> c: checks left
-CountChecks:
-    ld   b, [hl]
-    inc  hl
-    ld   c, $00
-    ld   a, b
-    and  a
-    ret  z
-.count:
-    ldi  a, [hl]
-    ld   e, a
-    ldi  a, [hl]
-    ld   d, a
-    ld   a, [de]
-    and  [hl]
-    inc  hl
-    jr   nz, .next
-    inc  c
-.next:
-    dec  b
-    jr   nz, .count
     ret
 """
 
@@ -970,17 +970,7 @@ DrawPage:
     ; line 2: the checks of this dungeon, "done/checks"
     ld   a, [wMapPage]
     dec  a
-    ld   l, a
-    ld   h, $00
-    add  hl, hl
-    ld   de, ColumnLists
-    add  hl, de
-    ldi  a, [hl]
-    ld   h, [hl]
-    ld   l, a
-    call CountList
-    ld   b, a
-    call BuildCountLine
+    call CountLine
     ld   hl, wBarLine
     ld   de, BAR_ROW2
     ld   bc, WIDTH
@@ -1278,6 +1268,18 @@ MapBarEnd:
     ld   a, [hl]
     inc  hl
     jr   nz, .door
+#IF DOORS_SHUFFLED
+    ; (only known with the dungeon's map)
+    push af
+    push hl
+    call PageFlags
+    ld   a, [hl]
+    pop  hl
+    pop  de
+    and  a
+    jr   z, .door           ; (another door can be in the same cell)
+    ld   a, d
+#ENDIF
     push af
     ld   l, a
     ld   h, $00
@@ -1293,17 +1295,7 @@ MapBarEnd:
     ld   bc, WIDTH
     call CopyVRAM
     pop  af
-    ld   l, a
-    ld   h, $00
-    add  hl, hl
-    ld   de, ColumnLists
-    add  hl, de
-    ldi  a, [hl]
-    ld   h, [hl]
-    ld   l, a
-    call CountList
-    ld   b, a
-    call BuildCountLine
+    call CountLine
     ld   hl, wBarLine
     ld   de, BAR_ROW2
     ld   bc, WIDTH
@@ -1337,29 +1329,8 @@ MapBarEnd:
     ld   b, a
 .checks:
     ld   a, b
-    ld   l, a
-    ld   h, $00
-    add  hl, hl
-    ld   de, GroupChecks
-    add  hl, de
-    ldi  a, [hl]
-    ld   h, [hl]
-    ld   l, a
-    call CountList
-    and  a
-    jr   z, .empty
-    ld   b, a
-    call BuildCountLine
-    jr   .write
-.empty:
-    ld   hl, wBarLine
-    ld   b, WIDTH
-    xor  a
-.clear:
-    ldi  [hl], a
-    dec  b
-    jr   nz, .clear
-.write:
+    add  a, COLUMN_COUNT    ; (after the dungeons' lists)
+    call CountLine
     ld   hl, wBarLine
     ld   de, BAR_ROW2
     ld   bc, WIDTH
@@ -1508,101 +1479,67 @@ NoteLine:
     jr   nz, .copy
     ret
 
-; hl: a list of checks (count, then address, mask, alternate) -> a: checks in it, c: checks left
-CountList:
-    ld   b, [hl]
-    inc  hl
-    ld   c, $00
-    ld   a, b
-    and  a
-    ret  z
-    push bc
-.count:
-    ldi  a, [hl]
-    ld   e, a
-    ldi  a, [hl]
-    ld   d, a               ; de: flag address
-    ld   a, [de]
-    and  [hl]               ; mask
-    jr   nz, .isDone
-    inc  hl                 ; alternate address
-    ld   a, [hl]
-    and  a
-    jr   z, .notDone
-    push hl
-    ld   e, a
-    ld   d, $D8
-    dec  hl
-    ld   a, [de]
-    and  [hl]
-    pop  hl
-    jr   nz, .next
-.notDone:
-    inc  c
-    jr   .next
-.isDone:
-    inc  hl
-.next:
-    inc  hl
-    dec  b
-    jr   nz, .count
-    pop  af                 ; a: the count (b pushed), c: left
-    ret
-
-; b: checks, c: checks left -> wBarLine: "done/checks", centered
-BuildCountLine:
+; a: the list (patches/checkcount.py) -> wBarLine: "done/checks", centered; empty without checks (or the setting)
+CountLine:
+    push af
     ld   hl, wBarLine
-    ld   d, WIDTH
+    ld   b, WIDTH
     xor  a
 .clear:
     ldi  [hl], a
-    dec  d
+    dec  b
     jr   nz, .clear
-    ld   a, b
-    sub  c
-    ld   c, a               ; c: done
-    ; length: digits of done + "/" + digits of checks
-    ld   d, 3
-    cp   10
-    jr   c, .short1
-    inc  d
-.short1:
-    ld   a, b
-    cp   10
-    jr   c, .short2
-    inc  d
-.short2:
+    pop  af
+#IF CHECKS_COUNTED
+    ld   e, a
+    ld   b, DIGIT0
+    ld   d, SLASH
+    ld   a, [$DE04]         ; wFarcallReturnBank
+    push af
+    ld   a, CHECK_COUNT
+    ld   [$DE01], a
+    ld   a, $40
+    ld   [$DE02], a
+    xor  a
+    ld   [$DE03], a
+    ld   a, MAP_BANK
+    ld   [$DE04], a
+    call $0BD7              ; Farcall
+    pop  af
+    ld   [$DE04], a
+    ld   a, c
+    and  a
+    ret  z
+    ; to the middle: c tiles, b to the right, from the last one
     ld   a, WIDTH
-    sub  d
+    sub  c
     srl  a
+    ld   b, a
     ld   hl, wBarLine
+    ld   a, c
+    dec  a
     add  a, l
     ld   l, a
-    jr   nc, .noCarry
-    inc  h
-.noCarry:
-    ld   a, c
-    call PutNumber
-    ld   a, SLASH
-    ldi  [hl], a
-    ld   a, b
-    ; fall through
-
-; a (0-99) -> hl: its digits
-PutNumber:
-    cp   10
-    jr   c, .units
-    ld   e, DIGIT0
-.tens:
-    inc  e
-    sub  10
-    cp   10
-    jr   nc, .tens
-    ld   [hl], e
-    inc  hl
-.units:
-    add  a, DIGIT0
-    ldi  [hl], a
+    ld   a, h
+    adc  a, $00
+    ld   h, a               ; hl: the last tile
+.move:
+    ld   a, [hl]
+    ld   [hl], $00
+    push hl
+    ld   d, a
+    ld   a, l
+    add  a, b
+    ld   l, a
+    ld   a, h
+    adc  a, $00
+    ld   h, a
+    ld   [hl], d
+    pop  hl
+    dec  hl
+    dec  c
+    jr   nz, .move
+#ENDIF
     ret
 
 ; b: added to Y ($08 down, $F8 up), d: added to X. Sprites at Y 0 are hidden and stay so.

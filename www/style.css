@@ -109,6 +109,18 @@ html.dark img.pixelart, html.dark canvas {
 html.dark .corenote {
     color: #ff6b6b;
 }
+.preview {
+    padding: 0 6px 6px;
+    font-size: 0.8em;
+    cursor: pointer;
+}
+.preview canvas {
+    display: block;
+    width: 100%;
+    max-width: 480px;
+    border-radius: 4px;
+    image-rendering: pixelated;
+}
 #settingscheck {
     padding: 0 8px;
 }

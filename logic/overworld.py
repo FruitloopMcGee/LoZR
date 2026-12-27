@@ -93,7 +93,7 @@ class World:
 
         sword_beach_to_ghost_hut = Location("Sword Beach to Ghost House").add(Chest(0x0E5)).connect(sword_beach, POWER_BRACELET)
         ghost_hut_outside = Location("Outside Ghost House").connect(sword_beach_to_ghost_hut, POWER_BRACELET)
-        ghost_hut_inside = Location("Ghost House").connect(Location().add(Seashell(0x1E3)), POWER_BRACELET)
+        ghost_hut_inside = Location("Ghost House").connect(Location().add(Seashell(0x1E3)), r.pot)
         self._addEntrance("ghost_house", ghost_hut_outside, ghost_hut_inside, None)
 
         ## Forest area
@@ -128,7 +128,7 @@ class World:
 
         forest_cave = Location("Forest Cave")
         forest_cave_crystal_chest = Location().add(Chest(0x2BD)).connect(forest_cave, SWORD)  # chest in forest cave on route to mushroom
-        log_cave_heartpiece = Location().add(HeartPiece(0x2AB)).connect(forest_cave, POWER_BRACELET)  # piece of heart in the forest cave on route to the mushroom
+        log_cave_heartpiece = Location().add(HeartPiece(0x2AB)).connect(forest_cave, r.pot)  # piece of heart in the forest cave on route to the mushroom
         forest_toadstool = Location().add(Toadstool())
         Location("Backup Toadstool").add(KeyLocation("TOADSTOOL2")).connect(forest_toadstool, TOADSTOOL) # ensures player player has access to forest toadstool to prevent softlock behind witch trade
         self._addEntrance("toadstool_entrance", forest, forest_cave, None)
@@ -158,7 +158,7 @@ class World:
             writes_hut_outside.add(OwlStatue(0x11))
         writes_cave = Location("Write's Cave")
         writes_cave_left_chest = Location().add(Chest(0x2AE)).connect(writes_cave, OR(FEATHER, ROOSTER, HOOKSHOT)) # 1st chest in the cave behind the hut
-        Location().add(Chest(0x2AF)).connect(writes_cave, POWER_BRACELET)  # 2nd chest in the cave behind the hut.
+        Location().add(Chest(0x2AF)).connect(writes_cave, r.pot)  # 2nd chest in the cave behind the hut.
         self._addEntrance("writes_cave_left", writes_hut_outside, writes_cave, None)
         self._addEntrance("writes_cave_right", writes_hut_outside, writes_cave, None)
 
@@ -963,7 +963,7 @@ class ALttP:
         moblin_cave = Location().connect(Location().add(Chest(0x2E2)), AND(r.enemy_requirements["MOBLIN_SWORD"], r.enemy_requirements["MOBLIN"], r.miniboss_requirements[world_setup.miniboss_mapping["moblin_cave"]]))
         self._addEntrance("moblin_cave", forest, moblin_cave, None)
 
-        ghost_hut_inside = Location().connect(Location().add(Seashell(0x1E3)), POWER_BRACELET)
+        ghost_hut_inside = Location().connect(Location().add(Seashell(0x1E3)), r.pot)
         self._addEntrance("ghost_house", start_area, ghost_hut_inside, None)
         taltal_madbatter = Location().connect(Location().add(MadBatter(0x1E2)), MAGIC_POWDER)
         self._addEntrance("madbatter_taltal", start_area, taltal_madbatter, POWER_BRACELET)
@@ -1011,7 +1011,7 @@ class ALttP:
         mountain_right = Location().connect(mountain_left, OR(HOOKSHOT, AND(FEATHER, PEGASUS_BOOTS)))
         writes_cave = Location()
         writes_cave_left_chest = Location().add(Chest(0x2AE)).connect(writes_cave, OR(FEATHER, AND(ROOSTER, POWER_BRACELET), HOOKSHOT)) # 1st chest in the cave behind the hut
-        Location().add(Chest(0x2AF)).connect(writes_cave, POWER_BRACELET)  # 2nd chest in the cave behind the hut.
+        Location().add(Chest(0x2AF)).connect(writes_cave, r.pot)  # 2nd chest in the cave behind the hut.
         self._addEntrance("writes_cave_left", mountain_right, writes_cave, None)
         self._addEntrance("writes_cave_right", mountain_right, writes_cave, None)
 

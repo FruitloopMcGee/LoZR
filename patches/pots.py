@@ -6,6 +6,7 @@ from assembler import ASM
 from roomEditor import RoomEditor
 from locations.pot import POT_BANK, POT_ITEMS
 import patches.freecamera
+import patches.nothing
 
 FALL = 0xCE75       # patches/trees.py's
 
@@ -42,7 +43,7 @@ def spotsGone(rom, pots):
                 yield index, variant[0], variant[1]
 
 
-def addPots(rom, pots):
+def addPots(rom, pots, empty=False):
     patches.freecamera.expandRom(rom)
     bank = rom.banks[POT_BANK]
     assert not any(bank[0:POT_ITEMS])
@@ -74,7 +75,7 @@ PotLookup:
     ld   a, [hl]
     and  d
     ret  nz
-    call $%04X                  ; NotGone
+    call $%04X                  ; NotGone (an empty one: that is all, patches/nothing.py)
     ld   hl, $6000              ; the items (POT_ITEMS)
     add  hl, bc
     ld   a, [hl]
@@ -94,6 +95,9 @@ PotSpawnAt:
     ld   a, [hl]
     and  d
     jr   nz, .no
+#IF NOTHING_ITEMS
+    call $%04X                  ; (patches/nothing.py) an empty one: h 0, l 1
+#ENDIF
     ld   hl, $6000
     add  hl, bc
     ld   a, [hl]
@@ -102,7 +106,7 @@ PotSpawnAt:
     ld   h, $01
     ret
 .no:
-    ld   h, $00
+    ld   hl, $0000
     ret
 
 PotSpawn:
@@ -163,13 +167,12 @@ PotSpawn:
     ld   hl, $C210              ; Y
     add  hl, de
     ld   [hl], a
-    xor  a
     ld   hl, $C220
     add  hl, de
-    ld   [hl], a
+    ld   [hl], d                ; (0)
     ld   hl, $C230
     add  hl, de
-    ld   [hl], a
+    ld   [hl], d
     ld   hl, $C310              ; Z: a hop out
     add  hl, de
     ld   [hl], $04
@@ -218,7 +221,7 @@ PotBit:
     rr   l
     ld   h, $B3                 ; (2048 spots: 256 bytes)
     ret
-    """ % (POT_GONE + 6, POT_GONE, POT_GONE + 3), 0x4000))
+    """ % (POT_GONE + 6, patches.nothing.POT_NOTHING if empty else POT_GONE, patches.nothing.POT_NOTHING + 3, POT_GONE + 3), 0x4000))
     assert len(code) <= 0x100, hex(len(code))
     bank[0:0x100] = code.ljust(0x100, b"\x00")
 
@@ -236,6 +239,10 @@ PotBit:
     gone = binascii.unhexlify(ASM("""
         jp   notGone
         jp   taken
+        jr   potItem
+        nop
+        jp   find
+    potItem:
         ; PotItem. bc: a check's index. e: its item (the enemies' item marker: patches/enemydrops.py)
         ld   hl, $6000
         add  hl, bc

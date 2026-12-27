@@ -141,7 +141,7 @@ var options =
    {
     "key": "BOMB",
     "short": "o",
-    "label": "Bombs"
+    "label": "Bomb bag"
    },
    {
     "key": "BOW",
@@ -171,7 +171,7 @@ var options =
    {
     "key": "MAGIC_POWDER",
     "short": "m",
-    "label": "Magic Powder"
+    "label": "Powder bag"
    },
    {
     "key": "FLIPPERS",
@@ -227,7 +227,7 @@ var options =
    {
     "key": "BOMB",
     "short": "o",
-    "label": "Bombs"
+    "label": "Bomb bag"
    },
    {
     "key": "BOW",
@@ -257,7 +257,7 @@ var options =
    {
     "key": "MAGIC_POWDER",
     "short": "m",
-    "label": "Magic Powder"
+    "label": "Powder bag"
    },
    {
     "key": "FLIPPERS",
@@ -290,6 +290,32 @@ var options =
   "default": false
  },
  {
+  "key": "potsword",
+  "category": "Items",
+  "short_key": "_K",
+  "label": "Swords break pots",
+  "description": "Swords break pots in dungeons, caves and houses. Changes logic. Doors with a pot on them still need a thrown pot.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "1",
+    "short": "1",
+    "label": "Level 1 and up"
+   },
+   {
+    "key": "2",
+    "short": "2",
+    "label": "Level 2 and up"
+   }
+  ]
+ },
+ {
   "key": "layeredhearts",
   "category": "Items",
   "short_key": "_L",
@@ -304,6 +330,15 @@ var options =
   "short_key": "_g",
   "label": "1 golden leaf",
   "description": "Only need 1 golden leaf for Richard.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
+  "key": "mysteryitems",
+  "category": "Items",
+  "short_key": "_Q",
+  "label": "Mystery items",
+  "description": "Items on the ground show as a \"?\" until you pick them up. Shops and chests stay as they are.",
   "aesthetic": false,
   "default": false
  },
@@ -425,7 +460,7 @@ var options =
   "category": "Items",
   "short_key": "-u",
   "label": "Rupoors",
-  "description": "[Easy] 5-50. [Medium] 20-100. [Hard] 50-200. [Insane] 100-500. [Random] 1 to all (999 in Casual).\nCasual may need up to 100 farmed rupees.",
+  "description": "[Easy] 20-50. [Medium] 20-100. [Hard] 20-200. [Insane] 20-500. [Random] 20 to all (999 in Casual).",
   "aesthetic": false,
   "default": "easy",
   "options": [
@@ -509,6 +544,98 @@ var options =
   ]
  },
  {
+  "key": "trapminus",
+  "category": "Items",
+  "short_key": "-m",
+  "label": "Minus drops",
+  "description": "Bombs, arrows and powder (1 to 60) or hearts (1 to 3) that you lose instead of get.",
+  "aesthetic": false,
+  "default": false,
+  "visible_if": [
+   "traps",
+   "few",
+   "many"
+  ]
+ },
+ {
+  "key": "nothing",
+  "category": "Items",
+  "short_key": "-n",
+  "label": "Only what you need",
+  "description": "Only the items you need to win are left, plus all swords, the mails and a few heart containers. Every other check is empty, and some places never open. Very hard!",
+  "aesthetic": false,
+  "default": false,
+  "visible_if": [
+   "accessibility",
+   "goal"
+  ]
+ },
+ {
+  "key": "nothingsound",
+  "category": "Items",
+  "short_key": "-s",
+  "label": "Empty checks",
+  "description": "The sound of a check with nothing in it.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Silent"
+   },
+   {
+    "key": "wrong",
+    "short": "w",
+    "label": "Wrong answer"
+   },
+   {
+    "key": "cucco",
+    "short": "c",
+    "label": "Cucco"
+   },
+   {
+    "key": "monkey",
+    "short": "m",
+    "label": "Monkey"
+   },
+   {
+    "key": "seagull",
+    "short": "g",
+    "label": "Seagull"
+   },
+   {
+    "key": "ocarina",
+    "short": "o",
+    "label": "Off-key ocarina"
+   },
+   {
+    "key": "poof",
+    "short": "p",
+    "label": "Poof"
+   },
+   {
+    "key": "fall",
+    "short": "f",
+    "label": "Falling Link"
+   },
+   {
+    "key": "secret",
+    "short": "s",
+    "label": "Secret"
+   },
+   {
+    "key": "random",
+    "short": "r",
+    "label": "Random"
+   }
+  ],
+  "visible_if": [
+   "nothing",
+   "true"
+  ]
+ },
+ {
   "key": "wallets",
   "category": "Items",
   "short_key": "0",
@@ -587,6 +714,15 @@ var options =
   "description": "Adds both the Toadstool and the reward for giving the Toadstool to the witch to the item pool.",
   "aesthetic": false,
   "default": true
+ },
+ {
+  "key": "skipfishing",
+  "category": "Items",
+  "short_key": "_j",
+  "label": "Skip fishing",
+  "description": "Pay the fisherman 10 rupees for one of his 5 fish, no fishing needed. One holds his check, the others junk (no traps).",
+  "aesthetic": false,
+  "default": false
  },
  {
   "key": "rooster",
@@ -854,6 +990,15 @@ var options =
   ]
  },
  {
+  "key": "treesanity",
+  "category": "Dungeon Items",
+  "short_key": "_T",
+  "label": "Overworld trees",
+  "description": "Trees that stand on their own hold checks, not the ones in border rows. Ram one with the real boots to get its item.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
   "key": "cavesanity",
   "category": "Dungeon Items",
   "short_key": "_u",
@@ -1013,6 +1158,47 @@ var options =
   "short_key": "-r",
   "label": "Rock color",
   "description": "Rocks that still hold a check are drawn in this color.",
+  "aesthetic": false,
+  "default": "purple",
+  "options": [
+   {
+    "key": "purple",
+    "short": "",
+    "label": "Purple"
+   },
+   {
+    "key": "red",
+    "short": "r",
+    "label": "Red"
+   },
+   {
+    "key": "gold",
+    "short": "g",
+    "label": "Gold"
+   },
+   {
+    "key": "blue",
+    "short": "b",
+    "label": "Blue"
+   },
+   {
+    "key": "white",
+    "short": "w",
+    "label": "White"
+   },
+   {
+    "key": "off",
+    "short": "n",
+    "label": "Off"
+   }
+  ]
+ },
+ {
+  "key": "treecolor",
+  "category": "Dungeon Items",
+  "short_key": "-t",
+  "label": "Tree color",
+  "description": "Trees that still hold a check are drawn in this color (LoZR core only).",
   "aesthetic": false,
   "default": "purple",
   "options": [
@@ -2371,6 +2557,16 @@ var options =
   "default": false
  },
  {
+  "key": "checksleft",
+  "category": "Map",
+  "short_key": "_i",
+  "label": "Checks left in room",
+  "description": "The status bar shows how many checks are left in the room you're in, then a green check. With keysanity, the pause screen counts them for each dungeon whose compass you have.",
+  "aesthetic": false,
+  "default": false,
+  "needs_core": true
+ },
+ {
   "key": "mapnotes",
   "category": "Map",
   "short_key": "_N",
@@ -2411,6 +2607,48 @@ var options =
   "short_key": "U",
   "label": "Extra item buttons",
   "description": "Up to 6 more buttons that each use an item: X, Y, L, R, L2 and R2 with the \"SameBoy (Extra Buttons)\" RetroArch core, or hold Select and press A, B, Left, Right, Up or Down on any emulator.\nOn the pause screen, highlight an item and press the button (or Select + button) to bind it; bindings are kept per save file. The HUD shows the items on Y and X.\nTapping Select still opens the map; on the pause screen a Select tap toggles the status panel.",
+  "aesthetic": true,
+  "default": false,
+  "needs_core": true
+ },
+ {
+  "key": "itembar",
+  "category": "User options",
+  "short_key": "_I",
+  "label": "Items on the status bar",
+  "description": "Shows the items of all your buttons at once, with swords and shields colored by level.\n[Four] Y, X, B and A.\n[Six] L and R too.\nX, Y, L and R need the extra item buttons.",
+  "aesthetic": true,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Two (normal)"
+   },
+   {
+    "key": "big",
+    "short": "b",
+    "label": "Four, full size"
+   },
+   {
+    "key": "small",
+    "short": "s",
+    "label": "Four, small"
+   },
+   {
+    "key": "six",
+    "short": "6",
+    "label": "Six, small"
+   }
+  ],
+  "needs_core": true
+ },
+ {
+  "key": "gearcolors",
+  "category": "User options",
+  "short_key": "_G",
+  "label": "Sword and shield colors",
+  "description": "Swords and shields have their own color for each level: in your hand, on the ground and on the pause screen.",
   "aesthetic": true,
   "default": false,
   "needs_core": true
@@ -2494,6 +2732,15 @@ var options =
   ]
  },
  {
+  "key": "steerdash",
+  "category": "User options",
+  "short_key": "_S",
+  "label": "Steer while dashing",
+  "description": "Press a direction to the side while you dash to run diagonally.",
+  "aesthetic": true,
+  "default": false
+ },
+ {
   "key": "fastwalk",
   "category": "User options",
   "short_key": "_f",
@@ -2506,8 +2753,8 @@ var options =
   "key": "freecamera",
   "category": "User options",
   "short_key": "_F",
-  "label": "Free camera (test)",
-  "description": "Test: around Mabe Village (the 9 screens around the village square) the view follows Link and shows the screens next to you.",
+  "label": "Free camera",
+  "description": "The camera will follow Link like a free roaming open world game on the overworld, dungeons, caves, and houses. Very few transitions still exist in the world.",
   "aesthetic": true,
   "default": false,
   "needs_core": true

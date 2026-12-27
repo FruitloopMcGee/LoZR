@@ -76,23 +76,23 @@ class Dungeon2:
         miniboss_room.connect(entrance, r.miniboss_requirements[world_setup.miniboss_mapping[1]], back=False) # miniboss portal
         miniboss_room.connect(after_miniboss, r.miniboss_requirements[world_setup.miniboss_mapping[1]], back=None)
         between_pits.connect((after_miniboss, vacuum_area), FEATHER)
-        before_b_passage.connect((after_miniboss, between_pits), POWER_BRACELET)
+        before_b_passage.connect((after_miniboss, between_pits), r.pot)
         before_b_passage.connect(after_b_passage, FEATHER)
         vacuum_area.connect((vacuum_area_chest6, vacuum_area_chest7), back=False)
         vacuum_area.connect(entrance, FEATHER, back=False) # jump over pits and warp let vacuum warp you to entrance
         vacuum_area.connect(boo_room, FOUND(KEY2, 5), back=False)
         boo_room.connect(boo_room_chest8, OR(r.fire, r.enemy_requirements["BOO_BUDDY"]), back=False)
-        vacuum_area.connect(final_switch_west, POWER_BRACELET)
+        vacuum_area.connect(final_switch_west, r.pot)
         final_switch_west.connect(final_switch_east, r.hit_switch)
         final_switch_east.connect(final_switch_east_chest9, back=False)
         final_switch_east.connect(after_b_passage, r.hit_switch, back=False)
         after_b_passage.connect(after_b_passage_chest10, AND(r.enemy_requirements["KEESE"], r.enemy_requirements["MOBLIN"], OR(r.enemy_requirements["POLS_VOICE"], POWER_BRACELET)), back=False)
-        after_b_passage.connect((vacuum_area, final_switch_west, final_switch_east), AND(r.hit_switch, FEATHER, POWER_BRACELET), back=False)
+        after_b_passage.connect((vacuum_area, final_switch_west, final_switch_east), AND(r.hit_switch, FEATHER, r.pot), back=False)
         # boss
         after_b_passage.connect(pot_pol_room_doorway, FOUND(KEY2, 5))
-        pot_pol_room_doorway.connect(pot_pol_room, POWER_BRACELET)
+        pot_pol_room_doorway.connect(pot_pol_room, r.pot)
         pot_pol_room.connect(before_c_passage, AND(OR(POWER_BRACELET, r.enemy_requirements["POLS_VOICE"]), r.enemy_requirements["ZOL"]), back=None) # intended to kill pols with pots since in vanilla there's no other way
-        before_c_passage.connect(pre_boss_room, POWER_BRACELET, back=None)
+        before_c_passage.connect(pre_boss_room, r.pot, back=None)
         pre_boss_room.connect(pre_boss, FEATHER, back=False)
         pre_boss.connect(boss_room, NIGHTMARE_KEY2, back=False)
         boss_room.connect((boss_room_drop3, instrument), r.boss_requirements[world_setup.boss_mapping[1]], back=False)
@@ -108,10 +108,10 @@ class Dungeon2:
         # hard
         if options.logic == 'hard' or options.logic == 'glitched' or options.logic == 'hell':
             before_a_passage.connect(after_a_passage, r.boots_dash_2d) # use boots to dash over the spikes in the 2d section
-            before_b_passage.connect(vacuum_area, AND(POWER_BRACELET, r.corner_walk), back=False) # lift pot and corner walk over pit
+            before_b_passage.connect(vacuum_area, AND(r.pot, r.corner_walk), back=False) # lift pot and corner walk over pit
             final_switch_west.connect(final_switch_east, r.tight_jump) # jump around the single peg blocking the switch
             after_b_passage.connect((final_switch_west, final_switch_east), AND(r.hit_switch, r.tight_jump), back=False) # hit 4-keese switch, then jump to south hallway, and tight jump around 4 pots to get to the next switch, hit is and go left or right
-            after_b_passage.connect(vacuum_area, AND(BOOMERANG, POWER_BRACELET)) # diagonal boomerang throw from south wall to hit north wall switch
+            after_b_passage.connect(vacuum_area, AND(BOOMERANG, r.pot)) # diagonal boomerang throw from south wall to hit north wall switch
             after_b_passage.connect((final_switch_west, final_switch_east), AND(BOOMERANG, HOOKSHOT), back=False) # diagonal boomerang throw from south wall to hit switch twice, to be ontop of raised pegs, then hookshot to chest
         # glitched
         if options.logic == 'glitched' or options.logic == 'hell':

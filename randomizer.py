@@ -17,7 +17,9 @@ import spoilerLog
 import itempool
 import mapgen
 import patches.traps
+import patches.nothing
 from plan import Plan
+from pointerTable import StorageFull
 import worldSetup
 from settings import Settings
 from utils import Error
@@ -69,6 +71,8 @@ class Randomizer:
                 continue
             if settings.entranceshuffle not in ("split", "mixed", "wild", "chaos", "insane", "madness") or len(self.__logic.iteminfo_list) == sum(itempool.ItemPool(self.__logic, settings, self.rnd, self.plan != None).toDict().values()):
                 break
+        if settings.logic == "casual" and world_setup.shop_prices and not self.plan:
+            self.__fitPrices(settings, world_setup)
 
         if self.plan:
             for ii in self.__logic.iteminfo_list:
@@ -95,6 +99,10 @@ class Randomizer:
                 item_placer.addItem(item, count)
         item_placer.run(self.rnd)
         patches.traps.rollMinusDrops(self.__logic.iteminfo_list, settings, self.rnd)
+        try:
+            patches.nothing.emptyChecks(self.__logic, settings, self.rnd)
+        except RuntimeError as e:  # another roll
+            raise Error(str(e))
 
         if args.input_filename != "SKIP_ROM_GENERATION":
             rom = generator.generateRom(args, settings, self.seed, self.__logic, rnd=self.rnd)
@@ -102,10 +110,13 @@ class Randomizer:
             if filename is None:
                 filename = "LADXR_%s.gbc" % (binascii.hexlify(self.seed).decode("ascii").upper())
             progress.report(97, "Saving the ROM")
-            rom.save(filename, name="LADXR")
+            try:
+                rom.save(filename, name="LADXR")
+            except StorageFull as e:  # (random enemies: more kinds of sprite sets than the game's table holds) another roll
+                raise Error(str(e))
 
         if (args.spoilerformat != "none" or args.log_directory) and not settings.race:
-            log = spoilerLog.SpoilerLog(settings, args, rom)
+            log = spoilerLog.SpoilerLog(settings, args, rom, self.__logic.world_setup.map)
             if args.log_directory:
                 filename = "LADXR_%s_%s.json" % (datetime.now().strftime("%Y-%m-%d_%H-%M-%S"), log.seed)
                 log_path = os.path.join(args.log_directory, filename)
@@ -155,6 +166,37 @@ class Randomizer:
                 need_to_remove -= remove
         self.__ensureRupees(item_pool, settings)
         return item_pool
+
+    def __fitPrices(self, settings: Settings, world_setup: "worldSetup.WorldSetup") -> None:
+        """Casual never expects rupee farming: shops that cost more than the seed's rupees pay (high prices with
+        shopsanity and wallets) could never all be bought. Their prices go down until they can."""
+        def allPaid() -> bool:
+            """More rupees would open nothing more."""
+            rnd = random.Random()
+            rnd.setstate(self.rnd.getstate())  # (the seed's own rolls stay as they are)
+            pool = itempool.ItemPool(self.__logic, settings, rnd, False).toDict()
+            self.__ensureRupees(pool, settings)
+            reached = []
+            for rupees in (0, 1000):
+                e = explorer.Explorer()
+                for item, count in pool.items():
+                    e.addItem(item, count + (rupees if item == RUPEES_500 else 0))
+                if rupees and RUPEES_500 not in pool:
+                    e.addItem(RUPEES_500, rupees)
+                e.visit(self.__logic.start)
+                reached.append(set(e.getAccessableLocations()))
+            return reached[1] <= reached[0]
+
+        prices, rolled = world_setup.shop_prices, self.__logic
+        for percent in range(100, 0, -10):
+            if percent < 100:
+                world_setup.shop_prices = {room: [price * percent // 100 for price in pair] for room, pair in prices.items()}
+                self.__logic = logic.main.Logic(settings, world_setup=world_setup)
+            if allPaid():
+                if percent < 100:
+                    print("Shop prices lowered to %d%%, so that Casual logic can pay them" % (percent))
+                return
+        world_setup.shop_prices, self.__logic = prices, rolled  # (something else is in the way)
 
     def __ensureRupees(self, item_pool: Dict[str, int], settings: Settings) -> None:
         """Enough rupees in the pool for every purchase of the logic (its BUY requirements), so a seed never needs
