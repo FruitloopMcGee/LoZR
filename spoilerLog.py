@@ -171,7 +171,7 @@ class SpoilerLog:
             lines += self.enemySwaps
             lines += self.eggPath
             lines += self.shopPrices
-            lines += [str(x) for x in sorted(self.accessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName))]
+            lines += [str(x) for x in sorted(self.accessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName, x.id, x.itemName))]
 
         if self.inaccessibleItems:
             if self.settings.logic == 'nologic':
@@ -179,7 +179,7 @@ class SpoilerLog:
             else:
                 lines.append("Logic failure! Cannot access all locations.")
                 lines.append("Failed to find:")
-            lines += [str(x) for x in sorted(self.inaccessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName))]
+            lines += [str(x) for x in sorted(self.inaccessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName, x.id, x.itemName))]
         else:
             lines.append("Success!  All locations can be accessed.")
         
