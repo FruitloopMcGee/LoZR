@@ -59,7 +59,7 @@ class SpoilerLog:
         self.logic = logic.main.Logic(self.settings, world_setup=world_setup)
 
         if self.settings.nothing:
-            patches.nothing.dropGround(self.logic, rom)
+            patches.nothing.dropNoChecks(self.logic, rom)
         self._loadItems(self.settings, rom)
         self.lostWoods = patches.lostwoods.spoilerLines(rom)
         self.enemySwaps = patches.enemizer.spoilerLines(rom)

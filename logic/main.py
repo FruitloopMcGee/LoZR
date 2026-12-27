@@ -192,7 +192,7 @@ class Logic:
         self.windfish = world.windfish
         self.location_list = []
         self.iteminfo_list = []
-        self.no_checks = set()  # spots with nothing in them (patches/nothing.py dropGround)
+        self.no_checks = set()  # empty spots in plain sight (patches/nothing.py dropNoChecks)
 
         self.__location_set = set()
         self.__recursiveFindAll(self.start)

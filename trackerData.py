@@ -759,7 +759,7 @@ def fromRom(data):
     world_setup.loadFromRom(rom)
     seed_logic = logic.main.Logic(settings, world_setup=world_setup)
     if settings.nothing:
-        patches.nothing.dropGround(seed_logic, rom)
+        patches.nothing.dropNoChecks(seed_logic, rom)
     cells = patches.mapbar.checkCells(rom, seed_logic)
     shuffled, inside = entrances(seed_logic, settings, world_setup, rom)
 

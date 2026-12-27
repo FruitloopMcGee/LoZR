@@ -1,8 +1,8 @@
 RenderChestItem:
 #IF NOTHING_ITEMS
     ldh  a, [$FFF1]
-    cp   NOTHING_ITEM
-    jp   z, ChestNothing ; extra.asm
+    cp   NOTHING_ITEM ; (or NO_CHECK, the last one)
+    jp   nc, ChestNothing ; extra.asm
 #ENDIF
 #IF MYSTERY_ITEMS
     ; Mystery items (patches/mystery.py): a "?" until Link has it. What comes out of a chest is his; the shop's are to see

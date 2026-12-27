@@ -179,5 +179,6 @@ CHEST_ITEMS = {
 MINUS_FIRST = 0xA8  # to 0xC5: 9 of bombs, of arrows, of powder, 3 of hearts (patches/traps.py, bank3e.asm/chest.asm)
 CHEST_ITEMS.update({item: MINUS_FIRST + n for n, item in enumerate(MINUS_ITEMS)})
 CHEST_ITEMS[NOTHING] = 0xC6  # (patches/nothing.py)
+CHEST_ITEMS[NO_CHECK] = 0xC7
 GEL_DISGUISE_MIN = 0x51
 GEL_DISGUISE_MAX = 0x57

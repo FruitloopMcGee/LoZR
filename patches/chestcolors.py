@@ -44,7 +44,7 @@ def category(item):
         return None
     if item.startswith("KEY") or item.startswith("NIGHTMARE_KEY"):
         return CATEGORY_KEY
-    if item == NOTHING:
+    if item in (NOTHING, NO_CHECK):
         return None
     if item == MINUS_DROP:  # (patches/traps.py rollMinusDrops: one that looks like junk where it has to)
         return None

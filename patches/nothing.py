@@ -7,8 +7,9 @@ containers are never empty: refills.
 
 In the game: a chest opens and that is all (ChestNothing in NOTHING_BANK, from RenderChestItem, patches/bank3e.asm/chest.asm); of a
 pot, bush, rock, tree or enemy no item comes (the code this puts at POT_NOTHING, called by patches/pots.py: PotLookup and
-PotSpawnAt). It counts as done once Link opens or breaks it, and the chosen sound plays. A thing on the ground is no check at all
-then (dropGround): the lists of the checks leave it out, and it is gone as it appears, as if it had been taken.
+PotSpawnAt); what is buried, in a tree, under water or dropped once a room is done is gone as it appears. It counts as done then,
+and the chosen sound plays. What would lie in plain sight is no check at all (NO_CHECK, dropNoChecks): the lists of the checks
+leave it out, and it is gone as Link comes in.
 """
 import binascii
 import assembler
@@ -35,6 +36,7 @@ NOTHING_BANK = banks.NOTHING
 POT_NOTHING = 0x5F60     # in POT_BANK, after patches/pots.py's code at POT_GONE
 GROUND = (DroppedKey, HeartPiece, Seashell, GoldLeaf, SlimeKey, AnglerKey, BirdKey, FaceKey, HookshotDrop)
 EXTRAS = (SWORD, RED_TUNIC, BLUE_TUNIC, HEART_CONTAINER)
+UNDER_WATER = (0x078, 0x1F2)
 HEARTS = 3               # the heart containers of them left
 JINGLE, WAVE = 0xF2, 0xF3  # hJingle, hWaveSfx
 SOUNDS = {
@@ -47,9 +49,14 @@ def canBeEmpty(spot):
     return isinstance(spot, (Pot, Chest)) or type(spot) in GROUND
 
 
-def dropGround(logic, rom=None):
-    """Takes the empty spots of the ground out of the logic: they are no checks. rom: to read what the spots hold from. Those spots"""
-    gone = {spot for spot in logic.iteminfo_list if type(spot) in GROUND and (spot.read(rom) if rom else spot.item) == NOTHING}
+def inSight(spot):
+    """Link sees at once that nothing is there: the heart pieces (but those under water) and the bird key"""
+    return type(spot) is BirdKey or (type(spot) is HeartPiece and spot.room not in UNDER_WATER)
+
+
+def dropNoChecks(logic, rom=None):
+    """Takes the NO_CHECK spots out of the logic. rom: to read what the spots hold from. Those spots"""
+    gone = {spot for spot in logic.iteminfo_list if inSight(spot) and (spot.read(rom) if rom else spot.item) == NO_CHECK}
     logic.iteminfo_list[:] = [spot for spot in logic.iteminfo_list if spot not in gone]
     for location in logic.location_list:
         location.items = [spot for spot in location.items if spot not in gone]
@@ -76,7 +83,7 @@ def emptyChecks(logic, settings, rnd):
     for spot in logic.iteminfo_list:
         if spot.forced_item is not None or len(spot.getOptions()) == 1 or spot.item in traps:
             continue
-        instead = [NOTHING] if canBeEmpty(spot) else [item for item in small if item in spot.getOptions()]
+        instead = [NO_CHECK] if inSight(spot) else [NOTHING] if canBeEmpty(spot) else [item for item in small if item in spot.getOptions()]
         if instead:
             changes.append((spot, rnd.choice(instead)))
     rnd.shuffle(changes)
@@ -98,7 +105,7 @@ def emptyChecks(logic, settings, rnd):
 
     def put(item, locations):
         """In the place of nothing in one of these. False: there is none"""
-        spots = [spot for spot in logic.iteminfo_list if spot.location in locations and spot.item == NOTHING and item in spot.getOptions()]
+        spots = [spot for spot in logic.iteminfo_list if spot.location in locations and spot.item in (NOTHING, NO_CHECK) and item in spot.getOptions()]
         if spots:
             rnd.choice(spots).item = item
         return bool(spots)
@@ -137,7 +144,7 @@ def emptyChecks(logic, settings, rnd):
     while rupees and not beatable():  # (Casual, with much to buy: the seed's own come back)
         now, rupees = rupees[:8], rupees[8:]
         for spot, item in now:
-            if spot.item == NOTHING or spot.item in small:
+            if spot.item in (NOTHING, NO_CHECK) or spot.item in small:
                 spot.item = item
     if not beatable():
         raise RuntimeError("Not enough room for the rupees")
@@ -146,7 +153,7 @@ def emptyChecks(logic, settings, rnd):
     hearts = [item for item in extras if item == HEART_CONTAINER][:HEARTS]
     for item in [item for item in extras if item != HEART_CONTAINER] + hearts:
         put(item, reached())
-    logic.no_checks = dropGround(logic)
+    logic.no_checks = dropNoChecks(logic)
 
 
 def setConstants(settings):
@@ -197,8 +204,9 @@ def addNothing(rom, settings, pots):
         rom.banks[bank][address - 0x4000:address - 0x4000 + len(code)] = code
 
     # bc: the item's entity, not drawn, and gone: a chest's (entity $07; its item was given as the chest opened, 03:509C), or a thing
-    # on the ground, as if Link had taken it (its room is done: 03:512A). l: 0. Keeps bc
-    put(NOTHING_BANK, 0x4000, """
+    # on the ground, as if Link had taken it (its room is done: 03:512A; unless it is NO_CHECK it counts, with the sound). l: 0.
+    # Keeps bc
+    put(NOTHING_BANK, 0x4000, ("""
         jp   show
         jp   playSound          ; $4003: Link opens it (GiveItemFromChest)
     show:
@@ -211,13 +219,22 @@ def addNothing(rom, settings, pots):
         ld   a, $F0             ; (nothing Link can touch in what is left of its turn)
         ldh  [$FFEC], a         ; hActiveEntityVisualPosY
         ldh  [$FFEF], a         ; hActiveEntityPosY
-        ldh  a, [$FFF6]         ; hMapRoom
-        ld   e, a
-        cp   $7C                ; (Angler's Tunnel: the key fell from the room above: patches/droppedKey.py)
+        ldh  a, [$FFF7]         ; hMapId
+        cp   $03                ; (Angler's Tunnel: its key falls into the room below, which is done too: patches/droppedKey.py)
         jr   nz, room
+        ldh  a, [$FFF6]
+        cp   $7C
+        jr   z, pit
+        cp   $69
+        jr   nz, room
+    pit:
         ld   hl, $D969
         set  4, [hl]
+        ld   hl, $D97C
+        set  4, [hl]
     room:
+        ldh  a, [$FFF6]         ; hMapRoom
+        ld   e, a
         ld   hl, $D800          ; the room's status (03:5134): outside, indoors A, B, the Color Dungeon
         ld   a, [$DBA5]         ; wIsIndoor
         ld   d, a
@@ -238,13 +255,35 @@ def addNothing(rom, settings, pots):
         set  4, [hl]
         ld   a, [hl]
         ldh  [$FFF8], a         ; hRoomStatus
+        ldh  a, [$FFF1]
+        cp   NOTHING_ITEM
+        jr   nz, shown
+        SEASHELL
+        ld   a, [$DBA5]
+        and  a
+        jr   nz, inside
+        ld   hl, $CE72          ; (patches/trees.py PICKED: the seashell of a tree)
+        ld   [hl], $04
+        inc  hl
+        ld   [hl], e
+        inc  hl
+        ld   [hl], $D8
+    inside:
+        call $27D0              ; EnableSRAM
+    """ + count + """
+        jr   playSound
     shown:
         ld   l, b
         ret
     playSound:
     """ + sound + """
+        ld   l, b
         ret
-    """ + table)
+    """).replace("SEASHELL", """ldh  a, [$FFEB]         ; (patches/seashellsensor.py: a seashell's spot is found)
+        cp   $3D                ; ENTITY_SEASHELL
+        jr   nz, noShell
+        set  6, [hl]
+    noShell:""" if settings.seashellsensor else "") + table)
     if pots:
         # bc: a check's index, hl, d: its byte and bit (PotBit). It holds something: back (keeps bc, d, hl). It holds nothing: it is
         # taken now, and back to where the routine that called this was called from: h 0 and l 1

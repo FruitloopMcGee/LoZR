@@ -98,6 +98,7 @@ MINUS_AMOUNTS = {"BOMBS": (1, 3, 5, 10, 20, 30, 40, 50, 60), "ARROWS": (1, 3, 5,
 MINUS_ITEMS = {"MINUS_%s_%d" % (kind, amount): (kind, amount) for kind, amounts in MINUS_AMOUNTS.items() for amount in amounts}
 MINUS_DROP = "MINUS_DROP"  # one of them, in the item pool: which one is rolled once it has its spot (patches/traps.py)
 NOTHING = "NOTHING"  # an empty check (patches/nothing.py)
+NO_CHECK = "NO_CHECK"  # one Link would see from afar: no check at all
 TRAP_ITEMS = (TRAP_DAMAGE,) + tuple(RUPOORS) + tuple(MINUS_ITEMS)
 
 # Boss souls: a dungeon's boss door only opens with the soul of the boss inside (by boss: D1's Moldorm is 1).
