@@ -18,6 +18,7 @@ import itempool
 import mapgen
 import patches.traps
 import patches.nothing
+import seedname
 from plan import Plan
 from pointerTable import StorageFull
 import worldSetup
@@ -26,12 +27,16 @@ from utils import Error
 
 
 class Randomizer:
-    def __init__(self, args: argparse.Namespace, settings: Settings, *, seed: Optional[bytes] = None) -> None:
+    def __init__(self, args: argparse.Namespace, settings: Settings, *, seed: Optional[bytes] = None, attempt: int = 0) -> None:
         self.seed = seed
         self.plan = None
         if self.seed is None:
             self.seed = os.urandom(16)
-        self.rnd = random.Random(self.seed)
+            attempt = 0
+        self.name = seedname.clean(settings.seed) if settings.seed and seed else seedname.seedName(self.seed)
+        if self.name.upper() == self.seed.hex().upper():
+            self.name = self.name.upper()
+        self.rnd = random.Random(self.seed + b"#%d" % attempt if attempt else self.seed)
         if settings.race:
             self.rnd.random()  # Just pull 1 random number so race seeds are different then from normal seeds but still stable.
         if args.plan:
@@ -105,10 +110,10 @@ class Randomizer:
             raise Error(str(e))
 
         if args.input_filename != "SKIP_ROM_GENERATION":
-            rom = generator.generateRom(args, settings, self.seed, self.__logic, rnd=self.rnd)
+            rom = generator.generateRom(args, settings, self.seed, self.__logic, rnd=self.rnd, seed_name=self.name)
             filename = args.output_filename
             if filename is None:
-                filename = "LADXR_%s.gbc" % (binascii.hexlify(self.seed).decode("ascii").upper())
+                filename = "LADXR_%s.gbc" % seedname.fileName(self.name)
             progress.report(97, "Saving the ROM")
             try:
                 rom.save(filename, name="LADXR")
@@ -116,9 +121,9 @@ class Randomizer:
                 raise Error(str(e))
 
         if (args.spoilerformat != "none" or args.log_directory) and not settings.race:
-            log = spoilerLog.SpoilerLog(settings, args, rom, self.__logic.world_setup.map)
+            log = spoilerLog.SpoilerLog(settings, args, rom, self.__logic.world_setup.map, self.name)
             if args.log_directory:
-                filename = "LADXR_%s_%s.json" % (datetime.now().strftime("%Y-%m-%d_%H-%M-%S"), log.seed)
+                filename = "LADXR_%s_%s.json" % (datetime.now().strftime("%Y-%m-%d_%H-%M-%S"), seedname.fileName(log.seed))
                 log_path = os.path.join(args.log_directory, filename)
                 log.outputJson(log_path)
             if args.spoilerformat != "none":

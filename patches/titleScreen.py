@@ -1,6 +1,7 @@
 from backgroundEditor import BackgroundEditor
 import subprocess
 import binascii
+import unicodedata
 
 
 CHAR_MAP = {'z': 0x3E, '-': 0x3F, '.': 0x39, ':': 0x42, '?': 0x3C, '!': 0x3D}
@@ -20,7 +21,7 @@ def _encode(s):
     return result
 
 
-def setRomInfo(rom, seed, settings):
+def setRomInfo(rom, seed, settings, name=None):
     try:
         version = subprocess.run(['git', 'describe', '--tags', '--dirty=-D'], stdout=subprocess.PIPE).stdout.strip().decode("ascii", "replace")
     except:
@@ -32,6 +33,13 @@ def setRomInfo(rom, seed, settings):
         import hashlib
         seednr = int(hashlib.md5(seed.encode('ascii', 'replace')).hexdigest(), 16)
 
+    width = 16
+    if name and name != seed:  # (a word: 2 lines of the screen's width, broken at a space; without accents)
+        seed = "".join(c for c in unicodedata.normalize("NFD", name) if not unicodedata.combining(c))
+        width = 18
+        at = seed.rfind(" ", 0, width + 1)
+        if len(seed) > width and at > 0:
+            seed = seed[:at].ljust(width) + seed[at + 1:]
     if settings.race:
         seed = "Race"
         if isinstance(settings.race, str):
@@ -40,8 +48,8 @@ def setRomInfo(rom, seed, settings):
     else:
         rom.patch(0x00, 0x07, "00", "52")
 
-    line_1_hex = _encode(seed[:16])
-    line_2_hex = _encode(seed[16:])
+    line_1_hex = _encode(seed[:width])
+    line_2_hex = _encode(seed[width:width * 2])
 
     for n in (3, 4):
         be = BackgroundEditor(rom, n)

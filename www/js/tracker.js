@@ -467,7 +467,7 @@ function useSeed(data) {
     loadNotes();
     ID("empty").hidden = true;
     ID("main").hidden = false;
-    ID("seedText").textContent = "Seed " + seed.seed.substr(0, 8) + (seed.race ? " (race)" : "");
+    ID("seedText").textContent = "Seed " + (/^[0-9A-F]{32}$/.test(seed.seed) ? seed.seed.substr(0, 8) : seed.seed) + (seed.race ? " (race)" : "");
     build();
     showMap();
     render();

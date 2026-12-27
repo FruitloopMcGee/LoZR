@@ -21,7 +21,7 @@ function getShareLink(data) {
     if(!seedProvided)
         ID("seed").value = "";
     var l = document.location;
-    return l.origin + l.pathname + l.search + hash;
+    return l.origin + l.pathname + l.search + encodeURI(hash); // (a seed can have spaces; decodeSettingsHash reads it back)
 }
 
 function getRomArray() {
@@ -36,15 +36,15 @@ async function seedComplete(data) {
         ID("seeddonedialog").checked = true;
 
         var blob = new Blob([data.rom], {type: "application/octet-stream"});
-        downloadRom(data.romFilename, blob);
+        downloadRom(data.seedName ? "LADXR_" + seedFileName(data.seedName) + ".gbc" : data.romFilename, blob);
 
         if (ID("seedSpan"))
-            ID("seedSpan").innerText = data.seed;
+            ID("seedSpan").innerText = data.seedName || data.seed;
         if (ID("shareseed")) {
             ID("shareseed").value = getShareLink(data);
         }
 
-        spoilerContent = data.spoiler
+        spoilerContent = data.spoiler;
 
         ["spoilerButton", "spoilerViewButton"].forEach(function (id) {
             if (ID(id))
@@ -72,6 +72,12 @@ function seedStdout(message)
     console.log(message);
 }
 
+// A seed's name in a file name: plain letters (seedname.py fileName)
+function seedFileName(name)
+{
+    return name.normalize("NFD").replace(/\p{M}/gu, "").replace(/[^ -~]|[<>:"\/\\|?*]/gu, "_").replace(/^[. ]+|[. ]+$/g, "") || "_";
+}
+
 function downloadRom(filename, blob)
 {
     var element = document.createElement('a');
@@ -87,7 +93,7 @@ function downloadSpoilers()
 
     var element = document.createElement('a');
     element.href = 'data:text/plain;charset=utf-8,' + encodeURIComponent(spoilerContent);
-    element.download = "LADXR_" + seed + fileExtension;
+    element.download = "LADXR_" + seedFileName(seed) + fileExtension;
     element.click();
 }
 
@@ -318,7 +324,7 @@ function generateSettingsString(filter_function) {
                 for(var o of s.options) { if (o.key == e.value) { sss += s.short_key + o.short; } }
             }
         } else if (s.default != e.value) {
-            sss += s.short_key + e.value + "~";
+            sss += s.short_key + e.value.replace(/~/g, "") + "~"; // (~ ends a text)
         }
         if(s.key == 'seed' || (s.default == e.value || (s.default && e.value=='true') || (!s.default && e.value=='false'))) {
             e.style['font-weight'] = 'normal'
@@ -466,7 +472,7 @@ function buildUI(filter_function, collapsible) {
             }
             html += `</div>`;
         } else {
-            html += `<input id='${s.key}' name='${s.key}' placeholder='${s.placeholder?s.placeholder:""}'>`;
+            html += `<input id='${s.key}' name='${s.key}' placeholder='${s.placeholder?s.placeholder:""}'${s.key == "seed" ? " maxlength='36' autocomplete='off' spellcheck='false'" : ""}>`;
         }
         html += `</div>`;
         if (s.needs_core)

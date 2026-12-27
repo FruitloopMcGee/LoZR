@@ -100,7 +100,7 @@ import patches.pots
 
 
 # Function to generate a final rom, this patches the rom with all required patches
-def generateRom(args, settings, seed, logic, *, rnd=None):
+def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     progress.report(60, "Loading the ROM")
     print("Loading: %s" % (args.input_filename))
     rom = ROMWithTables(open(args.input_filename, 'rb'))
@@ -474,7 +474,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.core.addFrameCounter(rom, len([spot for spot in item_list if type(spot) != locations.keyLocation.KeyLocation]) + (4 if settings.skipfishing else 0))
 
     patches.core.warpHome(rom, settings.overworld == "dungeonchain" or settings.entranceshuffle in ("chaos", "insane", "madness"))  # Needs to be done after setting the start location.
-    patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings)
+    patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings, seed_name)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)
     doors = patches.mapbar.shuffledDungeonDoors(logic) if settings.overworld in ("normal", "nodungeons") else None

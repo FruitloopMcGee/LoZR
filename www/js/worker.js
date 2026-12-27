@@ -59,14 +59,17 @@ self.onmessage = async (event) => {
         reportProgress(3, "Starting");
         console.log("Started randomizer:", event.data.args)
         self.pyladxr.main(["/input.gbc", "--output", "/output.gbc", "--spoilerfilename", "/spoiler.txt"].concat(event.data["args"]));
-        var seed = "???";
+        var seed = "???", seedName = "";
         for(var line of stdout) {
             if (line.startsWith("Seed:"))
                 seed = line.substr(5).trim();
+            else if (line.startsWith("Seed name:"))
+                seedName = line.substr(10).trim();
         }
+        seedName = seedName || seed;
         console.log(`Randomizer finished for seed: ${seed}`)
         var ext = ".gbc";
-        self.postMessage({type: "done", id: event.data.id, success: true, seed: seed, romFilename: "LADXR_" + seed + ext, rom: pyodide.FS.readFile("/output.gbc"), spoiler: pyodide.FS.readFile("/spoiler.txt", {"encoding": "utf8"})});
+        self.postMessage({type: "done", id: event.data.id, success: true, seed: seed, seedName: seedName, romFilename: "LADXR_" + seed + ext, rom: pyodide.FS.readFile("/output.gbc"), spoiler: pyodide.FS.readFile("/spoiler.txt", {"encoding": "utf8"})});
     } catch (error) {
         self.postMessage({type: "done", id: event.data.id, success: false, message: stdout + "\n" + error.message});
     }
