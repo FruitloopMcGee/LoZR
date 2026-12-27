@@ -689,8 +689,10 @@ X, Y, L and R need the extra item buttons.''',
             if not bingo:  # (4 dungeons on its map; bingo picks the goals it can do, patches/bingo.py NEEDS)
                 req("goal", "instruments", "Random overworld has a goal of 4 instruments")
                 req("goalcount", "4", "Random overworld has a goal of 4 instruments")
-            elif self.goal == "mix" and self.mix_instruments and int(self.mix_instruments) > 4:
-                req("mix_instruments", "4", "Random overworld has 4 dungeons: 4 instruments at most")
+            elif self.goal == "mix":
+                req("mix_seashells", "", "Random overworld has too few seashells for a goal")
+                if self.mix_instruments and int(self.mix_instruments) > 4:
+                    req("mix_instruments", "4", "Random overworld has 4 dungeons: 4 instruments at most")
         if self.hpmode == '5hit':
             req("heartpiece", True, "5hit removes heart pieces")
 

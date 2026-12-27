@@ -112,7 +112,7 @@ class ItemPool:
         self.__rupoor_loss = 0
         self.__wallets = bool(settings.wallets)
         self.__refills = None  # (__rupeeSet) how many rupees became refills
-        self.__spares = []  # the casual pool's second copies, which make way last (__makeRoom)
+        self.__spares = []  # the casual pool's second copies, path of pain's bad heart containers: they make way last (__makeRoom)
         self.__setup(logic, settings, rnd)
         self.__fixedSpots(logic, settings)
 
@@ -192,9 +192,9 @@ class ItemPool:
         return False
 
     def __makeRoom(self):
-        """No junk left that can go (small worlds with many extra items): two small rupee items become one worth as much, or
-        the casual pool's spare copy of an item goes. (With wallets a rupee counts 99 at most: 50 and 50 may become 99, the
-        floor has 100 to spare.)"""
+        """No junk left that can go (small worlds with many extra items): two small rupee items become one worth as much, or a
+        spare copy of an item goes (casual), or a bad heart container (path of pain). With wallets a rupee counts 99 at most:
+        50 and 50 may become 99, the floor has 100 to spare."""
         kinds = [RUPEES_1, RUPEES_5, RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500]
         for n, second in enumerate(kinds):
             for first in kinds[:n + 1]:
@@ -292,6 +292,7 @@ class ItemPool:
                 self.add(f"NIGHTMARE_KEY{n}")
         elif settings.itempool == 'pain':
             self.add(BAD_HEART_CONTAINER, 12)
+            self.__spares = [BAD_HEART_CONTAINER] * 12
             self.remove(BLUE_TUNIC)
             self.removeRupees(7-self.get(MEDICINE))
             self.remove(MEDICINE, self.get(MEDICINE))
