@@ -170,6 +170,10 @@ def main():
     from settings import Settings
     with open(os.path.join(out, "js", "options.js"), "w") as f:
         f.write("var options =\n" + json.dumps(Settings().toJson(), indent=1) + "\n")
+    # The same for the preview of the status bar (js/preview.js)
+    from patches.itembar import previewData
+    with open(os.path.join(out, "js", "itembar.js"), "w") as f:
+        f.write("var itembar = " + json.dumps(previewData()) + ";\n")
 
     # Graphics previews, referenced by the UI as LADXR/gfx/<name>.png
     gfx_out = os.path.join(out, "LADXR", "gfx")

@@ -42,11 +42,12 @@ CAMERA_SHEETS = 0x8F    # patches/freecamera.py: per indoor room, the sprite she
 CAMERA_IMAGES = 0x90    # to CAMERA_IMAGES_END - 1: each room as the camera remembers it (roomImage), a bank per bank of CAMERA_MAPS
 CAMERA_IMAGES_END = CAMERA_IMAGES + CAMERA_MAPS_END - CAMERA_MAPS
 CAMERA_NEEDS = 0xBF     # patches/freecamera.py: per indoor room, the sprite sheets its entities use
-# ($C0-$FF are free: a new feature takes the next one)
+ITEM_BAR = 0xC0         # patches/itembar.py: the items on the status bar, which the LoZR core draws
+# ($C1-$FF are free: a new feature takes the next one)
 
 _owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_ROOM_BG3, CAMERA_ROOMS, CAMERA_SHEETS, CAMERA_NEEDS, CAMERA_TABLES, TILE_COLORS, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
           GOAL_MIX, BOSS_SOULS, SOLVED_JINGLE,
           BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN, CAMERA_SPRITES, CAMERA_ROOM_BG2, CAMERA_WORLDS,
-          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES, STALFOS, SPRITES, MONKEY,
+          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES, STALFOS, SPRITES, MONKEY, ITEM_BAR,
           *range(CAMERA_IMAGES, CAMERA_IMAGES_END)]
 assert len(_owned) == len(set(_owned)) and all(0x40 <= b <= 0xFF for b in _owned), "two features share a bank"

@@ -10,6 +10,7 @@ import utils
 import mapgen
 import patches.overworld
 import patches.checksleft
+import patches.itembar
 import patches.chestcolors
 import patches.spotcolors
 import patches.tilecolors
@@ -469,6 +470,9 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)
+    if settings.itembar or settings.gearcolors:  # (after everything that changes the item pictures)
+        patches.itembar.addItemBar(rom, settings.itembar, bool(settings.itembuttons or settings.dashbutton), settings.dashbutton, bool(settings.pseudoboots),
+                                   bool(settings.gearcolors), 4 if settings.swords4 else 2)
     chest_entries = []
     if settings.chestcolors:
         chest_entries = patches.chestcolors.chestColors(rom, item_list)

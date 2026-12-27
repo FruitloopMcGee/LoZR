@@ -464,6 +464,15 @@ In the editor: A types, B deletes, Start saves, Select cancels. Notes are kept p
 On the pause screen, highlight an item and press the button (or Select + button) to bind it; bindings are kept per save file. The HUD shows the items on Y and X.
 Tapping Select still opens the map; on the pause screen a Select tap toggles the status panel.''',
                 aesthetic=True, needs_core=True),
+            Setting('itembar', 'User options', '_I', 'Items on the status bar', options=[('', '', 'Two (normal)'), ('big', 'b', 'Four, full size'), ('small', 's', 'Four, small'), ('six', '6', 'Six, small')], default='',
+                description='''Shows the items of all your buttons at once, with swords and shields colored by level.
+[Four] Y, X, B and A.
+[Six] L and R too.
+X, Y, L and R need the extra item buttons.''',
+                aesthetic=True, needs_core=True),
+            Setting('gearcolors', 'User options', '_G', 'Sword and shield colors', default=False,
+                description='Swords and shields have their own color for each level: in your hand, on the ground and on the pause screen.',
+                aesthetic=True, needs_core=True),
             Setting('dashbutton', 'User options', '_B', 'Dash button', options=[('', '', 'None'), ('x', 'x', 'X'), ('y', 'y', 'Y'), ('l1', 'l', 'L1'), ('r1', 'r', 'R1'), ('l2', 'L', 'L2'), ('r2', 'R', 'R2')], default='',
                 description='Hold this button to dash right away, once you have the Pegasus Boots (or from the start with Pseudo boots). Turns on the extra item buttons; the button is not used for an item.',
                 aesthetic=True, needs_core=True),

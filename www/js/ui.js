@@ -268,6 +268,7 @@ function updateSettingsVisibility() {
 
 // Settings that need the LoZR core (the custom SameBoy) for their full effect (settings.py needs_core): a note under them
 function updateCoreNotes() {
+    if (typeof updatePreviews === "function") updatePreviews();
     for (var s of options) {
         if (!s.needs_core || !ID(s.key) || !ID("corenote-" + s.key)) continue;
         var value = ID(s.key).value;
@@ -437,7 +438,8 @@ function buildUI(filter_function, collapsible) {
             last_cat = s.category;
         }
         html += `<div class="col-sm-12 col-md-6 col-lg-4 inputcontainerparent${s.needs_core ? " hascorenote" : ""}">`;
-        html += `<div class="inputcontainer tooltip bottom" aria-label="${s.description.trim().replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}">`;
+        var preview = typeof previewHtml === "function" ? previewHtml(s.key) : "";
+        html += `<div class="inputcontainer tooltip ${preview ? "" : "bottom"}" aria-label="${s.description.trim().replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}">`;
         html += `<label for='${s.key}'>${s.label}:</label>`;
         var opts = s.options
         if (typeof(s.default) == 'boolean') {
@@ -469,6 +471,7 @@ function buildUI(filter_function, collapsible) {
         html += `</div>`;
         if (s.needs_core)
             html += `<div class="corenote hidden" id="corenote-${s.key}">Needs the LoZR core for the full effect.</div>`;
+        html += preview;
         html += `</div>`;
     }
     html += `</div>`;
@@ -601,6 +604,7 @@ function setValidRom(valid, msg)
         ID("romlabel").innerHTML = "ROM loaded &#10003; (tap to change)";
     else
         ID("romlabel").innerHTML = "Select input ROM";
+    if (typeof updatePreviews === "function") updatePreviews();
 }
 
 function getRomChecksum(array)
