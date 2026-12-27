@@ -259,7 +259,7 @@ function updateSettingsVisibility() {
         var p = e.parentNode.parentNode;
         var r = ID(s.visible_if[0]);
         if (!r) continue;
-        if (s.visible_if.slice(1).includes(r.value))
+        if (s.visible_if.slice(1).includes(r.value) && !r.parentNode.parentNode.classList.contains("hidden"))
             p.classList.remove("hidden");
         else
             p.classList.add("hidden");

@@ -1,4 +1,9 @@
 RenderChestItem:
+#IF NOTHING_ITEMS
+    ldh  a, [$FFF1]
+    cp   NOTHING_ITEM
+    jp   z, ChestNothing ; extra.asm
+#ENDIF
 #IF MYSTERY_ITEMS
     ; Mystery items (patches/mystery.py): a "?" until Link has it. What comes out of a chest is his; the shop's are to see
     ldh  a, [$FFEB] ; hActiveEntityType
@@ -213,6 +218,10 @@ GiveItemFromChest:
     call IncreaseCheckCounter
 GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     ldh  a, [$FFF1] ; Load active sprite variant
+#IF NOTHING_ITEMS
+    cp   NOTHING_ITEM
+    jp   z, NothingFound ; extra.asm
+#ENDIF
 #IF TRAPS
     cp   MINUS_FIRST
     jp   nc, TrapMinusFar       ; traps.asm: a minus drop

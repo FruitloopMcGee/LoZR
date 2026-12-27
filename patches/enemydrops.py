@@ -932,6 +932,10 @@ Marker:
 .item:
     call RingItem
     jr   nc, .question
+#IF NOTHING_ITEMS
+    cp   NOTHING_ITEM
+    jr   z, .question
+#ENDIF
     call ItemSprite
     push af
     ld   a, [E_USED]            ; (its palettes are used)

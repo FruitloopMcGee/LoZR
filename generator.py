@@ -17,6 +17,7 @@ import patches.tilecolors
 import patches.enemydrops
 import patches.pickups
 import patches.traps
+import patches.nothing
 import patches.trees
 import patches.stalfos
 import patches.sprites
@@ -123,6 +124,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.wallets.setConstants(settings)
     patches.rupees.setConstants()
     patches.traps.setConstants(settings)
+    patches.nothing.setConstants(settings)
     patches.pickups.setConstants()
     patches.mystery.setConstants(settings)
     patches.hearts.setConstants(settings)
@@ -440,7 +442,9 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     if trees and settings.treecolor != "off":
         spots += patches.trees.seashellTrees(logic.iteminfo_list)
     if world_setup.pots or world_setup.enemies:
-        patches.pots.addPots(rom, spots)  # pot sanity (and the enemies' items: patches/enemydrops.py)
+        patches.pots.addPots(rom, spots, settings.nothing)  # pot sanity (and the enemies' items: patches/enemydrops.py)
+    if settings.nothing:
+        patches.nothing.addNothing(rom, settings, world_setup.pots or world_setup.enemies)
 
     # Patch the generated logic into the rom
     patches.chest.setMultiChest(rom, world_setup.multichest)

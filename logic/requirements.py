@@ -209,6 +209,7 @@ class BUY:
     wallets = False
     wallet_fill = False
     start_wallet = 0
+    paid = False  # rupees are no matter (patches/nothing.py)
     CASUAL_FARM = 100  # Casual: the rupees a player may farm back of what rupoors took (RUPOOR_LOSS, explorer.py)
     FARM_ITEMS = (SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG)
 
@@ -228,6 +229,8 @@ class BUY:
     def test(self, inventory) -> bool:
         if BUY.wallets and walletCap(inventory) < self.amount:
             return False
+        if BUY.paid:
+            return True
         held = inventory.get("RUPEES", 0) - inventory.get("RUPEES_SPENT", 0)
         if held >= self.amount:
             return True

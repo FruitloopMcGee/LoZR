@@ -558,6 +558,84 @@ var options =
   ]
  },
  {
+  "key": "nothing",
+  "category": "Items",
+  "short_key": "-n",
+  "label": "Only what you need",
+  "description": "Only the items you need to win are left, plus all swords, the mails and a few heart containers. Every other check is empty, and some places never open. Very hard!",
+  "aesthetic": false,
+  "default": false,
+  "visible_if": [
+   "accessibility",
+   "goal"
+  ]
+ },
+ {
+  "key": "nothingsound",
+  "category": "Items",
+  "short_key": "-s",
+  "label": "Empty checks",
+  "description": "The sound of a check with nothing in it.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Silent"
+   },
+   {
+    "key": "wrong",
+    "short": "w",
+    "label": "Wrong answer"
+   },
+   {
+    "key": "cucco",
+    "short": "c",
+    "label": "Cucco"
+   },
+   {
+    "key": "monkey",
+    "short": "m",
+    "label": "Monkey"
+   },
+   {
+    "key": "seagull",
+    "short": "g",
+    "label": "Seagull"
+   },
+   {
+    "key": "ocarina",
+    "short": "o",
+    "label": "Off-key ocarina"
+   },
+   {
+    "key": "poof",
+    "short": "p",
+    "label": "Poof"
+   },
+   {
+    "key": "fall",
+    "short": "f",
+    "label": "Falling Link"
+   },
+   {
+    "key": "secret",
+    "short": "s",
+    "label": "Secret"
+   },
+   {
+    "key": "random",
+    "short": "r",
+    "label": "Random"
+   }
+  ],
+  "visible_if": [
+   "nothing",
+   "true"
+  ]
+ },
+ {
   "key": "wallets",
   "category": "Items",
   "short_key": "0",

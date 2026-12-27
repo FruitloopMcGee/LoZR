@@ -17,6 +17,23 @@ FarBank:
         ld   a, e
         jp   $3FF5
 
+#IF NOTHING_ITEMS
+ChestNothing:                   ; chest.asm: the chest is empty (patches/nothing.py). Keeps bc
+        ld   hl, $4000
+        ld   a, NOTHING_BANK
+        jr   FarBank
+
+NothingFound:                   ; chest.asm: Link takes an item that is none: its sound. Keeps bc
+        ld   hl, $4003
+        ld   a, NOTHING_BANK
+        jr   FarBank
+
+NothingPicked:                  ; rst 8 $4D: its sound. Keeps bc
+        ld   hl, $4006
+        ld   a, NOTHING_BANK
+        jr   FarBank
+#ENDIF
+
 NumberOfFar:                    ; chest.asm: does the item in $FFF1 count (l: 0 no, 1 it takes, 2 it gives)? patches/pickups.py
         ld   hl, $4000
         ld   a, PICKUP_BANK

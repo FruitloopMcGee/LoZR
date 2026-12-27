@@ -17,6 +17,7 @@ import spoilerLog
 import itempool
 import mapgen
 import patches.traps
+import patches.nothing
 from plan import Plan
 from pointerTable import StorageFull
 import worldSetup
@@ -98,6 +99,10 @@ class Randomizer:
                 item_placer.addItem(item, count)
         item_placer.run(self.rnd)
         patches.traps.rollMinusDrops(self.__logic.iteminfo_list, settings, self.rnd)
+        try:
+            patches.nothing.emptyChecks(self.__logic, settings, self.rnd)
+        except RuntimeError as e:  # another roll
+            raise Error(str(e))
 
         if args.input_filename != "SKIP_ROM_GENERATION":
             rom = generator.generateRom(args, settings, self.seed, self.__logic, rnd=self.rnd)
@@ -111,7 +116,7 @@ class Randomizer:
                 raise Error(str(e))
 
         if (args.spoilerformat != "none" or args.log_directory) and not settings.race:
-            log = spoilerLog.SpoilerLog(settings, args, rom)
+            log = spoilerLog.SpoilerLog(settings, args, rom, self.__logic.world_setup.map)
             if args.log_directory:
                 filename = "LADXR_%s_%s.json" % (datetime.now().strftime("%Y-%m-%d_%H-%M-%S"), log.seed)
                 log_path = os.path.join(args.log_directory, filename)
