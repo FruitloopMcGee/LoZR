@@ -319,7 +319,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.swords.patchSilverArrows(rom, settings.silvernightmare)
     if (settings.checksonmap or settings.warpmenu) and settings.overworld in ("normal", "nodungeons"):
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, warps=settings.warpmenu or None,
-                                  notes=bool(settings.mapnotes))
+                                  notes=bool(settings.mapnotes), skip_fishing=bool(settings.skipfishing))
     if settings.checksleft:
         patches.checksleft.addChecksLeft(rom, logic.iteminfo_list, bool(settings.freecamera), bool(settings.skipfishing))
     if settings.textmode == 'instant':

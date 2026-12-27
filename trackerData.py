@@ -757,7 +757,7 @@ def fromRom(data):
     world_setup = worldSetup.WorldSetup()
     world_setup.loadFromRom(rom)
     seed_logic = logic.main.Logic(settings, world_setup=world_setup)
-    cells = patches.mapbar.checkCells(seed_logic)
+    cells = patches.mapbar.checkCells(rom, seed_logic)
     shuffled, inside = entrances(seed_logic, settings, world_setup, rom)
 
     checks = []
