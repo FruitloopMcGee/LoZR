@@ -1773,7 +1773,7 @@ index 160f5f8..a6a56be 100644
  void GB_set_update_input_hint_callback(GB_gameboy_t *gb, GB_update_input_hint_callback_t callback);
  void GB_set_use_faux_analog_inputs(GB_gameboy_t *gb, unsigned player, bool use);
 diff --git a/Core/memory.c b/Core/memory.c
-index 876a717..8b26d3a 100644
+index 876a717..75639e3 100644
 --- a/Core/memory.c
 +++ b/Core/memory.c
 @@ -537,6 +537,15 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
@@ -1828,7 +1828,7 @@ index 876a717..8b26d3a 100644
  }
  
  static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
-@@ -1362,6 +1393,427 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
+@@ -1362,6 +1393,433 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
      }
  }
  
@@ -2024,6 +2024,12 @@ index 876a717..8b26d3a 100644
 +                k[4] = e[4] & 0xF0; /* moved: its sprite sheet tag stays */
 +            }
 +            gb->lozr_ext_n = gb->lozr_ext_done = kept;
++            /* params 4-5 = "KP": the last ones for now (a menu opens, the room fades out): they stay, as those of command 17 */
++            if (lozr_param(gb, 4) == 'K' && lozr_param(gb, 5) == 'P') {
++                gb->lozr_ext_keep = true;
++                lozr_write(gb, LOZR_PARAMS + 4, 0, 0);
++                lozr_write(gb, LOZR_PARAMS + 5, 0, 0);
++            }
 +            break;
 +        }
 +        case 4: { /* Extra sprites: param 0-1 = room code table (for the 24 sprites from C030, like command 3),
@@ -2256,7 +2262,7 @@ index 876a717..8b26d3a 100644
  static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  {
      if (addr < 0xFE00) {
-@@ -1444,6 +1896,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1444,6 +1902,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
              case GB_IO_PSW:
              case GB_IO_PGB:
                  gb->io_registers[addr & 0xFF] = value;
@@ -2264,7 +2270,7 @@ index 876a717..8b26d3a 100644
                  return;
              case GB_IO_OPRI:
                  if ((!gb->boot_rom_finished || (gb->io_registers[GB_IO_KEY0] & 8)) && GB_is_cgb(gb)) {
-@@ -1638,6 +2091,19 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1638,6 +2097,19 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
                  return;
  
              case GB_IO_DMA:
@@ -2284,7 +2290,7 @@ index 876a717..8b26d3a 100644
                  gb->dma_restarting = (gb->dma_current_dest != 0xA1 && gb->dma_current_dest != 0xA0);
                  gb->dma_cycles = 0;
                  gb->dma_cycles_modulo = 2;
-@@ -1778,10 +2244,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1778,10 +2250,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  
              default:
                  if ((addr & 0xFF) >= GB_IO_NR10 && (addr & 0xFF) <= GB_IO_WAV_END) {
