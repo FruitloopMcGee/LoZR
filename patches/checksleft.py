@@ -15,7 +15,7 @@ from patches.mapbar import checkFlag
 from roomEditor import RoomEditor
 
 SIGNATURE = b"LoZR checks left"
-COLORS, DIGITS, CHEST, CHECK, RAM, FLAGS, INDEX, LISTS = 0x10, 0x20, 0x70, 0x80, 0x88, 0x92, 0x100, 0x900
+COLORS, DIGITS, CHEST, CHECK, RAM, FLAGS, DUNGEONS, INDEX, LISTS = 0x10, 0x20, 0x70, 0x80, 0x88, 0x92, 0x94, 0x100, 0x900
 
 
 def _rgb(r, g, b):
@@ -52,16 +52,20 @@ def _roomsOf(rom, item):
 def addChecksLeft(rom, iteminfo_list, camera, skip_fishing=False):
     import patches.freecamera
     patches.freecamera.expandRom(rom)
-    rooms = {}
+    rooms, dungeons = {}, {}  # room, dungeon (1-8, 0 the Color Dungeon) -> flags, bits of the pots
     for item in iteminfo_list:
         if isinstance(item, KeyLocation) or item.room is None:
             continue
+        dungeon = item.location.dungeon if item.location is not None else None
+        in_dungeon = dungeons.setdefault(dungeon, ({}, set())) if dungeon is not None else ({}, set())
         if isinstance(item, Pot):  # pots, bushes, rocks, trees, enemies: a bit each in SRAM (patches/bank3e.asm/pots.asm)
             for room in {tile[0] for tile in treeTiles(item.room, item.x, item.y)} if item.kind == "tree" else {item.room}:
                 rooms.setdefault(room, ({}, set()))[1].add(item.index)  # (a tree on a room line: in both)
+            in_dungeon[1].add(item.index)
             continue
         flag = checkFlag(item.nameId)
         if flag is not None:
+            in_dungeon[0][item.nameId] = flag
             for room in _roomsOf(rom, item):  # (the tunic fairy gives her two at once: one flag, two checks)
                 rooms.setdefault(room, ({}, set()))[0][item.nameId] = flag
                 if skip_fishing and item.nameId == "0x2B1":  # his other 4 fish
@@ -80,8 +84,8 @@ def addChecksLeft(rom, iteminfo_list, camera, skip_fishing=False):
         data[RAM + n * 2:RAM + n * 2 + 2] = address.to_bytes(2, "little")
     data[FLAGS] = 1 if camera else 0  # bit 0: hMapRoom can be a room around while the camera runs its entities
     lists = {}
-    for room in sorted(rooms):
-        flags, spots = rooms[room]
+
+    def put(at, flags, spots):
         body = bytes([len(flags), len(spots)])
         for address, mask, alternate in sorted(flags.values()):
             body += address.to_bytes(2, "little") + bytes([mask]) + (alternate or 0).to_bytes(2, "little")
@@ -89,9 +93,14 @@ def addChecksLeft(rom, iteminfo_list, camera, skip_fishing=False):
             body += index.to_bytes(2, "little")
         if body not in lists:
             lists[body] = len(data)
-            data += body
-        assert room < 0x400
-        data[INDEX + room * 2:INDEX + room * 2 + 2] = (0x4000 + lists[body]).to_bytes(2, "little")
+            data.extend(body)
+        data[at:at + 2] = (0x4000 + lists[body]).to_bytes(2, "little")
+
+    assert max(rooms) < 0x400
+    for room in sorted(rooms):
+        put(INDEX + room * 2, *rooms[room])
+    for n in range(9):  # (the pause screen's key list: patches/itembar.py)
+        put(DUNGEONS + n * 2, *dungeons.get((n + 1) % 9, ({}, set())))
     bank = rom.banks[banks.CHECKS_LEFT]
     assert len(data) <= 0x4000 and not any(bank[:len(data)]), "checks left: %d bytes" % len(data)
     bank[:len(data)] = data

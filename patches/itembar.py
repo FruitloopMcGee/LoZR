@@ -1,15 +1,19 @@
 """Items on the status bar (setting itembar): the items of A, B, X and Y (and L and R) at once, each with a badge of its
 button, in colours of their own; swords and shields coloured by their level. And these colours everywhere (setting
-gearcolors): the sword Link swings, swords and shields to find, the pause screen.
+gearcolors): the sword Link swings, swords and shields to find, the pause screen. And the pause screen's list of the dungeons
+(keysanity; patches/inventory.py advancedInventorySubscreen has the plain one), as a table: its number, gold with the
+nightmare key; the checks left in it (setting checksleft), once Link has its compass; its small keys. And on the world map,
+with shuffled entrances, the number of a dungeon at its door, once Link has its map.
 
 The LoZR core does all of it, from the table below (the signature at the start of bank ITEM_BAR): once a frame it looks up
-which item is on each button, and it draws them over the bar's two item boxes while the game is in the world (display.c
-lozr_items_line, lozr_gear_look). The game's own bar stays as it is in its memory: the pause screen, and any other core, show that one.
+which item is on each button, and it draws them over the bar's two item boxes, in the world and on the pause screen
+(display.c lozr_items_line, lozr_gear_look). The game's own bar stays as it is in its memory: any other core shows that one.
 """
 from patches import banks
+from patches.checksleft import CHECK_ROWS
 
 SIGNATURE = b"LoZR item bar  1"
-SLOTS, SPRITES, COLORS, ITEMS, PICTURES, PIXELS = 0x20, 0x68, 0x80, 0x100, 0x280, 0x600
+SLOTS, SPRITES, COLORS, ITEMS, KEYS, DOORS, PICTURES, PIXELS = 0x20, 0x68, 0x80, 0x100, 0x210, 0x240, 0x280, 0x600
 ITEM_COUNT, SLOT_SIZE, ITEM_SIZE = 0x11, 12, 16
 
 # Which item a slot shows: the game's B and A, an extra button's (patches/controls.asm wBind: X, Y, L1, R1, L2, R2), or the
@@ -20,6 +24,7 @@ SWORD, BRACELET, SHIELD, ROOSTER = 0x01, 0x03, 0x04, 0x0F
 
 BADGES = {"Y": (0, 136, 48), "X": (32, 80, 208), "B": (208, 136, 0), "A": (200, 24, 40), "L": (96, 96, 104), "R": (96, 96, 104)}
 INK, WHITE = (16, 16, 16), (248, 248, 248)
+KEY_BADGE, KEY_GOLD, PALE, DONE = (40, 64, 128), (240, 176, 32), (184, 168, 128), (16, 136, 40)  # the dungeon list
 # The item palettes of the pause screen, as 1-3
 GAME = {1: ((136, 136, 160), (40, 48, 80), (0, 0, 0)), 2: ((248, 56, 88), (112, 0, 32), (0, 0, 0)), 3: ((200, 112, 32), (112, 48, 32), (0, 0, 0))}
 # Blade (or shield), its dark side, hilt, per level
@@ -29,8 +34,10 @@ SHIELDS = (((216, 152, 88), (136, 80, 32), (96, 56, 24)), ((216, 224, 240), (120
 ART_COLORS = {"K": INK, "G": (112, 120, 160), "L": (200, 208, 232), "O": (240, 120, 24), "P": (248, 56, 104), "Q": (168, 24, 64),
               "D": (48, 64, 112), "B": (152, 72, 16), "W": (248, 248, 240), "N": (40, 56, 104), "T": (248, 176, 72)}
 
-FONT = {"0": "757", "Y": "55222", "X": "55255", "B": "65656", "A": "25755", "L": "44447", "R": "65655"}
+FONT = {"0": "757", "Y": "55222", "X": "55255", "B": "65656", "A": "25755", "L": "44447", "R": "65655", "C": "74447", "?": "71202"}
 DIGITS = ("75557", "26227", "71747", "71317", "55711", "74717", "74757", "71222", "75757", "75717")
+
+SMALL_KEY = "KKKK. KGGK. KGGK. KKKK. .KG.. .KGG. .KKK."
 
 # The small pictures that are not the game's own lying on their side
 ART = {
@@ -164,7 +171,8 @@ def _slots(layout, buttons, dash, always_boots):
     return slots
 
 
-def addItemBar(rom, layout, buttons, dash="", always_boots=False, colors=False, sword_levels=2):
+def addItemBar(rom, layout, buttons, dash="", always_boots=False, colors=False, sword_levels=2,
+               dungeon_list=False, small_keys=False, checks_left=False, doors=None, map_pages=False):
     """layout: big, small, six or '' (the game's own bar). colors: swords and shields everywhere. buttons: the extra item buttons are on. After everything that changes the item pictures"""
     import patches.freecamera
     patches.freecamera.expandRom(rom)
@@ -213,6 +221,23 @@ def addItemBar(rom, layout, buttons, dash="", always_boots=False, colors=False, 
                 at = SPRITES + (n * 4 + level) * 4
                 data[at:at + 4] = b"".join(_rgb(color).to_bytes(2, "little") for color in pair)
         data[0x19:0x1B] = bytes((sword_levels, 2))
+    if dungeon_list or doors:
+        if dungeon_list:
+            data[0x12] |= 2 | (4 if small_keys else 0) | (8 if checks_left else 0)
+        if doors:  # the map cell of the door to each dungeon (1-8, the Color Dungeon), $FF: none
+            data[0x12] |= 0x10 | (0x20 if map_pages else 0)
+            data[DOORS:DOORS + 9] = bytes(doors)
+        question = [[PALE if int(c) >> (2 - x) & 1 else None for x in range(3)] for c in FONT["?"]]
+        pictures = [table.picture(_art(SMALL_KEY)), table.picture(_art(SMALL_KEY, {"K": PALE, "G": None})), table.picture([[INK]] * 5),
+                    table.picture([row + [None] + row for row in question]),
+                    table.picture([[DONE if row >> (7 - x) & 1 else None for x in range(8)] for row in CHECK_ROWS[1:7]]),
+                    table.picture(_letter(DIGITS[0], PALE))]
+        for ink, paper in ((WHITE, KEY_BADGE), (INK, KEY_GOLD)):  # dungeons 1-8 and the Color Dungeon: without its nightmare key, with
+            for font in (*DIGITS[1:9], FONT["C"]):
+                pictures.append(table.picture([[paper] * 7] + [[paper, *row, paper] for row in _letter(font, ink, paper)[1:6]] + [[paper] * 7]))
+        pictures += [table.picture([[KEY_BADGE]] * 5), *(table.picture(_letter(font, KEY_BADGE)) for font in DIGITS)]  # (every second column)
+        assert KEYS + len(pictures) <= DOORS
+        data[KEYS:KEYS + len(pictures)] = bytes(pictures)
     assert len(table.colors) <= (ITEMS - COLORS) // 2 and len(table.pictures) * 4 <= PIXELS - PICTURES
     for n, color in enumerate(table.colors):
         data[COLORS + n * 2:COLORS + n * 2 + 2] = color.to_bytes(2, "little")
@@ -223,10 +248,13 @@ def addItemBar(rom, layout, buttons, dash="", always_boots=False, colors=False, 
     bank = rom.banks[banks.ITEM_BAR]
     assert len(data) <= 0x4000 and not any(bank[:len(data)]), "item bar: %d bytes" % len(data)
     bank[:len(data)] = data
-    # The Piece of Power's flash on the sword of the game's own bar, in the world (20:6352): it would be in the wrong place
+    # The Piece of Power's flash on the sword of the game's own bar, in the world (20:6352) and on the pause screen (its first
+    # two places, patches/inventory.py): it would be in the wrong place
     if layout:
         assert rom.banks[0x20][0x2352] == 0xFA
         rom.banks[0x20][0x2352] = 0xC9
+        assert rom.banks[0x20][0x3E73:0x3E75] == b"\x0E\x0E"
+        rom.banks[0x20][0x3E73:0x3E75] = b"\x00\x00"
 
 
 # For the settings page (www/js/preview.js): where the original ROM has the pictures (a tile and the one below it), their palettes
@@ -237,7 +265,7 @@ _ORIGINAL = {0x01: (0x0840, 1, 1), 0x02: (0x0800, 1, 1), 0x03: (0x0820, 1, 1), 0
 
 def previewData():
     """What www/js/itembar.js holds (android/prepare_assets.py): this bar's pictures and places"""
-    from patches.checksleft import CHECK_ROWS, CHEST_ROWS, NARROW_DIGITS
+    from patches.checksleft import CHEST_ROWS, NARROW_DIGITS
     slots = {}
     for layout in ("big", "small", "six"):
         for buttons in (False, True):

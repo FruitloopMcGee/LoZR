@@ -449,7 +449,7 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
             Setting('checksonmap', 'Map', '_C', 'Checks on map', default=False,
                 description='The map shows how many checks are left in the area under the cursor.'),
             Setting('checksleft', 'Map', '_i', 'Checks left in room', default=False,
-                description="The status bar shows how many checks are left in the room you're in, then a green check.",
+                description="The status bar shows how many checks are left in the room you're in, then a green check. With keysanity, the pause screen counts them for each dungeon whose compass you have.",
                 needs_core=True),
             Setting('mapnotes', 'Map', '_N', 'Map notes', default=True,
                 description='''Write notes on the overworld map, e.g. to keep track of where entrances lead (Game Boy Color only).

@@ -470,9 +470,12 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)
-    if settings.itembar or settings.gearcolors:  # (after everything that changes the item pictures)
+    doors = patches.mapbar.shuffledDungeonDoors(logic) if settings.overworld in ("normal", "nodungeons") else None
+    if settings.itembar or settings.gearcolors or doors or 'keysanity' in (settings.dungeon_keys, settings.nightmare_keys):  # (after everything that changes the item pictures)
         patches.itembar.addItemBar(rom, settings.itembar, bool(settings.itembuttons or settings.dashbutton), settings.dashbutton, bool(settings.pseudoboots),
-                                   bool(settings.gearcolors), 4 if settings.swords4 else 2)
+                                   bool(settings.gearcolors), 4 if settings.swords4 else 2,
+                                   'keysanity' in (settings.dungeon_keys, settings.nightmare_keys), settings.dungeon_keys == 'keysanity', bool(settings.checksleft),
+                                   doors, bool(settings.checksonmap or settings.warpmenu))
     chest_entries = []
     if settings.chestcolors:
         chest_entries = patches.chestcolors.chestColors(rom, item_list)

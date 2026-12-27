@@ -14,6 +14,7 @@ Code and data go into the free end of bank $3D. Two bank 0 trampolines (in the u
 it at the start and the end of every frame of the interactive map screen.
 """
 import binascii
+import assembler
 from assembler import ASM, Assembler
 from entranceInfo import ENTRANCE_INFO
 from checkMetadata import checkMetadataTable
@@ -188,6 +189,15 @@ def dungeonDoor(mapping, name):
     return door[:-len(":inside")] if door.endswith(":inside") else door
 
 
+def shuffledDungeonDoors(logic):
+    """The map cell of the door to each dungeon of COLUMN_DUNGEONS ($FF: none); None if they are where they always are"""
+    mapping = getattr(logic.world_setup, "entrance_mapping", None) or {}
+    doors = {n: dungeonDoor(mapping, "d%d" % n) for n in COLUMN_DUNGEONS}
+    if all(door == "d%d" % n for n, door in doors.items()):
+        return None
+    return [ENTRANCE_INFO[doors[n]].room if doors[n] in ENTRANCE_INFO else 0xFF for n in COLUMN_DUNGEONS]
+
+
 def warpDestinations(rom, logic, dungeons):
     """(cell, unlock address or 0, unlock mask, category, map, room, x, y, position tile, z, name)"""
     from roomEditor import RoomEditor
@@ -317,6 +327,7 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False):
         ("MINI_TILE0", 0x60), ("FARCALL_RAM", FARCALL_RAM), ("FARCALL_RAM_SIZE", len(farcall)), ("PAGES_BANK", PAGES_BANK), ("PAGES_ADDR", PAGES_ADDR), ("COLUMN_COUNT", len(COLUMN_DUNGEONS)),
         ("SCROLL_X", 0), ("SHIFT_X", 0), ("SHIFT_X_UNDO", 0), ("BAR_ROW1", 0x9BE0), ("BAR_ROW2", 0x9800)])
 
+    assembler.const("DOORS_SHUFFLED", 1 if shuffledDungeonDoors(logic) else 0)
     asm = Assembler()
     asm.process(constants + CODE + "\n".join(data) + "\n", base_address=ADDR, bank=BANK)
     asm.link()
@@ -1278,6 +1289,18 @@ MapBarEnd:
     ld   a, [hl]
     inc  hl
     jr   nz, .door
+#IF DOORS_SHUFFLED
+    ; (only known with the dungeon's map)
+    push af
+    push hl
+    call PageFlags
+    ld   a, [hl]
+    pop  hl
+    pop  de
+    and  a
+    jr   z, .door           ; (another door can be in the same cell)
+    ld   a, d
+#ENDIF
     push af
     ld   l, a
     ld   h, $00

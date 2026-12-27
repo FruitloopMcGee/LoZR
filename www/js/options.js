@@ -2457,7 +2457,7 @@ var options =
   "category": "Map",
   "short_key": "_i",
   "label": "Checks left in room",
-  "description": "The status bar shows how many checks are left in the room you're in, then a green check.",
+  "description": "The status bar shows how many checks are left in the room you're in, then a green check. With keysanity, the pause screen counts them for each dungeon whose compass you have.",
   "aesthetic": false,
   "default": false,
   "needs_core": true

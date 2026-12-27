@@ -199,15 +199,11 @@ Fade:
     ret
 
 Ground:
-    ; behind the hearts: what the bar has behind the rest (set 1, colour 0: the room's, or the inventory's)
-    ld   a, $08
-    ldh  [$FF68], a
-    ldh  a, [$FF69]
+    ; behind the hearts: what the bar has behind the rest (GROUND, not read from the hardware, like SAVE)
+    ld   a, [GROUND]
     ld   [HeartColors], a
     ld   [HeartColors + 8], a
-    ld   a, $09
-    ldh  [$FF68], a
-    ldh  a, [$FF69]
+    ld   a, [GROUND + 1]
     ld   [HeartColors + 1], a
     ld   [HeartColors + 9], a
     ret
@@ -290,6 +286,8 @@ HeartChannels:          ; the same, red, green, blue
     db   HEART_CHANNELS
 SAVE:
     ds   16
+GROUND:                 ; set 1's colour 0 (the room's, or the inventory's), as SAVE (PalSave)
+    ds   2
 SWAPPED:
     db   $00
 LEVEL:                  ; Fade: HeartColors are faded this far

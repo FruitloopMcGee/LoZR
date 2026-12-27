@@ -1383,6 +1383,16 @@ UpdateLabels:
     ld   a, [wLabelState]
     and  a
     ret  z
+    ld   a, [wGameplayType]
+    cp   $0C                ; the pause screen: once the room is white, whose bar still shows the items of Y and X (and not
+    jr   nz, .original      ; later: the game empties the draw commands then)
+    ld   a, [wGameplaySub]
+    cp   $02                ; GAMEPLAY_INVENTORY_DELAY1
+    jr   nc, .original
+    ld   a, [$C16B]         ; wTransitionSequenceCounter
+    cp   $03
+    ret  c
+.original:
     ld   hl, LabelTilesBA
     call QueueLabelTiles
     ret  z
@@ -1446,6 +1456,19 @@ ControlsAfterFrame:
     jr   z, .pause
     xor  a
     ld   [wMarkerUpload], a
+#IF ITEM_BUTTONS
+    ; Back in the world, as the screen fades in (the joypad is not read then): the labels of the items the bar shows
+    ld   a, [wGameplayType]
+    cp   $0B
+    ret  nz
+    ld   a, [$C16B]         ; wTransitionSequenceCounter
+    cp   $04
+    ret  nc
+    ld   a, [wLabelState]
+    and  a
+    ret  nz
+    jp   UpdateLabels
+#ENDIF
     ret
 .pause:
     ; Upload the label tiles, one per frame (the VRAM bank 1 draw buffer is small)
