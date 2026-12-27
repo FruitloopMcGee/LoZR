@@ -18,6 +18,7 @@ import itempool
 import mapgen
 import patches.traps
 from plan import Plan
+from pointerTable import StorageFull
 import worldSetup
 from settings import Settings
 from utils import Error
@@ -102,7 +103,10 @@ class Randomizer:
             if filename is None:
                 filename = "LADXR_%s.gbc" % (binascii.hexlify(self.seed).decode("ascii").upper())
             progress.report(97, "Saving the ROM")
-            rom.save(filename, name="LADXR")
+            try:
+                rom.save(filename, name="LADXR")
+            except StorageFull as e:  # (random enemies: more kinds of sprite sets than the game's table holds) another roll
+                raise Error(str(e))
 
         if (args.spoilerformat != "none" or args.log_directory) and not settings.race:
             log = spoilerLog.SpoilerLog(settings, args, rom)

@@ -71,7 +71,7 @@ class Logic:
             else:
                 dungeons[8] = dungeon8.Dungeon8(configuration_options, world_setup, _dr(8), back_entrance_heartpiece=0x0E0)
             for n, d in dungeons.items():
-                pots.addDungeonPots(d, n, world_setup.pots)  # pot sanity (logic/pots.py)
+                pots.addDungeonPots(d, n, world_setup.pots, r)  # pot sanity (logic/pots.py)
                 enemies.addDungeonEnemies(d, n, world_setup.enemies, _dr(n))  # enemy sanity (logic/enemies.py)
                 world.updateIndoorLocation("d%d" % n, d.entrance)
 

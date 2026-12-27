@@ -290,6 +290,32 @@ var options =
   "default": false
  },
  {
+  "key": "potsword",
+  "category": "Items",
+  "short_key": "_K",
+  "label": "Swords break pots",
+  "description": "Swords break pots in dungeons, caves and houses. Changes logic. Doors with a pot on them still need a thrown pot.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "1",
+    "short": "1",
+    "label": "Level 1 and up"
+   },
+   {
+    "key": "2",
+    "short": "2",
+    "label": "Level 2 and up"
+   }
+  ]
+ },
+ {
   "key": "layeredhearts",
   "category": "Items",
   "short_key": "_L",

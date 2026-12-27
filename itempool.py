@@ -112,6 +112,7 @@ class ItemPool:
         self.__rupoor_loss = 0
         self.__wallets = bool(settings.wallets)
         self.__refills = None  # (__rupeeSet) how many rupees became refills
+        self.__spares = []  # the casual pool's second copies, which make way last (__makeRoom)
         self.__setup(logic, settings, rnd)
         self.__fixedSpots(logic, settings)
 
@@ -185,6 +186,32 @@ class ItemPool:
             self.remove(junk)
             self.add(item)
             return True
+        if RUPEES_20 in order and self.__makeRoom():
+            self.add(item)
+            return True
+        return False
+
+    def __makeRoom(self):
+        """No junk left that can go (small worlds with many extra items): two small rupee items become one worth as much, or
+        the casual pool's spare copy of an item goes. (With wallets a rupee counts 99 at most: 50 and 50 may become 99, the
+        floor has 100 to spare.)"""
+        kinds = [RUPEES_1, RUPEES_5, RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500]
+        for n, second in enumerate(kinds):
+            for first in kinds[:n + 1]:
+                if self.get(first) < (2 if first == second else 1) or self.get(second) < 1:
+                    continue
+                worth = rupeeValue(first, self.__wallets) + rupeeValue(second, self.__wallets)
+                for merged in kinds[n + 1:]:
+                    if rupeeValue(merged, self.__wallets) >= worth - 1 or self.__rupees() - worth + rupeeValue(merged, self.__wallets) >= self.__rupee_floor + self.__rupoor_loss:
+                        self.remove(first)
+                        self.remove(second)
+                        self.add(merged)
+                        return True
+        for item in self.__spares:
+            if self.get(item) > 1:
+                self.__spares.remove(item)
+                self.remove(item)
+                return True
         return False
 
     def __setup(self, logic, settings, rnd):
@@ -254,6 +281,7 @@ class ItemPool:
             self.add(PEGASUS_BOOTS)
             self.add(POWER_BRACELET)
             self.add(SHOVEL)
+            self.__spares = [SHOVEL, OCARINA, BOW, MAGIC_ROD, MAGIC_POWDER, FLIPPERS, HOOKSHOT, BOMB, PEGASUS_BOOTS, FEATHER, POWER_BRACELET]
             self.add(RUPEES_200, 2)
             self.removeRupees(14)
 

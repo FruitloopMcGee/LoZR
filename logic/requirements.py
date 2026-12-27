@@ -269,6 +269,8 @@ class RequirementsSettings:
         BUY.configure(options)
         _rupee_costs.clear()
         self.bush = OR(SWORD, MAGIC_POWDER, MAGIC_ROD, POWER_BRACELET, BOOMERANG)
+        # a pot in the way, lifted (or broken by a sword: setting potsword); what a pot is thrown at takes the bracelet
+        self.pot = {"1": OR(POWER_BRACELET, SWORD), "2": OR(POWER_BRACELET, COUNT(SWORD, 2))}.get(options.potsword, POWER_BRACELET)
         self.pit_bush = OR(SWORD, MAGIC_POWDER, MAGIC_ROD, BOOMERANG, BOMB) # unique
         self.attack = OR(SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG)
         self.attack_hookshot = OR(SWORD, BOMB, BOW, MAGIC_ROD, BOOMERANG, HOOKSHOT) # hinox, shrouded stalfos

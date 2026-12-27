@@ -100,10 +100,10 @@ class Dungeon6:
         bracelet_room.connect(bracelet_room_chest3, back=False)
         bracelet_room.connect(entrance, COUNT(POWER_BRACELET, 2), back=False)
         # west
-        entrance.connect(after_potbutton_door, POWER_BRACELET, back=None)
+        entrance.connect(after_potbutton_door, r.pot, back=None)
         entrance.connect((fenced_walkway_switched, potbutton_area_switched), "SWITCH6A_RANGE", back=False)
-        fenced_walkway_switched.connect(potbutton_area_switched, POWER_BRACELET, back=False) # ledge drop
-        potbutton_area_switched.connect(three_wizrobe_area_switched, POWER_BRACELET, back=None)
+        fenced_walkway_switched.connect(potbutton_area_switched, r.pot, back=False) # ledge drop
+        potbutton_area_switched.connect(three_wizrobe_area_switched, r.pot, back=None)
         after_potbutton_door.connect(three_wizrobe_area_clear, OR(BOMB, MAGIC_ROD), back=False) # NOTE: excludes bow because you can't reach arrow refill on the other side of pegs
         three_wizrobe_area.connect(after_potbutton_door, "SWITCH6B_RANGE")
         three_wizrobe_area.connect(three_wizrobe_area_switch_midrange, OR(BOMB, BOW, MAGIC_ROD, BOOMERANG, HOOKSHOT), back=False) # hit switch from above or when standing on lowered pegs
@@ -155,15 +155,15 @@ class Dungeon6:
         # northeast
         after_c_passage.connect(south_spark_pot_maze, r.enemy_requirements["POLS_VOICE"], back=None)
         after_c_passage.connect(dodongo_room, r.enemy_requirements["POLS_VOICE"], back=OR(FEATHER, r.miniboss_requirements["DODONGO"]))
-        south_spark_pot_maze.connect(north_spark_pot_maze, AND(POWER_BRACELET, OR(FEATHER, AND(r.enemy_requirements["SPARK_COUNTER_CLOCKWISE"], r.enemy_requirements["SPARK_CLOCKWISE"]))), back=False)
-        north_spark_pot_maze.connect(top_right_room, POWER_BRACELET)
+        south_spark_pot_maze.connect(north_spark_pot_maze, AND(r.pot, OR(FEATHER, AND(r.enemy_requirements["SPARK_COUNTER_CLOCKWISE"], r.enemy_requirements["SPARK_CLOCKWISE"]))), back=False)
+        north_spark_pot_maze.connect(top_right_room, r.pot)
         top_right_room.connect(top_right_room_chest10, back=False)
         top_right_room.connect(top_right_room_switch, r.hit_switch, back=False)
         dodongo_room.connect(north_waterway_east_ledge, r.miniboss_requirements["DODONGO"], back=None)
         north_waterway_east_ledge.connect(hookshot_block, HOOKSHOT, back=False)
         hookshot_block.connect(north_waterway_west_ledge, FOUND(KEY6, 3))
-        north_waterway_west_ledge.connect(pot_area, POWER_BRACELET, back=False)
-        pot_area.connect(pot_area_chest11, POWER_BRACELET, back=False)
+        north_waterway_west_ledge.connect(pot_area, r.pot, back=False)
+        pot_area.connect(pot_area_chest11, r.pot, back=False)
         pot_area.connect(pot_area_switch, r.hit_switch, back=False)
         # boss
         after_b_passage.connect(vacuum_room, back=False)
@@ -197,7 +197,7 @@ class Dungeon6:
             after_c_passage.connect(south_spark_pot_maze, AND(r.throw_pot, OR(BOW, AND(r.stun_wizrobe, r.throw_enemy))), back=False) # kill one pol with 4 arrows or stun+throw, kill remaining two with pots
             after_c_passage.connect(dodongo_room, AND(r.throw_pot, OR(BOW, AND(r.stun_wizrobe, r.throw_enemy))), back=False) # kill one pol with 4 arrows or stun+throw, kill remaining two with pots
             after_c_passage.connect(before_c_passage, r.damage_boost) # damage_boost past the thwimps
-            south_spark_pot_maze.connect(north_spark_pot_maze, POWER_BRACELET) # walk past the sparks by hugging the walls
+            south_spark_pot_maze.connect(north_spark_pot_maze, r.pot) # walk past the sparks by hugging the walls
             laser_turret_room.connect(pre_boss_room, AND(OR(FEATHER, r.diagonal_walk), OR(SWORD, SHIELD, HOOKSHOT, BOOMERANG, AND(r.stun_wizrobe, r.throw_enemy), r.enemy_requirements["WIZROBE"])), back=False) # include obscure ways to clear room
             pot_area.connect(pot_area_switch, r.throw_pot, back=False)
         # glitched    

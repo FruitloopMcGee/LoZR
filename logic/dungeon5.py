@@ -93,10 +93,10 @@ class Dungeon5:
         middle_ledge.connect(north_ledge, HOOKSHOT, back=False)
         north_ledge.connect(north_ledge_chest_7, back=False)
         north_ledge.connect(north_crossroads, HOOKSHOT)
-        north_crossroads.connect(west_crossroads, POWER_BRACELET, back=False)
+        north_crossroads.connect(west_crossroads, r.pot, back=False)
         north_crossroads.connect(ms_3_room, AND("D5_ZOL_CLEAR", r.enemy_requirements["HIDING_ZOL"]), back=False)
         ms_3_room.connect(ms_3_victory, AND("MS1_KILL", "MS2_KILL", r.enemy_requirements["MASTER_STALFOS"]), back=False)
-        ms_3_room.connect(pot_locked_room, POWER_BRACELET, back=False)
+        ms_3_room.connect(pot_locked_room, r.pot, back=False)
         pot_locked_room.connect(pot_locked_room_chest9, back=False)
         # ms4
         before_a_passage.connect(after_a_passage, FEATHER)
@@ -148,7 +148,7 @@ class Dungeon5:
         if options.logic == 'glitched' or options.logic == 'hell':
             entrance.connect(entrance_ledge, r.pit_buffer, back=False) # pit buffer to clip bottom wall and jump across the pits
             before_miniboss.connect(before_c_passage, r.hookshot_clip_wall, back=False) # clip through block from below with hookshot spam by clipping on pot
-            before_miniboss.connect(before_c_passage, AND(r.sideways_block_push, POWER_BRACELET), back=False) # Sideways block push + pick up pots to reach stairs after gohma
+            before_miniboss.connect(before_c_passage, AND(r.sideways_block_push, r.pot), back=False) # Sideways block push + pick up pots to reach stairs after gohma
             north_crossroads.connect(north_ledge, r.pit_buffer) # 1 pit buffer to clip bottom wall and jump across the pits
             middle_ledge.connect(east_ledge, r.pit_buffer) # pit buffer to clip bottom wall and jump across the pits
             after_c_passage.connect(spark_hallway, r.super_jump_boots, back=False) # charge a boots dash in bottom right corner to the right, jump before hitting the wall and use weapon to turn left before hitting the wall

@@ -23,6 +23,7 @@ import patches.sprites
 import patches.monkey
 import patches.mystery
 import patches.bootsbreak
+import patches.swordpots
 import patches.pausescreen
 import patches.bosssouls
 import patches.swords
@@ -495,6 +496,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.fishingMinigame.skipFishing(rom, seed, settings.textmode != 'notextbox')
     if settings.bootsbreak:
         patches.bootsbreak.addBootsBreak(rom)
+    if settings.potsword:
+        patches.swordpots.swordBreaksPots(rom, int(settings.potsword))
     if settings.layeredhearts:
         patches.hearts.addLayeredHearts(rom)
     if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)

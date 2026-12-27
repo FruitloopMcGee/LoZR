@@ -142,6 +142,8 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description='Double tap a direction to run, even without the Pegasus Boots. The logic still expects the real boots.'),
             Setting('bootsbreak', 'Items', '_x', 'Boots break walls', default=False,
                 description="Real boots break bombable walls. Changes logic."),
+            Setting('potsword', 'Items', '_K', 'Swords break pots', options=[('', '', 'Off'), ('1', '1', 'Level 1 and up'), ('2', '2', 'Level 2 and up')], default='',
+                description="Swords break pots in dungeons, caves and houses. Changes logic. Doors with a pot on them still need a thrown pot."),
             Setting('layeredhearts', 'Items', '_L', 'Layered hearts', default=False,
                 description="Blue mail doubles your hearts instead of halving damage. The acorn adds gold hearts until they're used up. Both mails combine into purple mail."),
             Setting('goldenleaves', 'Items', '_g', '1 golden leaf', default=False,
@@ -618,6 +620,7 @@ X, Y, L and R need the extra item buttons.''',
         for key in ("potsanity", "bushsanity", "rocksanity", "cavesanity", "enemysanity", "treesanity"):
             if getattr(self, key) and self.overworld != "normal":
                 dis(key, getattr(self, key), False if key == "treesanity" else "", "Pot, bush, rock and tree checks need the normal overworld")
+        triforce = self.mix_triforce
         if self.overworld == "nodungeons":  # (fewer checks: no room for the pieces)
             dis("goal", "triforce", "instruments", "No dungeons has no room for triforce pieces")
             dis("mix_triforce", True, False, "No dungeons has no room for triforce pieces")
@@ -630,12 +633,17 @@ X, Y, L and R need the extra item buttons.''',
             dis("goal", "triforce", "instruments", "Dungeon chain has no room for triforce pieces")
             dis("mix_triforce", True, False, "Dungeon chain has no room for triforce pieces")
             dis("silverarrows", "on", "", "Dungeon chain has no room for the silver arrows")
+        if self.overworld == "dungeondive":
+            dis("goal", "triforce", "instruments", "Dungeon dive has no room for triforce pieces")
+            dis("mix_triforce", True, False, "Dungeon dive has no room for triforce pieces")
         if self.overworld in ("dungeondive", "dungeonchain"):  # (no seashells in their item pools)
             dis("goal", "seashells", "instruments", "This overworld has no seashells")
             if self.goal == "mix" and self.mix_seashells:
                 req("mix_seashells", "", "This overworld has no seashells")
                 if not (self.mix_instruments or self.mix_triforce or self.mix_bingo):
                     req("mix_instruments", "8", "Mix and match goal: instruments in place of the seashells")
+        if self.goal == "mix" and triforce and not (self.mix_instruments or self.mix_seashells or self.mix_triforce or self.mix_bingo):
+            req("mix_instruments", "8", "Mix and match goal: instruments in place of the triforce pieces")
         if self.goal == "mix":
             if not (self.mix_instruments or self.mix_seashells or self.mix_triforce or self.mix_bingo):
                 raise ValueError("Mix and match goal: pick at least one goal")
@@ -663,8 +671,6 @@ X, Y, L and R need the extra item buttons.''',
             req("entranceshuffle", "none", "Dungeon dive has only the dungeons' doors: dungeon shuffle shuffles them")
             req("randomstartlocation", False, "Dungeon dive has no overworld house to start in")
             dis("bosssouls", True, False, "Dungeon dive has no room for boss souls")
-            dis("goal", "triforce", "instruments", "Dungeon dive has no room for triforce pieces")
-            dis("mix_triforce", True, False, "Dungeon dive has no room for triforce pieces")
             if (self.itempool == "pain") & (self.owlstatues == ""):
                 req("accessibility", "goal", "Dungeon dive with Path of pain has too few rupees for all accessibility")
         if self.overworld == "nodungeons":
