@@ -22,6 +22,7 @@ import patches.runstats
 import patches.doors
 import patches.crossed
 import patches.slide
+import patches.stairs
 import patches.trees
 import patches.stalfos
 import patches.sprites
@@ -522,7 +523,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.hearts.addLayeredHearts(rom)
     if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)
         marker = "question" if settings.mysteryitems and settings.enemymarker == "item" else settings.enemymarker
-        patches.enemydrops.addEnemyDrops(rom, logic.world_setup.enemies, settings.enemycolor, marker, bool(settings.traps))
+        patches.enemydrops.addEnemyDrops(rom, patches.doors.movedEnemies(logic.world_setup.doors, logic.world_setup.enemies), settings.enemycolor, marker, bool(settings.traps))
     if logic.world_setup.pots or logic.world_setup.enemies:
         patches.lostchecks.addLostChecks(rom, bool(logic.world_setup.enemies), settings.freecamera)
     if args.doubletrouble:
@@ -532,6 +533,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if crossed_layouts:
         patches.crossed.addCrossed(rom, crossed_layouts)
     if logic.world_setup.doors and logic.world_setup.doors.links:
+        patches.stairs.addStairs(rom, logic.world_setup.doors.new_stairs)
         patches.slide.addSlides(rom, patches.slide.crossedMaps(logic.world_setup.doors), patches.slide.crossedJoints(logic.world_setup.doors))
     if settings.freecamera:  # last: it copies the final overworld rooms
         patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, spots, chest_entries))

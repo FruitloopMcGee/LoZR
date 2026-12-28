@@ -1,8 +1,8 @@
 """Crossed doors (crossed.py) in the logic. Each of the dungeons that swap rooms has its own logic, cut at the doorways that lead elsewhere
 (logic/doors.py Cut). join makes one of them: each place is of the dungeon its room is in now (Location.dungeon: its locks take that
-dungeon's small keys, its checks can hold that dungeon's items), and the doorways and stairs lead where the seed has them. With the
-setting's "stairs" they can lead from one dungeon into the other, so what is counted is counted from all entrances, through all of them
-(when each dungeon is contained that is the same as from its own alone: nothing leads out of it)."""
+dungeon's small keys, its checks can hold that dungeon's items), and the doorways and stairs lead where the seed has them (new stairs: both
+ways, they take nothing). With the setting's "stairs" they can lead from one dungeon into the other, so what is counted is counted from all
+entrances, through all of them (when each dungeon is contained that is the same as from its own alone: nothing leads out of it)."""
 import heapq
 import re
 
@@ -49,7 +49,10 @@ def join(dungeons, doors):
         for a, b, place, requirement in cut.moved:
             if requirement is False:
                 continue
-            target = arrive[doors.across(number, a, b)]
+            there = doors.across(number, a, b)
+            if there is None:
+                continue
+            target = arrive[there]
             assert now[target] == now[place]
             if doors.kindAt(number, a, a, b) == KEY:
                 locks.append((now[place], doors.joint(number, a, b), place, target, requirement, 0))
@@ -69,9 +72,13 @@ def join(dungeons, doors):
         if passage:
             for room, place in zip(passage, (first, second)):
                 cuts[one[0]].room_places[room] = [place]
+    for ends in _newStairs(cuts, doors):
+        between = Location(dungeon=now[ends[0]])
+        places.append(between)
+        for place in ends:
+            place.connect(between)
     addLocks([cut.dungeon.entrance for cut in cuts.values()], set(places).__contains__, locks)
-    if any(doors.rooms[one[1]] != doors.rooms[other[1]] for _, one, other in doors.stairways()):
-        _indoorSwitches(places)
+    _indoorSwitches(places)
 
     # (logic/pots.py, logic/enemies.py: by room)
     for name in ("room_places", "spots_at", "spot_rooms"):
@@ -83,6 +90,11 @@ def join(dungeons, doors):
     for number in cuts:
         dungeons[number].places = [place for place in places if place.dungeon == number]
     return places
+
+
+def _newStairs(cuts, doors):
+    """The places at the two ends of the new stairs"""
+    return [[cuts[number][name] for number, name in (doorrando.SPOTS[end] for end in ends)] for ends in doors.new_stairs]
 
 
 def _indoorSwitches(places):
@@ -108,6 +120,7 @@ def _indoorSwitches(places):
                 if requirement is not None and re.search(r"\b%s\b" % event, repr(requirement)):
                     assert place in takes  # (Leads: with every item there is one)
                     way = AND(event, *takes[place])
+                    place.behind_locks = {*getattr(place, "behind_locks", ()), other}  # (logic/keyorder.py)
                     place.connections[n] = (other, way if requirement == event else requirement.copyWithModifiedItemNames(lambda item: way if item == event else item))
 
 
@@ -128,8 +141,8 @@ def _places(cut):
     return list(seen)
 
 
-def _dungeonsNow(cuts, home, doors):
-    """{place: the dungeon it is in now}: that of its rooms, and of those it has a way to (but for ways back to the entrance. Not the stairs')"""
+def _roomsOf(cuts, home):
+    """{place: its rooms, and those of the places it has a way to (but for ways back to the entrance. Not the stairs')}"""
     group = {place: place for place in home}
 
     def of(place):
@@ -153,9 +166,13 @@ def _dungeonsNow(cuts, home, doors):
     for place in home:
         if place.dungeon is not None:
             rooms.setdefault(of(place), set()).update(item.room for item in place.items if item.room is not None)
+    return {place: rooms.get(of(place), ()) for place in home}
+
+
+def _dungeonsNow(cuts, home, doors):
+    """{place: the dungeon it is in now}: that of its rooms (_roomsOf)"""
     now = {}
-    for place in home:
-        inside = rooms.get(of(place))
+    for place, inside in _roomsOf(cuts, home).items():
         if inside:
             found = {doors.rooms.get(room) for room in inside}
             assert len(found) == 1 and None not in found, "%s: these rooms belong together: %s" % (place, ", ".join("%03X" % room for room in sorted(inside)))
@@ -179,12 +196,21 @@ class Leads:
     """A quick look at where doorways lead: does Link get to every check with every item and key?"""
     def __init__(self, dungeons):
         self.cuts = {number: dungeon.cut for number, dungeon in dungeons.items()}
-        self.places = {place for cut in self.cuts.values() for place in _places(cut)}
+        home = {place: number for number, cut in self.cuts.items() for place in _places(cut)}
+        self.places = set(home)
+        self.backs = []  # the ways back to the entrance: [(place, a room of it, what it takes)]. They go to that of the dungeon the room is in
+        rooms = _roomsOf(self.cuts, home)
+        for place, number in home.items():
+            if place.name in doorrando.DUNGEONS[number].TO_ENTRANCE:
+                entrance = self.cuts[number].dungeon.entrance
+                self.backs += [(place, next(iter(rooms[place])), requirement) for other, requirement in place.connections if other is entrance]
+                place.connections[:] = [way for way in place.connections if way[0] is not entrance]
         self.arrive = {end: place for cut in self.cuts.values() for end, place in cut.arrive.items()}
         self.events = {item.item or item.OPTIONS[0] for place in self.places for item in place.items if type(item) is KeyLocation}
         self.takes = [way for number in sorted(self.cuts) for way in self.cuts[number].stairs]
         self.all_places = {place for place in self.places if any(type(item) is not KeyLocation for item in place.items)}
         self.locks, self.switches = {}, []
+        self.spots = [(spot, self.cuts[number][name]) for spot, (number, name) in doorrando.SPOTS.items() if number in self.cuts]
         for cut in self.cuts.values():
             self.all_places.update(place for places in cut.room_places.values() for place in places)
             self.all_places.update(cut[name] for _, *ends in doorrando.DUNGEONS[cut.number].STAIRS for _, _, name in ends)
@@ -196,12 +222,20 @@ class Leads:
             for _, first, second, requirement, _ in cut.locks:
                 self.locks.setdefault(first, []).append((second, requirement))
 
-    def all(self, doors):
-        return self.all_places <= self.__reach(doors, True) and all(self.__switched(doors, *ends) for ends in self.switches)
+    def look(self, doors):
+        """(how many places nothing leads to, the spots (doorrando.SPOTS) in reach, and for each switch with no way indoors to its blocks
+        those in reach of it: each entrance sets the blocks back)"""
+        found, apart = self.__reach(doors, True), []
+        missing = len(self.all_places - found)
+        if not missing:
+            for starts, ends in self.switches:
+                there = self.__reach(doors, True, starts, lambda place: place in self.places and place.dungeon is not None)
+                if not ends <= there:
+                    apart.append(self.__spotsIn(there))
+        return missing, self.__spotsIn(found), apart
 
-    def __switched(self, doors, starts, ends):
-        """Is there a way from a switch to its blocks indoors? Each entrance sets them back"""
-        return ends <= self.__reach(doors, True, starts, lambda place: place in self.places and place.dungeon is not None)
+    def __spotsIn(self, places):
+        return {spot for spot, place in self.spots if place in places}
 
     def firstKeys(self, doors):
         """Is there a check for the first small key in each dungeon, before any lock?"""
@@ -213,12 +247,18 @@ class Leads:
         ways = {place: list(more) for place, more in self.locks.items()} if locks else {}
         for number, cut in self.cuts.items():
             for a, b, place, requirement in cut.moved:
-                if requirement is not False and (locks or doors.kindAt(number, a, a, b) != KEY):
-                    ways.setdefault(place, []).append((self.arrive[doors.across(number, a, b)], requirement))
+                there = doors.across(number, a, b)
+                if requirement is not False and there and (locks or doors.kindAt(number, a, a, b) != KEY):
+                    ways.setdefault(place, []).append((self.arrive[there], requirement))
+        for place, room, requirement in self.backs:
+            ways.setdefault(place, []).append((self.cuts[doors.rooms[room]].dungeon.entrance, requirement))
         for (_, one, other), (there, back) in zip(doors.stairways(), self.takes):
             first, second = (self.cuts[number][name] for number, _, _, name in (one, other))
             ways.setdefault(first, []).append((second, there))
             ways.setdefault(second, []).append((first, back))
+        for first, second in _newStairs(self.cuts, doors):
+            ways.setdefault(first, []).append((second, None))
+            ways.setdefault(second, []).append((first, None))
         return reach(starts or [cut.dungeon.entrance for cut in self.cuts.values()], inside or self.places.__contains__, Everything(self.events, {}), ways)
 
 

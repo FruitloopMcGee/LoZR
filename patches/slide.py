@@ -44,7 +44,8 @@ def crossedJoints(doors):
     joints = []
     for dungeon in doors.links:
         for a, b, *_ in DOORWAYS[dungeon]:
-            joints += [(room, doors.across(dungeon, room, other)[0]) for room, other in ((a, b), (b, a)) if doors.moves(dungeon, room, other)]
+            joints += [(room, doors.across(dungeon, room, other)[0]) for room, other in ((a, b), (b, a))
+                       if doors.moves(dungeon, room, other) and not doors.walled(dungeon, room, other)]
     return list(dict.fromkeys(joints))
 
 

@@ -296,9 +296,9 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('doorrando', 'Entrances', '_z', 'Door rando (test)', default=False,
                 description='In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten.'),
             Setting('crossdoors', 'Entrances', '_X', 'Crossed doors (test)', options=[('', '', 'Off'), ('contained', 'c', 'Self-contained'), ('stairs', 's', 'Stairs can lead to other dungeons')], default='',
-                description="""Key Cavern and Turtle Rock swap rooms. A room's keys and map belong to the dungeon it is in now. The free camera stops at doorways that lead elsewhere.
+                description="""Key Cavern and Turtle Rock swap rooms, one can be small and the other big. A room's keys and map belong to the dungeon it is in now. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere.
 [Self-contained] Each entrance is a dungeon of its own.
-[Stairs can lead to other dungeons] Stairs lead where they do in the game, even into the other dungeon."""),
+[Stairs can lead to other dungeons] The game's stairs lead where they do in the game, new ones anywhere, even into the other dungeon."""),
             Setting('entranceshuffle', 'Entrances', 'E', 'Entrance randomizer', options=[("none", '', "Default"), ("simple", 's', "Simple"), ("split", 'S', "Split"), ("mixed", 'm', "Mixed"), ("wild", 'w', "Wild"), ("chaos", "c", "Chaos"), ("insane", 'i', "Insane"), ("madness", 'M', "Madness")], default='none',
                 description="""Randomizes where overworld entrances lead to.
 [Simple] Single entrance caves that contain items are randomized.

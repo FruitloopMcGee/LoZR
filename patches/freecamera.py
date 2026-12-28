@@ -155,6 +155,7 @@ def roomTemplate(rom, template):
 def indoorObjects(rom, room, dungeon=False, without=()):
     """The 10x8 objects of an indoor room as LoadRoom builds them: floor, template walls, objects (a dungeon's
     shutters open: they shut once Link is in, 00:3664), but the ones of the types in without."""
+    from patches import stairs
     from roomEditor import RoomEditor
     re = RoomEditor(rom, room)
     re.objects = [o for o in re.objects if o.type_id not in without]
@@ -169,8 +170,11 @@ def indoorObjects(rom, room, dungeon=False, without=()):
         runs.append(re.getTileArray())
     re.floor_object = header
     template = roomTemplate(rom, header >> 4)
-    return [template.get((n // 10) * 16 + n % 10, header & 0x0F) if runs[0][n] != runs[1][n] else runs[0][n]
-            for n in range(80)]
+    result = [template.get((n // 10) * 16 + n % 10, header & 0x0F) if runs[0][n] != runs[1][n] else runs[0][n]
+              for n in range(80)]
+    for x, y, obj in stairs.roomStairs(rom, room):  # (not in the room's data)
+        result[y * 10 + x] = obj
+    return result
 
 
 # LoadRoom's changes to indoor objects by the room's status (hRoomStatus): object -> (status bit, object then)

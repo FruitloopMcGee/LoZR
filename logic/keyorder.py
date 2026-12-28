@@ -53,7 +53,11 @@ class KeyOrder:
                 if target in seen:
                     continue
                 if req is None or (req in inventory if isinstance(req, str) else req.test(inventory)):
-                    if key in self.__keys(req) and not req.test({**inventory, key: 0}):  # (else there is a way past the door)
+                    if target in getattr(location, "behind_locks", ()):  # (no lock: a switch whose way here has some)
+                        if not req.test({**inventory, key: len(opened)}):
+                            still.append(entry)
+                            continue
+                    elif key in self.__keys(req) and not req.test({**inventory, key: 0}):  # (else there is a way past the door)
                         door = getattr(location, "same_lock", {}).get(target)  # (door rando: logic/doors.py)
                         if door is None:
                             door = next((_DOORS[place.name] for place in (location, target) if place.name in _DOORS), frozenset((location, target)))

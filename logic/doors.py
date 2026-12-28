@@ -31,12 +31,13 @@ class Cut:
         todo, seen = [dungeon.entrance], {dungeon.entrance}
         while todo:
             place = todo.pop()
-            if place.name:
-                self.places[place.name] = place
-            for item in place.items:
-                self.places.setdefault(item.nameId, place)
+            if place.dungeon == number:
+                if place.name:
+                    self.places[place.name] = place
+                for item in place.items:
+                    self.places.setdefault(item.nameId, place)
             for other, _ in place.connections:
-                if other not in seen and other.dungeon == number:
+                if other not in seen and other.dungeon in (number, None):  # (over the mountain)
                     seen.add(other)
                     todo.append(other)
         self.room_places = dungeon.room_places = {}  # {room: its places} (logic/pots.py)
@@ -74,6 +75,26 @@ class Cut:
         first, second = self[first], self[second]
         return self.__remove(first, second), self.__remove(second, first)
 
+    def checks(self, *rooms):
+        """The names of the places of the checks in these rooms (those this seed has)"""
+        return [name for name, place in self.places.items() if any(item.room in rooms and item.nameId == name for item in place.items)]
+
+    def apart(self, rooms):
+        """Crossed doors: only the ways within a block of rooms stay, those from one into another go (CUTS). rooms: {a place: a room of it,
+        None: it is no more}; the places of checks are where their check is. (The stairs and the ways back to the entrance stay)"""
+        module = doorrando.DUNGEONS[self.number]
+        block = {room: n for n, rooms_in in enumerate(module.BLOCKS) for room in rooms_in}
+        at = {self[name]: room for name, room in rooms.items()}
+        for place in self.places.values():
+            if place not in at:
+                at[place] = next(item.room for item in place.items if item.room is not None)
+        stays = {frozenset((self[one[2]], self[other[2]])) for _, one, other in module.STAIRS}
+        stays |= {frozenset((self[name], self.dungeon.entrance)) for name in module.TO_ENTRANCE}
+        for place, room in at.items():
+            for other, _ in list(place.connections):
+                if other in at and frozenset((place, other)) not in stays and (room is None or block.get(room, room) != block.get(at[other], at[other])):
+                    self.__remove(place, other)
+
     def way(self, a, b, first, second, there=OWN, back=OWN, puzzle=None, keys=0, keys_back=None):
         """The doorway between rooms a and b (DOORWAYS), which are these places. there, back: what the way takes besides its door (None:
         nothing, False: it does not go that way; OWN: what it takes in the dungeon's own logic, for a doorway that is open there).
@@ -93,11 +114,11 @@ class Cut:
         self.room(b, second)
         requirement = need(requirement, self.r.bomb_wall if kind == BOMBABLE else None, puzzle if kind == OPEN else None,
                            self.kills[a] if self.doors.shut(self.number, a, *doorway) else None)
-        if self.doors.walled(self.number, *doorway):
-            return
-        if self.doors.moves(self.number, *doorway):
+        if self.doors.moves(self.number, *doorway):  # (those that are walls in this seed too: Leads looks at others with the same cut)
             assert self.arrive.setdefault((b, a), self[second]) is self[second], "two places at one doorway"
             self.moved.append((a, b, self[first], requirement))
+            return
+        if self.doors.walled(self.number, a, b):
             return
         if requirement is False:
             return
@@ -252,7 +273,7 @@ def keysFit(options, world_setup):
     leads = None
 
     def fits(number, doors, only_ways=False):
-        """only_ways: just where the doorways and stairs of crossed dungeons lead, for doors of any kind"""
+        """only_ways: just where the doorways and stairs of crossed dungeons lead, for doors of any kind (logic/crossed.py Leads.look)"""
         nonlocal leads
         if only_ways:
             if leads is None:
@@ -264,7 +285,7 @@ def keysFit(options, world_setup):
                     options.logic = "hard"
                 leads = logic.crossed.Leads({dungeon: build(dungeon, open_doors, RequirementsSettings(options)) for dungeon in doors.links})
                 options.logic = before
-            return leads.all(doors)
+            return leads.look(doors)
         if number is None:
             if not free and leads is not None and not leads.firstKeys(doors):
                 return False  # (most that don't fit: this is soon seen)
