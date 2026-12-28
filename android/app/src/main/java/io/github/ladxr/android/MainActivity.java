@@ -509,7 +509,7 @@ public class MainActivity extends Activity {
 
     private static final String[][] RETROARCH_PACKAGES = {
             {"com.retroarch.aarch64", "64-bit"}, {"com.retroarch", ""}, {"com.retroarch.ra32", "32-bit"}};
-    private static final String RELEASES_PAGE = "github.com/metalbanman1/LADXR-APK/releases";
+    private static final String RELEASES_PAGE = "github.com/FruitloopMcGee/LoZR/releases";
 
     /** The installed RetroArch that can load our core (not the Play Store one if another is there), or null. */
     private String findRetroArch() {

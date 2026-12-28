@@ -787,7 +787,7 @@ def fromRom(data):
 
     return {
         "header": bytes(rom.banks[0][HEADER[0]:HEADER[1]]).hex(),
-        "seed": rom.readHexSeed(),
+        "seed": rom.readSeedName(),
         "settings": rom.readShortSettings(),
         "race": rom.banks[0][7] == 0x01,
         "goal": {

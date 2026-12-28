@@ -1,4 +1,5 @@
 import binascii
+import seedname
 
 b2h = binascii.hexlify
 h2b = binascii.unhexlify
@@ -76,6 +77,9 @@ class ROM:
 
     def readHexSeed(self):
         return self.banks[0x3E][0x2F00:0x2F10].hex().upper()
+
+    def readSeedName(self):
+        return seedname.seedName(seedname.storedSeed(bytes(self.banks[0x3E][0x2F00:0x2F00 + seedname.STORED])))
     
     def readShortSettings(self):
         length = self.banks[0x3E][0x2F20]

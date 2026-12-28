@@ -481,6 +481,74 @@ clearOAMLoop:
         rom.banks[0x0F][0x08E0 + n] = sprite_data[n // 2]
 
 
+def _flyingWindFish(rom):
+    """The Wind Fish that flies by the card (17:7171) in 16x8 sprites: 8 instead of 13, which wrote over the card's numbers. The
+    LoZR core draws them apart from the 40 sprites and 10 a line there are, as he crosses the card's lines (patches/sprites.py)"""
+    # His 3 patches of color are single tiles: each gets an empty one below, in the place of staff names' letters
+    tiles = rom.banks[0x38]
+    patches = [bytes(tiles[0x1590 + n * 0x10:0x15A0 + n * 0x10]) for n in range(3)]
+    for n, tile in enumerate(patches):
+        tiles[0x1540 + n * 0x20:0x1560 + n * 0x20] = tile + bytes(0x10)
+    rom.patch(0x17, 0x3171, ASM("ld a, $3C\nld [$C3C0], a"), "", fill_nop=True)  # (he has places of his own)
+    rom.patch(0x20, 0x3C68, 0x3D1C, "0020EA05" "0018DE05" "0010CE05" "0008C005" "08005C05" "00195806" "03105606" "05085406"  # y, x, tile, attributes
+              "C05C" "C05E" "D0EC" "D0EE", fill_nop=True)  # the fin and the tail of each picture
+    rom.patch(0x20, 0x3D1C, 0x3D7C, ASM("""
+        push bc
+        ldh  a, [$FFE7]  ; hFrameCounter
+        and  $60
+        swap a
+        ld   e, a
+        ld   d, $00
+        ld   hl, $7C88
+        add  hl, de
+        push hl
+        ld   hl, $7C68
+        ld   de, $C080   ; the 8 sprites the card leaves
+        ld   c, $08
+    loop:
+        ldh  a, [$FFEC]  ; hActiveEntityVisualPosY
+        add  a, [hl]
+        ld   [de], a
+        inc  de
+        inc  hl
+        ldh  a, [$FFEE]  ; hActiveEntityPosX
+        add  a, [hl]
+        ld   [de], a
+        inc  de
+        inc  hl
+        ld   a, [hl+]
+        ld   [de], a
+        inc  de
+        ld   a, [hl+]
+        ld   [de], a
+        inc  de
+        dec  c
+        jr   nz, loop
+        pop  hl
+        ld   a, [hl+]
+        ld   [$C08E], a
+        ld   a, [hl]
+        ld   [$C092], a
+        pop  bc
+        ld   a, [$CE7D]  ; SPR_ON
+        and  a
+        ret  z
+        ld   hl, $DDB0   ; command 17: from $C080, 9 sprites long, the first to the eighth
+        ld   a, $80
+        ld   [hl+], a
+        ld   a, $C0
+        ld   [hl+], a
+        ld   a, $24
+        ld   [hl+], a
+        xor  a
+        ld   [hl+], a
+        ld   [hl], $20
+        ld   a, 17
+        ldh  [$FF7F], a
+        ret
+    """, 0x7D1C), fill_nop=True)
+
+
 def addFrameCounter(rom, check_count):
     # Patch marin giving the start the game to jump to a custom handler
     rom.patch(0x05, 0x1299, ASM("ld a, $01\ncall $2385"), ASM("push hl\nld a, $0D\nrst 8\npop hl"), fill_nop=True)
@@ -558,7 +626,9 @@ increaseSecMinHours:
     rom.patch(0x27, 0x3826, 0x382E, ASM("dw $7776, $7792, $77AE, $7792")) # pointers to animation
     rom.patch(0x27, 0x3846, ASM("ld c, $2C"), ASM("ld c, $1C")) # Amount of OAM data
 
-    # TODO: fix flying windfish
+    _flyingWindFish(rom)
+    # With 1000 checks and more: 4 digits of them done and 4 of all, whose first is the sprite of the deaths' unused thousands
+    four = check_count >= 1000
     # Upper line of credits roll into "TIME"
     rom.patch(0x17, 0x069D, 0x0713, ASM("""
         ld   hl, OAMData
@@ -585,11 +655,11 @@ OAMData:
         db  $50, $38, $24, $00 ;K
         db  $50, $40, $32, $00 ;S
 
-        db  $68, $38, $%02x, $00 ;0
-        db  $68, $40, $%02x, $00 ;0
-        db  $68, $48, $%02x, $00 ;0
+        db  $68, $%02x, $%02x, $00 ;0
+        db  $68, $%02x, $%02x, $00 ;0
+        db  $68, $%02x, $%02x, $00 ;0
         
-    """ % ((((check_count // 100) % 10) * 2) | 0x40, (((check_count // 10) % 10) * 2) | 0x40, ((check_count % 10) * 2) | 0x40), 0x469D), fill_nop=True)
+    """ % sum((((0x48 if four else 0x38) + n * 8, check_count // d % 10 * 2 | 0x40) for n, d in enumerate((100, 10, 1))), ()), 0x469D), fill_nop=True)
     # Lower line of credits roll into XX XX XX
     rom.patch(0x17, 0x0784, 0x082D, ASM("""
         ld   hl, OAMData
@@ -615,6 +685,7 @@ OAMData:
         call updateOAM
         ld   a, [$B010] ; death count low
         call updateOAM
+""" + ("ld a, $%02X\nld [$C062], a" % (check_count // 1000 % 10 * 2 | 0x40) if four else "") + """
         ret
 
 updateOAM:
@@ -642,17 +713,15 @@ OAMData:
         db  $38, $48, $40, $00 ;0 (10 seconds)
         db  $38, $50, $40, $00 ;0 (1 seconds)
 
-        db  $00, $00, $40, $00 ;0 (1000 death)
+        db  """ + ("$68, $40" if four else "$00, $00") + """, $40, $00 ;0 (1000 death)
         db  $38, $80, $40, $00 ;0 (100 death)
 
         db  $38, $88, $40, $00 ;0 (10 death)
         db  $38, $90, $40, $00 ;0 (1 death)
 
         ; checks
-        db  $00, $00, $40, $00 ;0
-        db  $68, $18, $40, $00 ;0
-        db  $68, $20, $40, $00 ;0
-        db  $68, $28, $40, $00 ;0
+""" + ("db $68, $18, $40, $00\ndb $68, $20, $40, $00\ndb $68, $28, $40, $00\ndb $68, $30, $40, $00" if four else
+       "db $00, $00, $40, $00\ndb $68, $18, $40, $00\ndb $68, $20, $40, $00\ndb $68, $28, $40, $00") + """
         
     """, 0x4784), fill_nop=True)
 

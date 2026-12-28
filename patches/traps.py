@@ -17,6 +17,7 @@ from assembler import ASM
 from patches import banks
 import assembler
 import patches.freecamera
+import patches.runstats
 from locations.constants import CHEST_ITEMS, INVENTORY_MAP, MINUS_FIRST
 from locations.items import *
 
@@ -187,6 +188,7 @@ T_TAKEN := $B906                ; (2 bytes) what the last rupoor took
 T_PREV := $B910                 ; the buttons held last frame
 T_SIGN := $B911                 ; $A8 once these are set up
 T_LOOKROOM := $B912             ; the room T_LOOKS was picked in
+STATS_
 T_LOOKS := $B920                ; (16 bytes, TRAP_LOOKS) the items the traps look like; the first $FF: to pick
 LOOK_OK := $CC00                ; WRAM, only used within TrapLooks (the game uses none of $C5E0-$CE7F): by chest item, not 0: a look
 LINK_PAL := $DBAB               ; WRAM (unused by the game): the palette Link is drawn in (00:1D8C and 00:1DD2 read it)
@@ -258,6 +260,17 @@ TrapHarm:
     dw   Ambush
     dw   Lock
 
+StatCount:
+    ; hl: a counter of the run's stats (3 bytes): one more
+    inc  [hl]
+    ret  nz
+    inc  hl
+    inc  [hl]
+    ret  nz
+    inc  hl
+    inc  [hl]
+    ret
+
 MarkTrap:
     ; a: the kind (0-4): its bit in the bingo goals' event flags ($DA33, patches/bingo.py EVENT_FLAGS)
     ld   e, a
@@ -306,6 +319,14 @@ Damage:
 
 Hurt:
     ; a: health units (8 a heart) to lose, on top of what is still to go
+    ld   e, a
+    ld   hl, S_OWED             ; (how much of it is the traps': the run's stats)
+    add  a, [hl]
+    jr   nc, .owed
+    ld   a, $FF
+.owed:
+    ld   [hl], a
+    ld   a, e
     ld   hl, $DB94              ; wSubtractHealthBuffer
     add  a, [hl]
     jr   nc, .set
@@ -341,6 +362,8 @@ Lock:
 
 Ambush:
     ; zols drop around Link (as the zol trap's, bank $3E MainLoop), or angry cuccos
+    ld   hl, S_AMBUSHES
+    call StatCount
     call $280D
     and  $01
     jr   nz, .cuccos
@@ -391,6 +414,28 @@ TrapRupoor:
     ld   [T_TAKEN], a
     ld   a, d
     ld   [T_TAKEN + 1], a
+    ld   hl, S_RUPOORS          ; the run's stats: a rupoor, what it took, which is not spent
+    call StatCount
+    ld   hl, S_ROBBED
+    ld   a, [hl]
+    add  a, e
+    ld   [hl+], a
+    ld   a, [hl]
+    adc  a, d
+    ld   [hl+], a
+    ld   a, [hl]
+    adc  a, $00
+    ld   [hl], a
+    ld   hl, S_SPENT
+    ld   a, [hl]
+    sub  e
+    ld   [hl+], a
+    ld   a, [hl]
+    sbc  a, d
+    ld   [hl+], a
+    ld   a, [hl]
+    sbc  a, $00
+    ld   [hl], a
     ld   hl, $DB92              ; wSubstractRupeeBufferLow, High: to what waits already (RupeesNow takes it all)
     ld   a, [hl]
     add  a, e
@@ -435,13 +480,49 @@ TrapMinus:
     add  hl, de
     ld   e, [hl]
     pop  hl
-    ld   a, [hl]                ; (BCD)
+    ld   d, [hl]                ; (BCD)
+    ld   a, d
     sub  e
     daa
     jr   nc, .set
+    ld   e, d
     xor  a
 .set:
     ld   [hl], a
+    ld   d, a                   ; the run's stats: not used, but lost (e: how many)
+    ld   a, l
+    ld   hl, S_LAST_BOMBS
+    ld   bc, S_BOMBS_LOST
+    cp   $4D
+    jr   z, .seen
+    inc  l
+    ld   bc, S_ARROWS_LOST
+    cp   $45
+    jr   z, .seen
+    inc  l
+    ld   bc, S_POWDER_LOST
+.seen:
+    ld   [hl], d
+    ld   a, e                   ; (to binary: 6 less for each ten)
+    swap a
+    and  $0F
+    ld   d, a
+    add  a, a
+    add  a, d
+    add  a, a
+    ld   d, a
+    ld   a, e
+    sub  d
+    ld   h, b
+    ld   l, c
+    add  a, [hl]
+    ld   [hl+], a
+    jr   nc, .counted
+    inc  [hl]
+    jr   nz, .counted
+    inc  hl
+    inc  [hl]
+.counted:
     pop  bc
     ret
 .amounts:
@@ -1073,7 +1154,7 @@ PalBit:
 .done:
     pop  bc
     ret
-    """.replace("RUPOORS_", "$%04X" % RUPOORS_AT).replace("LOOK_OWN_", "$%04X" % LOOK_OWN).replace("LOOK_HAVE_", "$%04X" % LOOK_HAVE).replace("KEY_AT_", "$%04X" % KEY_AT).replace("LOOKS_SIZE_", "%d" % LOOKS_SIZE).replace("LOOKS_", "$%04X" % LOOKS).replace("ICE_", "$%04X" % ICE).replace("GRAY_", "$%04X" % GRAY), 0x4000))
+    """.replace("STATS_\n", patches.runstats.trapConstants()).replace("RUPOORS_", "$%04X" % RUPOORS_AT).replace("LOOK_OWN_", "$%04X" % LOOK_OWN).replace("LOOK_HAVE_", "$%04X" % LOOK_HAVE).replace("KEY_AT_", "$%04X" % KEY_AT).replace("LOOKS_SIZE_", "%d" % LOOKS_SIZE).replace("LOOKS_", "$%04X" % LOOKS).replace("ICE_", "$%04X" % ICE).replace("GRAY_", "$%04X" % GRAY), 0x4000))
     assert len(code) < KEY_AT - 0x4000, hex(len(code))
     bank[0:len(code)] = code
 

@@ -7182,9 +7182,12 @@ EntityLoop:
     call PagesReady
     xor  a
     ld   [HOME_SAVED], a
+    ld   a, [$DB95]         ; the ending (a goal can start it with the camera on): the game's own way
+    cp   $0B                ; GAMEPLAY_WORLD
+    jp   nz, .all
     ld   a, [ACTIVE]
     and  a
-    jr   z, .all
+    jp   z, .all
     ld   a, $01
     ld   [DREW], a
     ldh  a, [$FFF6]

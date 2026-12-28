@@ -18,6 +18,7 @@ import patches.enemydrops
 import patches.pickups
 import patches.traps
 import patches.nothing
+import patches.runstats
 import patches.trees
 import patches.stalfos
 import patches.sprites
@@ -100,7 +101,7 @@ import patches.pots
 
 
 # Function to generate a final rom, this patches the rom with all required patches
-def generateRom(args, settings, seed, logic, *, rnd=None):
+def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     progress.report(60, "Loading the ROM")
     print("Loading: %s" % (args.input_filename))
     rom = ROMWithTables(open(args.input_filename, 'rb'))
@@ -125,6 +126,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
     patches.rupees.setConstants()
     patches.traps.setConstants(settings)
     patches.nothing.setConstants(settings)
+    patches.runstats.setConstants()
     patches.pickups.setConstants()
     patches.mystery.setConstants(settings)
     patches.hearts.setConstants(settings)
@@ -474,9 +476,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None):
         patches.core.addFrameCounter(rom, len([spot for spot in item_list if type(spot) != locations.keyLocation.KeyLocation]) + (4 if settings.skipfishing else 0))
 
     patches.core.warpHome(rom, settings.overworld == "dungeonchain" or settings.entranceshuffle in ("chaos", "insane", "madness"))  # Needs to be done after setting the start location.
-    patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings)
+    patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings, seed_name)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)
+    patches.runstats.addRunStats(rom, settings, item_list, seed_name or "")  # (after everything that changes the item pictures)
     doors = patches.mapbar.shuffledDungeonDoors(logic) if settings.overworld in ("normal", "nodungeons") else None
     if settings.itembar or settings.gearcolors or doors or 'keysanity' in (settings.dungeon_keys, settings.nightmare_keys):  # (after everything that changes the item pictures)
         patches.itembar.addItemBar(rom, settings.itembar, bool(settings.itembuttons or settings.dashbutton), settings.dashbutton, bool(settings.pseudoboots),

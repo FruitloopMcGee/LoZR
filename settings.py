@@ -108,8 +108,7 @@ class Settings:
 
         self.__all = [
             Setting('seed', 'Main', '_s', 'Seed', placeholder='Leave empty for random seed', default="",
-                description="""For multiple people to generate the same randomization result, enter the generated seed number here.
-Note, not all strings are valid seeds."""),
+                description="Any word, name or number. The same seed with the same settings gives everyone the same game."),
             Setting('logic', 'Main', 'L', 'Logic', options=[('casual', 'c', 'Casual'), ('', '', 'Normal'), ('hard', 'h', 'Hard'), ('glitched', 'g', 'Glitched'), ('hell', 'H', 'Hell'), ('nologic', 'n', 'No logic')], default='',
                 description="""Affects where items are allowed to be placed.
 [Casual] Same as normal, except that a few more complex options are removed, like removing bushes with powder and killing enemies with powder or bombs. With wallets enabled, wallets are filled when gathered, up to 999.
@@ -594,9 +593,11 @@ X, Y, L and R need the extra item buttons.''',
                     setting.set(value[index:end_of_param])
                     index = end_of_param + 1
 
-    def getShortString(self):
+    def getShortString(self, seed=True):
         result = ""
         for setting in self.__all:
+            if setting.key == "seed" and not seed:
+                continue
             if isinstance(setting.default, bool):
                 if setting.value:
                     result += setting.short_key
