@@ -559,6 +559,8 @@ increaseSecMinHours:
     rom.patch(0x27, 0x3846, ASM("ld c, $2C"), ASM("ld c, $1C")) # Amount of OAM data
 
     # TODO: fix flying windfish
+    # With 1000 checks and more: 4 digits of them done and 4 of all, whose first is the sprite of the deaths' unused thousands
+    four = check_count >= 1000
     # Upper line of credits roll into "TIME"
     rom.patch(0x17, 0x069D, 0x0713, ASM("""
         ld   hl, OAMData
@@ -585,11 +587,11 @@ OAMData:
         db  $50, $38, $24, $00 ;K
         db  $50, $40, $32, $00 ;S
 
-        db  $68, $38, $%02x, $00 ;0
-        db  $68, $40, $%02x, $00 ;0
-        db  $68, $48, $%02x, $00 ;0
+        db  $68, $%02x, $%02x, $00 ;0
+        db  $68, $%02x, $%02x, $00 ;0
+        db  $68, $%02x, $%02x, $00 ;0
         
-    """ % ((((check_count // 100) % 10) * 2) | 0x40, (((check_count // 10) % 10) * 2) | 0x40, ((check_count % 10) * 2) | 0x40), 0x469D), fill_nop=True)
+    """ % sum((((0x48 if four else 0x38) + n * 8, check_count // d % 10 * 2 | 0x40) for n, d in enumerate((100, 10, 1))), ()), 0x469D), fill_nop=True)
     # Lower line of credits roll into XX XX XX
     rom.patch(0x17, 0x0784, 0x082D, ASM("""
         ld   hl, OAMData
@@ -615,6 +617,7 @@ OAMData:
         call updateOAM
         ld   a, [$B010] ; death count low
         call updateOAM
+""" + ("ld a, $%02X\nld [$C062], a" % (check_count // 1000 % 10 * 2 | 0x40) if four else "") + """
         ret
 
 updateOAM:
@@ -642,17 +645,15 @@ OAMData:
         db  $38, $48, $40, $00 ;0 (10 seconds)
         db  $38, $50, $40, $00 ;0 (1 seconds)
 
-        db  $00, $00, $40, $00 ;0 (1000 death)
+        db  """ + ("$68, $40" if four else "$00, $00") + """, $40, $00 ;0 (1000 death)
         db  $38, $80, $40, $00 ;0 (100 death)
 
         db  $38, $88, $40, $00 ;0 (10 death)
         db  $38, $90, $40, $00 ;0 (1 death)
 
         ; checks
-        db  $00, $00, $40, $00 ;0
-        db  $68, $18, $40, $00 ;0
-        db  $68, $20, $40, $00 ;0
-        db  $68, $28, $40, $00 ;0
+""" + ("db $68, $18, $40, $00\ndb $68, $20, $40, $00\ndb $68, $28, $40, $00\ndb $68, $30, $40, $00" if four else
+       "db $00, $00, $40, $00\ndb $68, $18, $40, $00\ndb $68, $20, $40, $00\ndb $68, $28, $40, $00") + """
         
     """, 0x4784), fill_nop=True)
 

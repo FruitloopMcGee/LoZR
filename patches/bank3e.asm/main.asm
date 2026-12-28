@@ -328,6 +328,9 @@ StartGameMarinMessage:
         ld   hl, $B010
         ldi  [hl], a ;check counter low
         ldi  [hl], a ;check counter high
+        ld   hl, $4003 ; (patches/runstats.py Clear)
+        ld   a, RUN_STATS_BANK
+        call FarBank
 #IF POT_CHECKS
         call PotNewGame
 #ENDIF

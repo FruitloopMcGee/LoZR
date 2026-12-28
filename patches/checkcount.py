@@ -181,8 +181,29 @@ AddLeft:
     ld   [wCountLeft + 1], a
     ret
 
-; de (0-999) -> hl: its tiles
+; de (0-9999) -> hl: its tiles
 Number:
+    ld   b, $00             ; thousands
+.thousand:
+    ld   a, e
+    sub  LOW(1000)
+    ld   c, a
+    ld   a, d
+    sbc  a, HIGH(1000)
+    jr   c, .thousandsDone
+    ld   d, a
+    ld   e, c
+    inc  b
+    jr   .thousand
+.thousandsDone:
+    ld   a, b
+    push af
+    and  a
+    jr   z, .noThousands
+    push de
+    call .digit
+    pop  de
+.noThousands:
     ld   b, $00             ; hundreds
 .hundred:
     ld   a, e
@@ -206,9 +227,10 @@ Number:
     jr   .ten
 .write:
     ld   e, a
-    ld   a, b
-    and  a
+    pop  af
+    or   b
     jr   z, .noHundreds
+    ld   a, b
     call .digit
     jr   .tensToo
 .noHundreds:
@@ -229,7 +251,7 @@ Number:
 """
 
 
-def addCheckCount(rom, lists):
+def addCheckCount(rom, lists, number=banks.CHECK_COUNT):
     """lists: Checks. The number of a list is its place"""
     import patches.freecamera
     patches.freecamera.expandRom(rom)
@@ -238,9 +260,9 @@ def addCheckCount(rom, lists):
         body = checks.data()
         data += "List%d:\n" % n + "\n".join("    db   " + ", ".join("$%02X" % b for b in body[i:i + 16]) for i in range(0, len(body), 16)) + "\n"
     asm = Assembler()
-    asm.process(CODE + data, base_address=0x4000, bank=banks.CHECK_COUNT)
+    asm.process(CODE + data, base_address=0x4000, bank=number)
     asm.link()
     code = list(asm.getSections())[0].data
-    bank = rom.banks[banks.CHECK_COUNT]
+    bank = rom.banks[number]
     assert len(code) <= 0x4000 and not any(bank[:len(code)])
     bank[:len(code)] = code

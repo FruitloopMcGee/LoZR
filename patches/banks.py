@@ -46,11 +46,14 @@ ITEM_BAR = 0xC0         # patches/itembar.py: the items on the status bar, which
 CHECK_COUNT = 0xC1      # patches/checkcount.py: the checks done of an area or a dungeon, for the map and the pause screen
 SWORD_POTS = 0xC2       # patches/swordpots.py: what the sword breaks
 NOTHING = 0xC3          # patches/nothing.py: a chest with nothing in it
-# ($C4-$FF are free: a new feature takes the next one)
+RUN_STATS = 0xC4        # patches/runstats.py: the counters of a run
+STATS_ROLL = 0xC5       # their roll in the ending
+STATS_COUNT = 0xC6      # the checks it counts (patches/checkcount.py)
+# ($C7-$FF are free: a new feature takes the next one)
 
 _owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_ROOM_BG3, CAMERA_ROOMS, CAMERA_SHEETS, CAMERA_NEEDS, CAMERA_TABLES, TILE_COLORS, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
           GOAL_MIX, BOSS_SOULS, SOLVED_JINGLE,
           BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN, CAMERA_SPRITES, CAMERA_ROOM_BG2, CAMERA_WORLDS,
-          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES, STALFOS, SPRITES, MONKEY, ITEM_BAR, CHECK_COUNT, SWORD_POTS, NOTHING,
+          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES, STALFOS, SPRITES, MONKEY, ITEM_BAR, CHECK_COUNT, SWORD_POTS, NOTHING, RUN_STATS, STATS_ROLL, STATS_COUNT,
           *range(CAMERA_IMAGES, CAMERA_IMAGES_END)]
 assert len(_owned) == len(set(_owned)) and all(0x40 <= b <= 0xFF for b in _owned), "two features share a bank"
