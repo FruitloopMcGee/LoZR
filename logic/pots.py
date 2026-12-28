@@ -33,6 +33,7 @@ def dungeonRooms(dungeon_obj, dungeon):
         for ii in loc.items:
             if ii.room is not None and not isinstance(ii, KeyLocation):
                 by_room.setdefault(ii.room, loc)
+    by_room.update(getattr(dungeon_obj, "spot_rooms", {}))
     return locs, by_room
 
 
@@ -40,7 +41,8 @@ def dungeonClear(dungeon_obj, dungeon, locs):
     # The safe rule: every check of the dungeon can be reached (a mark at each; shared by pots and enemies)
     if getattr(dungeon_obj, "spot_clear", None) is None:
         names = []
-        for n, loc in enumerate(sorted((l for l in locs if any(not isinstance(ii, KeyLocation) for ii in l.items)), key=lambda l: repr(l.items))):
+        aside = getattr(dungeon_obj, "spot_rooms", {})  # (rooms with no way on: nothing else lies behind them)
+        for n, loc in enumerate(sorted((l for l in locs if any(not isinstance(ii, KeyLocation) and ii.room not in aside for ii in l.items)), key=lambda l: repr(l.items))):
             name = "D%d_POT_CLEAR%d" % (dungeon, n)
             loc.add(KeyLocation(name))
             names.append(name)

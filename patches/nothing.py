@@ -2,8 +2,9 @@
 other check is empty, the item NOTHING (locations/items.py).
 
 emptyChecks, once the seed's items are placed: item after item goes while the logic still gets to the end without it. EXTRAS and
-the rupees for the purchases the way there needs then lie where Link can get to. Gifts, what a shop sells and the bosses' heart
-containers are never empty: refills.
+the rupees for the purchases the way there needs then lie where Link can get to, and what they make needless goes too. A dungeon
+keeps as many small keys as any order of its locked doors takes. Gifts, what a shop sells and the bosses' heart containers are
+never empty: refills.
 
 In the game: a chest opens and that is all (ChestNothing in NOTHING_BANK, from RenderChestItem, patches/bank3e.asm/chest.asm); of a
 pot, bush, rock, tree or enemy no item comes (the code this puts at POT_NOTHING, called by patches/pots.py: PotLookup and
@@ -28,6 +29,7 @@ from locations.hookshot import HookshotDrop
 from locations.items import *
 from locations.pot import Pot, POT_BANK
 from locations.seashell import Seashell
+from logic.keyorder import KeyOrder
 from logic.requirements import BUY, rupeeCost
 from patches import banks
 import patches.pots
@@ -153,6 +155,25 @@ def emptyChecks(logic, settings, rnd):
     hearts = [item for item in extras if item == HEART_CONTAINER][:HEARTS]
     for item in [item for item in extras if item != HEART_CONTAINER] + hearts:
         put(item, reached())
+    for _ in range(5):  # what is no longer needed with them (a sword does for the bow) goes too; those it led to lie elsewhere then
+        left = [(spot, item) for spot, item in changes if spot.item not in (NOTHING, NO_CHECK) and spot.item not in EXTRAS
+                and spot.item not in small and not spot.item.startswith("RUPEES_") and spot.item != MAX_RUPEES]
+        kept = [spot.item for spot, _ in left]
+        take(left)
+        at = reached()
+        shut = [(spot, item) for spot, item in changes if spot.item in EXTRAS and spot.location not in at]
+        for spot, item in shut:
+            extra, spot.item = spot.item, item
+            put(extra, at)
+        if not shut and kept == [spot.item for spot, _ in left]:
+            break
+    while True:  # (a spare key back for each dungeon where Link could use them on the wrong doors, and get stuck)
+        stuck = KeyOrder(logic).stuck()
+        if not stuck:
+            break
+        for key, at in stuck.items():
+            if not put(key, at):
+                raise RuntimeError("Not enough room for the small keys")
     logic.no_checks = dropNoChecks(logic)
 
 

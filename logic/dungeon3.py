@@ -26,9 +26,9 @@ class Dungeon3:
         north_4way_owl1 = Location(dungeon=3).add(OwlStatue(0x154)) # hint
         north_4way_switch = Location("D3 North Key Room Switch", dungeon=3).add(KeyLocation("SWITCH3"))
         south_4way = Location("D3 South Key Room", dungeon=3)
-        south_4way_drop1 = Location(dungeon=3).add(DroppedKey(0x158)) # small key
+        south_4way_drop1 = Location("D3 South Key Room Key", dungeon=3).add(DroppedKey(0x158)) # small key
         west_4way = Location("D3 West Key Room", dungeon=3)
-        west_4way_drop2 = Location(dungeon=3).add(DroppedKey(0x155)) # small key
+        west_4way_drop2 = Location("D3 West Key Room Key", dungeon=3).add(DroppedKey(0x155)) # small key
         before_b_stairs = Location("D3 East Key Room", dungeon=3)
         after_b_stairs = Location("D3 Main Area", dungeon=3)
         after_b_stairs_drop4 = Location(dungeon=3).add(DroppedKey(0x14D)) # small key
@@ -79,7 +79,8 @@ class Dungeon3:
         before_a_stairs.connect(before_a_stairs_chest6, "SWITCH3", back=False)
         before_a_stairs.connect(after_a_stairs)
         # 4 way
-        after_a_stairs.connect((north_4way, south_4way, west_4way), FOUND(KEY3, 8), back=False)
+        after_a_stairs.connect(north_4way, FOUND(KEY3, 8), back=False)
+        after_a_stairs.connect((south_4way, west_4way), FOUND(KEY3, 9 if options.dungeon_keys == '' else 8), back=False)
         north_4way.connect(north_4way_drop3, AND(r.enemy_requirements["STALFOS_AGGRESSIVE"], r.enemy_requirements["MOBLIN"]), back=False)
         north_4way.connect(north_4way_switch, r.hit_switch, back=False)
         south_4way.connect(south_4way_drop1, AND(r.enemy_requirements["HIDING_ZOL"], r.enemy_requirements["MOBLIN"], OR(r.enemy_requirements["PAIRODD"], BOOMERANG)), back=False)
@@ -127,12 +128,6 @@ class Dungeon3:
             north_4way.connect(north_4way_owl1, STONE_BEAK3, back=False)
             after_b_stairs.connect(after_b_stairs_owl2, STONE_BEAK3, back=False)
             fenced_walkway.connect(fenced_walkway_owl3, STONE_BEAK3, back=False)
-        # without keysanity we need to fix the keylogic here, else we can never generate proper placement.
-        if options.dungeon_keys == '':
-            after_a_stairs.connect(west_4way, FOUND(KEY3, 1), back=False)
-            west_4way_drop2.items[0].forced_item = KEY3
-            after_a_stairs.connect(south_4way, FOUND(KEY3, 1), back=False)
-            south_4way_drop1.items[0].forced_item = KEY3
         # hard
         if options.logic == 'hard' or options.logic == 'glitched' or options.logic == 'hell':
             entrance.connect(entrance_chest1, r.hookshot_over_pit, back=False) # hookshot the chest to get past vacuum trap
@@ -168,6 +163,20 @@ class Dungeon3:
             # connections that require overworld-only replenishable items such as "TOADSTOOL2" and "MEDICINE2"
             if options.overworld != 'alttp' and options.overworld != 'dungeondive':
                 before_c_passage.connect(after_c_passage, OR(r.boots_bonk_2d_spikepit, r.toadstool_bounce_2d_spikepit), back=r.toadstool_bounce_2d_spikepit) # boots bonk with medicine invulnerability. OR toadstool to get damage boost from 2d spikes. holding the "A" button while airborne in sidescroller makes you lighter
+
+        # without keysanity we need to fix the keylogic here, else we can never generate proper placement: the south and west rooms give
+        # the key for their door back. Only their keys take 1 key: for the pots and enemies in them (spot_rooms: logic/pots.py) Link may
+        # have used it elsewhere, and these 2 keys are among the 9 found
+        if options.dungeon_keys == '':
+            self.spot_rooms = {}
+            for room, drop in ((west_4way, west_4way_drop2), (south_4way, south_4way_drop1)):
+                cleared = Location(room.name + " Cleared", dungeon=3)
+                for target, requirement in list(room.connections):
+                    if target is drop:
+                        after_a_stairs.connect(drop, AND(FOUND(KEY3, 1), requirement), back=False)
+                        room.connect(cleared, requirement, back=False)
+                drop.items[0].forced_item = KEY3
+                self.spot_rooms[drop.items[0].room] = cleared
 
         self.entrance = entrance
         self.final_room = instrument
