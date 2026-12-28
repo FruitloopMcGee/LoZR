@@ -97,7 +97,7 @@ def main(mainargs: Optional[List[str]] = None) -> None:
     if args.emptyplan:
         import locations.items
         f = open(args.emptyplan, "wt")
-        f.write(";Plandomizer data\n;Items: %s\n" % (", ".join(map(lambda n: getattr(locations.items, n), filter(lambda n: not n.startswith("__"), dir(locations.items))))))
+        f.write(";Plandomizer data\n;Items: %s\n" % ", ".join(v for n, v in vars(locations.items).items() if not n.startswith("__") and isinstance(v, str)))
         f.write(";Modify the item pool:\n")
         f.write(";Pool:SWORD:+5\n")
         f.write(";Pool:RUPEES_50:-5\n")
