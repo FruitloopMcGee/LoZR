@@ -24,6 +24,24 @@ DOORWAYS = [
 ]
 KILL_ROOMS = (0x141, 0x142, 0x143, 0x14D, 0x14F, 0x154, 0x155, 0x156, 0x158, 0x15B, 0x15C)
 ORIGINAL_KILL_ROOMS = (0x143, 0x14F, 0x15C)
+# Crossed doors: these lead elsewhere (the others are inside a block of rooms, or between two of one)
+MOVES = [(0x14A, 0x14D), (0x151, 0x152), (0x154, 0x156), (0x156, 0x158), (0x14F, 0x150), (0x152, 0x153), (0x155, 0x156), (0x156, 0x157), (0x15B, 0x15C)]
+# The game's map of it, and the rooms that stay together: a walkway, a hall or a ledge goes on in the next room, the boss's, a side-view passage
+LAYOUT = """
+    40 41 42 43 .. AA AB ..
+    44 45 46 47 .. .. .. ..
+    48 49 4A 4B .. .. 54 ..
+    .. 4C 4D .. .. 55 56 57
+    .. 4E .. .. .. .. 58 ..
+    .. 4F 50 .. .. .. 59 ..
+    .. 51 .. .. .. .. 5A ..
+    .. 52 53 .. .. .. 5B 5C
+"""
+BLOCKS = [(0x140, 0x141, 0x142, 0x143, 0x144, 0x145, 0x146, 0x147, 0x148, 0x149, 0x14A, 0x14B), (0x14C, 0x14E, 0x14F, 0x151), (0x159, 0x15A, 0x15B),
+          (0x1AA, 0x1AB)]
+# The entrance has colours of its own (its water): the room, the palettes for it, those for the others (21:51F6), the rooms that show them
+ENTRANCE_COLORS = (0x152, 0x83, 0x82, (0x14F, 0x15C))
+ENTRANCE = 0x152  # (on the map's last row, as in the game: an arrow below it shows its column)
 OTHER_LOCKS = 4  # the key blocks on the way to the boss
 MAX_LOCKS = 8
 

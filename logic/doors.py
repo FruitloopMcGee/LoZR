@@ -41,6 +41,8 @@ class Cut:
                     todo.append(other)
         self.room_places = dungeon.room_places = {}  # {room: its places} (logic/pots.py)
         self.kills = {}   # {a room of KILL_ROOMS: what beating its enemies takes}
+        self.moved = []   # [(room, the room behind the doorway in the game, place, what leaving takes)]: Crossed doors (done joins them)
+        self.arrive = {}  # {(room, the room behind the doorway in the game): the place Link comes in at}
         self.locks = []   # [(which, place, place, what else it takes, the keys the dungeon's own logic counts there)], one way each
 
     def __getitem__(self, name):
@@ -86,11 +88,15 @@ class Cut:
         if requirement is OWN:
             requirement = self.__remove(self[first], self[second])
         doorway = (a, b) if any(doorway[:2] == (a, b) for doorway in self.doorways) else (b, a)
-        kind = self.doors.kind(self.number, *doorway)
+        kind = self.doors.kindAt(self.number, a, *doorway)
         self.room(a, first)
         self.room(b, second)
         requirement = need(requirement, self.r.bomb_wall if kind == BOMBABLE else None, puzzle if kind == OPEN else None,
                            self.kills[a] if self.doors.shut(self.number, a, *doorway) else None)
+        if self.doors.moves(self.number, *doorway):
+            assert self.arrive.setdefault((b, a), self[second]) is self[second], "two places at one doorway"
+            self.moved.append((a, b, self[first], requirement))
+            return
         if requirement is False:
             return
         if kind == KEY:
@@ -128,7 +134,14 @@ class Cut:
         return len(count) + 1
 
     def done(self):
-        """Once all the ways are there: the locks"""
+        """Once all the ways are there: the doorways that lead elsewhere, the locks"""
+        for a, b, place, requirement in self.moved:
+            if requirement is not False:
+                target = self.arrive[self.doors.across(self.number, a, b)]
+                if self.doors.kindAt(self.number, a, a, b) == KEY:
+                    self.locks.append((self.doors.joint(self.number, a, b), place, target, requirement, 0))
+                else:
+                    place.connect(target, requirement, back=False)
         for place in seen_places(self.dungeon.entrance, self.number):
             for other, requirement in place.connections:
                 if _KEY.search(repr(requirement)):
@@ -202,19 +215,36 @@ def keysFit(options, world_setup):
     from logic import dungeon1, dungeon2, dungeon3, dungeon4, dungeon5, dungeon6, dungeon7, dungeon8, dungeonColor
     dungeons = (dungeonColor.DungeonColor, dungeon1.Dungeon1, dungeon2.Dungeon2, dungeon3.Dungeon3, dungeon4.Dungeon4, dungeon5.Dungeon5,
                 dungeon6.Dungeon6, dungeon7.Dungeon7, dungeon8.Dungeon8)
-    if options.dungeon_keys in ("keysanity", "removed") or options.logic == "nologic":
-        return lambda number, doors: True
+    free = options.dungeon_keys in ("keysanity", "removed") or options.logic == "nologic"
     r = RequirementsSettings(options)
+    original = doorrando.Doors.original()
 
-    def fits(number, doors):
+    def checks(places):
+        return sum(type(item) is not KeyLocation for place in places for item in place.items)
+
+    def build(number, doors):
         before, world_setup.doors = world_setup.doors, doors
         try:
-            start = dungeons[number](options, world_setup, patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), number)).entrance
+            return dungeons[number](options, world_setup, patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), number)).entrance
         finally:
             world_setup.doors = before
+
+    def fits(number, doors):
+        crossed = number in doors.links
+        if free and not crossed:
+            return True
+        start = build(number, doors)
+        if crossed and checks(seen_places(start, number)) != checks(seen_places(build(number, original), number)):
+            return False  # (rooms that nothing leads to)
+        if options.logic == "nologic":
+            return True
         events = {item.item or item.OPTIONS[0] for place in seen_places(start, number) for item in place.items if type(item) is KeyLocation}
         key, locks = "KEY%d" % number, doors.locks(number)
         everything = _spots(start, events, key, locks)
+        if crossed and everything != checks(seen_places(start, number)):
+            return False
+        if free:
+            return True
         for keys in range(1 if options.keyrings else locks):
             spots = _spots(start, events, key, keys)
             if spots <= keys and spots < everything:

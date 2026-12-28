@@ -474,7 +474,7 @@ SIDE_JOINS = {
 SIDE_CAVES = ((0x1F, 0x1EB, 0x14),)
 DUNGEON_LAYOUTS = {0x00: 0x30A2C801, 0x01: 0xF8801C9B, 0x02: 0xFC6B86BD, 0x03: 0x8907821E, 0x04: 0xBD9743AA, 0x05: 0x8BEC34D4,
                    TOWER: 0xCAD80C03, TOWER_DOWN: 0xAA0A4CB9, 0x07: 0xC5203D38}  # crc32 of each one's 8x8 layout in the game: when a setting changes it (no
-# dungeons, dungeon chain), the camera leaves that dungeon alone
+# dungeons, dungeon chain), the camera leaves that dungeon alone. Crossed doors: it goes on in the blocks of rooms that stay together
 DUNGEON_PALETTES = (0x21, 0x43EF)  # DungeonPalettesA, by map * 2: a dungeon's BG palettes
 SIDE_PALETTES = (0x21, 0x4401)  # DungeonPalettesB: its side-view rooms'
 SIDE_PALETTES_SPECIAL = {r: 0x6750 for r in (0x264, 0x265, 0x266, 0x267, 0x26A, 0x26B)}  # (21:4143: Turtle Rock's with lava)
@@ -502,10 +502,12 @@ def dungeonWorlds(rom):
     """As indoorWorlds, for DUNGEON_MAPS, then SIDE_CAVES: per world (map, rooms, their OpenMask, animated tiles groups,
     rows of the per-room BG table by virtual number, VTAB)."""
     from roomEditor import RoomEditor
+    from patches.doors import movedDoorways
+    moved = movedDoorways(rom)  # {map: (room, "R" or "D")}: these lead elsewhere (Crossed doors)
     worlds = []
     for m, cave, attrs_of in [(m, None, gameMap(m)) for m in DUNGEON_MAPS] + list(SIDE_CAVES):
         layout = rom.banks[LAYOUTS[0]][LAYOUTS[1] + m * 64:LAYOUTS[1] + m * 64 + 64]
-        if cave is None and binascii.crc32(bytes(layout)) != DUNGEON_LAYOUTS[m]:
+        if cave is None and m not in moved and binascii.crc32(bytes(layout)) != DUNGEON_LAYOUTS[m]:
             worlds.append((m, {}, {}, {}, {}, bytes(0x200)))  # no rooms: the camera stays off in it
             continue
         place = dungeonLayout(rom, m) if cave is None else {cave: 0x22, cave + 1: 0x23}
@@ -514,6 +516,8 @@ def dungeonWorlds(rom):
         side_left = SIDE_JOINS.get(m, ()) if cave is None else (cave,)
         side = [n for r in side_left for n in (r, room_at[place[r] + 1])]
         for r, d in (DUNGEON_JOINS.get(m, ()) if cave is None else ()) + tuple((r, "R") for r in side_left):
+            if (r, d) in moved.get(m, ()):
+                continue
             step = {"R": 1, "D": 16}[d]
             n = room_at.get(place[r] + step)
             assert n is not None, "no room %s of %03X" % (d, r)

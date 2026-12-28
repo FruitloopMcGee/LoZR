@@ -1352,6 +1352,15 @@ var options =
   "default": false
  },
  {
+  "key": "crossdoors",
+  "category": "Entrances",
+  "short_key": "_X",
+  "label": "Crossed doors (test)",
+  "description": "Doorways in Key Cavern lead to other rooms of Key Cavern, with a map to match. The free camera stops at those doorways.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
   "key": "entranceshuffle",
   "category": "Entrances",
   "short_key": "E",

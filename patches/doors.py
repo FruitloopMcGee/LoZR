@@ -4,6 +4,9 @@ The game opens locked doors and bombed walls for good, on both sides (the rooms'
 is "beat them all: the doors open" shuts its shutters behind Link. A room's event does one thing: a room with a chest, a key or
 stairs for beating them all can't open doors too. DOORS_BANK does that for it (called each frame by the stub at 02:STUB_ADDR while a
 room has shutters): it shuts them as the game would, and opens them once the room's own event is done. Not on a later visit.
+
+Crossed doors: the game goes from room to room on the dungeon's 8x8 map (14:4220), and so do its doors that open on both sides and the
+map on the pause screen. The seed's own map there is all it takes. The free camera stops at the doorways that lead elsewhere (movedDoorways).
 """
 import binascii
 
@@ -15,7 +18,8 @@ from patches import banks
 from roomEditor import RoomEditor, Object
 
 DOORS_BANK = banks.DOORS
-DATA = 0x7C00            # in it: SIGN, then for each dungeon: its number, a kind per doorway, how many rooms shut, their low bytes; $FF
+DATA = 0x7C00            # in it: SIGN, then for each dungeon: its number, a kind per doorway, how many rooms shut, their low bytes; $FF.
+#   Then for each crossed dungeon: its number, the doorways' links; $FF
 SIGN = b"DOOR"
 STUB_ADDR = 0x6240       # bank 2: free behind patches/rupees.py instantCount's code
 KILL_ALL, OPENS, NOTHING = 0x01, 0x20, 0x00
@@ -89,6 +93,108 @@ def _event(rom, room):
     return rom.banks[0x14][_eventAt(room)]
 
 
+LAYOUTS = (0x14, 0x0220)      # by map: its 8x8 rooms
+MINIMAPS = (0x02, 0x2479)     # by map: what each of the 8x8 is on the pause screen's map (room, chest, boss, $7D: nothing)
+
+ENTRANCE_ARROWS = (0x01, 0x2DCA)  # by map: where the arrow below that map goes (BG map address)
+
+
+START_PLACES = (0x14, 0x0E41)    # by map: the entrance's place on that map, for a saved game that starts there
+
+
+def _setLayout(rom, dungeon, layout):
+    map_nr = dungeon - 1
+    rooms = rom.banks[LAYOUTS[0]][LAYOUTS[1] + map_nr * 64:LAYOUTS[1] + map_nr * 64 + 64]
+    start = MINIMAPS[1] + map_nr * 64
+    look = {room: rom.banks[MINIMAPS[0]][start + n] for n, room in enumerate(rooms) if room}
+    assert sorted(look) == sorted(room for room in layout if room), "another map of dungeon %d" % dungeon
+    rom.banks[LAYOUTS[0]][LAYOUTS[1] + map_nr * 64:LAYOUTS[1] + map_nr * 64 + 64] = bytes(layout)
+    rom.banks[MINIMAPS[0]][start:start + 64] = bytes(look.get(room, 0x7D) for room in layout)
+    entrance = DUNGEONS[dungeon].ENTRANCE & 0xFF
+    assert layout.index(entrance) // 8 == 7
+    rom.banks[START_PLACES[0]][START_PLACES[1] + map_nr] = layout.index(entrance)
+    rom.banks[ENTRANCE_ARROWS[0]][ENTRANCE_ARROWS[1] + map_nr * 2] += layout.index(entrance) % 8 - list(rooms).index(entrance) % 8
+
+
+PALETTES_ADDR = 0x6000               # DOORS_BANK: the colours for the doorways next to an entrance room, and their code
+PALETTES_STUB = 0x7E80               # bank $21, free
+ROOM_PALETTES = 0x123A               # bank $21, IndoorSpritePaletteIndexData: 45 of (map, room, the way Link leaves it or 4: a warp, palettes)
+DIRECTIONS = {TOP: 2, BOTTOM: 3, LEFT: 1, RIGHT: 0}
+
+
+def _setPalettes(rom, doors):
+    """An entrance room can have colours of its own (ENTRANCE_COLORS). The game loads them when Link goes there from the room that is
+    beside it in the game, and the others when he goes on from that one (21:5185): the same for the rooms that are beside it now"""
+    bank, table = rom.banks[0x21], []
+    for dungeon in doors.links:
+        entrance, own, others, seen = getattr(DUNGEONS[dungeon], "ENTRANCE_COLORS", (None, None, None, ()))
+        if entrance is None:
+            continue
+        for at in range(ROOM_PALETTES, ROOM_PALETTES + 45 * 4, 4):
+            if bank[at] == dungeon - 1 and bank[at + 2] != 4:
+                bank[at] = 0xFE
+        for a, b, way, *_ in DOORWAYS[dungeon]:
+            for room, other, side in ((a, b, BOTTOM if way == "v" else RIGHT), (b, a, TOP if way == "v" else LEFT)):
+                if room == entrance:
+                    there, _ = doors.across(dungeon, room, other)
+                    if there in seen:  # (it shows the colour)
+                        table.append((dungeon - 1, room & 0xFF, DIRECTIONS[side], others))
+                    for direction in range(4):
+                        table.append((dungeon - 1, there & 0xFF, direction, own if direction == DIRECTIONS[side ^ 1] else others))
+    if not table:
+        return
+    code = binascii.unhexlify(ASM("""
+        ld   hl, table
+    loop:
+        ld   a, [hl+]
+        cp   $FE
+        ret  z
+        ld   b, a
+        ldh  a, [$FFF7]         ; hMapId
+        cp   b
+        jr   nz, next
+        ldh  a, [$FFF6]         ; hMapRoom: the one he leaves
+        cp   [hl]
+        jr   nz, next
+        inc  hl
+        ld   a, [$C125]         ; wRoomTransitionDirection
+        cp   [hl]
+        jr   nz, next2
+        inc  hl
+        ld   a, [hl]
+        ld   [$DDD2], a         ; wPaletteToLoadForTileMap
+        ret
+    next:
+        inc  hl
+    next2:
+        inc  hl
+        inc  hl
+        jr   loop
+    table:
+    """, PALETTES_ADDR)) + bytes(b for entry in table for b in entry) + b"\xFE"
+    start = PALETTES_ADDR - 0x4000
+    assert start + len(code) <= DATA - 0x4000 and not any(rom.banks[DOORS_BANK][start:start + len(code)])
+    rom.banks[DOORS_BANK][start:start + len(code)] = code
+    stub = binascii.unhexlify(ASM("""
+        ld   a, [$DBAF]         ; wCurrentBank: the caller's, not this bank
+        push af
+        call far
+        pop  af
+        ld   [$DBAF], a
+        ld   b, $2D
+        ld   hl, $523A
+        ret
+    far:
+        ld   a, $21
+        push af
+        ld   hl, $%04X
+        ld   a, $%02X
+        jp   $3FF5
+    """ % (PALETTES_ADDR, DOORS_BANK), PALETTES_STUB))
+    rom.patch(0x21, PALETTES_STUB - 0x4000, "00" * len(stub), stub.hex())
+    rom.patch(0x21, 0x118B, ASM("ld b, $2D\nld hl, $523A"), ASM("call $%04X" % PALETTES_STUB), fill_nop=True)
+
+
 def addDoors(rom, doors):
     import patches.enemies
     import patches.freecamera
@@ -96,17 +202,18 @@ def addDoors(rom, doors):
     if 0 in doors.kinds:
         patches.enemies.fixGhoulDoorCheck(rom)  # the Color Dungeon's ghouls come out in a room that does not shut too
     original = doorrando.Doors.original()
-    as_game = all(doors.kinds[n] == original.kinds[n] and doors.kill_rooms[n] == original.kill_rooms[n] for n in doors.kinds)
+    as_game = not doors.links and all(doors.kinds[n] == original.kinds[n] and doors.kill_rooms[n] == original.kill_rooms[n] for n in doors.kinds)
     data = bytearray(SIGN)
     for dungeon in doors.kinds:
         doorways = DOORWAYS[dungeon]
         other_openings, floors = (getattr(DUNGEONS[dungeon], name, ()) for name in ("OTHER_OPENINGS", "FLOOR"))
         for n, (a, b, way, at_a, at_b, _) in enumerate(doorways):
-            kind = doors.kinds[dungeon][n]
             for room, side, at in ((a, BOTTOM if way == "v" else RIGHT, at_a), (b, TOP if way == "v" else LEFT, at_b)):
+                kind = doors.kindAt(dungeon, room, a, b)
                 shut, was = doors.shut(dungeon, room, a, b), original.shut(dungeon, room, a, b)
                 # (a doorway that shuts on one side is as narrow on the other: Link would come through into the wall beside it)
-                across = any(doors.shut(dungeon, r, a, b) and not original.shut(dungeon, r, a, b) for r in (a, b))
+                there = doors.across(dungeon, room, b if room == a else a)
+                across = any(doors.shut(dungeon, *sides) and not original.shut(dungeon, *sides) for sides in ((room, a, b), (there[0], *there)))
                 puzzle = not was and _hasShutter(rom, room, side)
                 other_opening = (a, b) in other_openings
                 # (Turtle Rock has a locked door with lava beside it: a wall instead, or Link could get around it)
@@ -128,6 +235,10 @@ def addDoors(rom, doors):
                 _setEvent(rom, room, NOTHING)
         rooms = doors.kill_rooms[dungeon]
         data += bytes([dungeon] + [KINDS.index(kind) for kind in doors.kinds[dungeon]] + [len(rooms)] + [room & 0xFF for room in rooms])
+    data.append(0xFF)
+    for dungeon, links in doors.links.items():
+        _setLayout(rom, dungeon, doors.layouts[dungeon])
+        data += bytes([dungeon] + links)
     data.append(0xFF)
 
     bank = rom.banks[DOORS_BANK]
@@ -198,8 +309,10 @@ def addDoors(rom, doors):
     """, 0x4000))
     assert not any(bank)
     bank[0:len(code)] = code
-    assert len(code) <= DATA - 0x4000 and len(data) <= 0x400
+    assert len(code) <= PALETTES_ADDR - 0x4000 and len(data) <= 0x400
     bank[DATA - 0x4000:DATA - 0x4000 + len(data)] = data
+    if doors.links:
+        _setPalettes(rom, doors)
     stub = binascii.unhexlify(ASM("""
         ld   a, [$C18A]         ; wShutterDoorsMask
         and  a
@@ -218,6 +331,15 @@ def addDoors(rom, doors):
     rom.patch(0x02, 0x1D4F, ASM("ld a, [$C18E]"), ASM("call $%04X" % STUB_ADDR))
 
 
+def movedDoorways(rom):
+    """Crossed doors: {map: {(room, "R" or "D": its right or lower side)}}: the doorways that lead elsewhere (the free camera stops there)"""
+    doors, result = readDoors(rom), {}
+    for dungeon in doors.links if doors else ():
+        way = {doorway[:2]: doorway[2] for doorway in DOORWAYS[dungeon]}
+        result[dungeon - 1] = {(move[0], "R" if way[move] == "h" else "D") for move in doorrando.MOVES[dungeon]}
+    return result
+
+
 def readDoors(rom):
     """What the seed picked, or None"""
     if len(rom.banks) <= DOORS_BANK or bytes(rom.banks[DOORS_BANK][DATA - 0x4000:DATA - 0x4000 + 4]) != SIGN:
@@ -231,4 +353,9 @@ def readDoors(rom):
         page = DOORWAYS[dungeon][0][0] & 0xF00
         kill_rooms[dungeon] = [page | low for low in data[at + 1:at + 1 + data[at]]]
         at += 1 + data[at]
-    return doorrando.Doors(kinds, kill_rooms)
+    links, at = {}, at + 1
+    while data[at] in doorrando.MOVES:  # (older seeds have no such data: 0)
+        dungeon, count = data[at], len(doorrando.MOVES[data[at]])
+        links[dungeon] = list(data[at + 1:at + 1 + count])
+        at += 1 + count
+    return doorrando.Doors(kinds, kill_rooms, links)

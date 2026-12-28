@@ -307,7 +307,7 @@ class WorldSetup:
             import patches.shop
             self.shop_prices = patches.shop.pickPrices(rnd, settings.shopprices)
             self.medicine_price = patches.shop.pickMedicinePrice(rnd, settings.shopprices)
-        if settings.doorrando:
+        if settings.doorrando or settings.crossdoors:
             import doorrando
             import logic.doors
             fits = logic.doors.keysFit(settings, self)
