@@ -1,41 +1,29 @@
 """Door rando: the rooms of a dungeon stay where they are, but which doorways are locked, bombable or open is random, and which rooms
 shut their doors until every enemy in them is beaten.
 
-WorldSetup.doors holds what a seed picked (Doors). logic/dungeon1.py builds the dungeon's logic from it, room by room, and
-patches/doors.py puts it in the ROM (and reads it back, for the tracker). So far: Tail Cave.
+WorldSetup.doors holds what a seed picked (Doors). logic/doors*.py have each dungeon's doorways and its logic, and
+patches/doors.py puts it in the ROM (and reads it back, for the tracker).
 """
 
-OPEN, KEY, BOMB = "open", "key", "bomb"
-KINDS = (OPEN, KEY, BOMB)
+import logic.doors0, logic.doors1, logic.doors2, logic.doors3, logic.doors4, logic.doors5, logic.doors6, logic.doors7, logic.doors8
+from locations.items import KEYRING_SIZE
+from logic.doorkinds import OPEN, KEY, BOMB, KINDS
 
-# {dungeon: [(room, the room right of it or below it, "h" or "v", where the doorway starts in the first room's edge (it is 2 tiles
-# wide: a row for "h", a column for "v"), and in the second's)]}. Open: as in the game, which can be a puzzle (0x103: the block pushed in 0x104)
-DOORWAYS = {
-    1: [
-        (0x103, 0x104, "h", 2, 2),
-        (0x104, 0x107, "v", 4, 4),
-        (0x109, 0x10F, "v", 6, 6),
-        (0x10A, 0x110, "v", 4, 4),
-        (0x10C, 0x10D, "h", 3, 3),
-        (0x10F, 0x110, "h", 3, 3),
-        (0x10D, 0x112, "v", 4, 4),
-        (0x112, 0x113, "h", 3, 3),
-        (0x113, 0x114, "h", 3, 3),
-        (0x113, 0x117, "v", 4, 4),
-        (0x116, 0x117, "h", 3, 3),
-        (0x115, 0x116, "h", 3, 3),
-    ],
-}
-# The rooms that can shut: what the logic needs to beat their enemies (logic/requirements.py enemy_requirements)
-KILL_ROOMS = {
-    1: {
-        0x103: ("SPIKED_BEETLE",), 0x109: ("HARDHAT_BEETLE",), 0x10A: ("THREE_OF_A_KIND",), 0x110: ("STALFOS_EVASIVE",),
-        0x112: ("KEESE",), 0x114: ("STALFOS_EVASIVE", "KEESE"), 0x115: ("HIDING_ZOL",), 0x116: ("HARDHAT_BEETLE",),
-    },
-}
-OTHER_LOCKS = {1: 1}     # small key locks that stay (Tail Cave's key block)
-ORIGINAL_LOCKS = {1: 3}  # the small keys in the item pool are for
-MAX_LOCKS = {1: 5}
+# Each dungeon's own file has these:
+# DOORWAYS: [(room, the room right of it or below it, "h" or "v", where the doorway starts in the first room's edge (it is 2 tiles
+#   wide: a row for "h", a column for "v"), and in the second's, what it is in the game)]. The seeds' ROMs hold a kind for each, in
+#   this order. Open: as in the game, which can be a puzzle (0x103 in Tail Cave: the block pushed in 0x104)
+# KILL_ROOMS: the rooms that can shut, ORIGINAL_KILL_ROOMS: those that do in the game
+# OTHER_LOCKS: how many small key locks no other door takes the place of (key blocks), MAX_LOCKS: the most locks, with them
+# cut(c, options, r): the logic (logic/doors.py)
+DUNGEONS = {n: module for n, module in enumerate((logic.doors0, logic.doors1, logic.doors2, logic.doors3, logic.doors4, logic.doors5, logic.doors6, logic.doors7, logic.doors8))
+            if module.DOORWAYS}
+DOORWAYS = {n: module.DOORWAYS for n, module in DUNGEONS.items()}
+KILL_ROOMS = {n: module.KILL_ROOMS for n, module in DUNGEONS.items()}
+ORIGINAL_KILL_ROOMS = {n: module.ORIGINAL_KILL_ROOMS for n, module in DUNGEONS.items()}
+OTHER_LOCKS = {n: module.OTHER_LOCKS for n, module in DUNGEONS.items()}
+MAX_LOCKS = {n: module.MAX_LOCKS for n, module in DUNGEONS.items()}
+ORIGINAL_LOCKS = {n: KEYRING_SIZE[n] for n in DUNGEONS}  # the small keys of the item pool
 
 
 class Doors:
@@ -46,8 +34,8 @@ class Doors:
     @staticmethod
     def original():
         """The game's own doors"""
-        kinds = {1: [OPEN, KEY, OPEN, OPEN, BOMB, KEY] + [OPEN] * 6}
-        return Doors(kinds, {1: [0x112, 0x115]})
+        return Doors({dungeon: [doorway[5] for doorway in doorways] for dungeon, doorways in DOORWAYS.items()},
+                     {dungeon: list(ORIGINAL_KILL_ROOMS[dungeon]) for dungeon in DOORWAYS})
 
     def kind(self, dungeon, a, b):
         return next(kind for (first, second, *_), kind in zip(DOORWAYS[dungeon], self.kinds[dungeon]) if (first, second) == (a, b))
@@ -67,7 +55,7 @@ def pick(rnd, settings):
         # each dungeon has odds of its own: one can be full of locks, the next wide open
         odds = [1.0, rnd.uniform(0.1, 0.8), rnd.uniform(0.1, 0.6)]
         shut = rnd.uniform(0.2, 0.8)
-        most = ORIGINAL_LOCKS[dungeon] if settings.keyrings else MAX_LOCKS[dungeon]  # (a key ring holds as many keys as the game has)
+        most = min(MAX_LOCKS[dungeon], ORIGINAL_LOCKS[dungeon]) if settings.keyrings else MAX_LOCKS[dungeon]  # (a key ring holds as many keys as the game has)
         picked = [rnd.choices(KINDS, odds)[0] for _ in doorways]
         locked = [n for n, kind in enumerate(picked) if kind == KEY]
         rnd.shuffle(locked)

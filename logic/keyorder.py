@@ -54,7 +54,9 @@ class KeyOrder:
                     continue
                 if req is None or (req in inventory if isinstance(req, str) else req.test(inventory)):
                     if key in self.__keys(req):
-                        door = next((_DOORS[place.name] for place in (location, target) if place.name in _DOORS), frozenset((location, target)))
+                        door = getattr(location, "same_lock", {}).get(target)  # (door rando: logic/doors.py)
+                        if door is None:
+                            door = next((_DOORS[place.name] for place in (location, target) if place.name in _DOORS), frozenset((location, target)))
                         if door not in opened:
                             doors.add(door)
                             still.append(entry)

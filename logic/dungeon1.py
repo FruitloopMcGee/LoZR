@@ -1,7 +1,7 @@
 from .requirements import *
 from .location import Location
 from locations.all import *
-from doorrando import KEY, BOMB, KILL_ROOMS
+from .doorkinds import KEY, BOMB
 
 
 class Dungeon1:
@@ -111,6 +111,8 @@ class Dungeon1:
         """Door rando (doorrando.py): the same dungeon room by room, with the doors the seed picked"""
         doors = world_setup.doors
         rooms = []
+        enemies = {0x103: ("SPIKED_BEETLE",), 0x109: ("HARDHAT_BEETLE",), 0x10A: ("THREE_OF_A_KIND",), 0x110: ("STALFOS_EVASIVE",), 0x112: ("KEESE",),
+                   0x114: ("STALFOS_EVASIVE", "KEESE"), 0x115: ("HIDING_ZOL",)}
 
         def room(name, *items):
             rooms.append(Location(name, dungeon=1).add(*items))
@@ -119,7 +121,7 @@ class Dungeon1:
         def beaten(number):
             if number == 0x116:
                 return OR(r.enemy_requirements["HARDHAT_BEETLE"], r.push_hardhat) # (into the pits)
-            return need(*(r.enemy_requirements[enemy] for enemy in KILL_ROOMS[1][number]))
+            return need(*(r.enemy_requirements[enemy] for enemy in enemies[number]))
 
         def need(*requirements):
             requirements = [requirement for requirement in requirements if requirement is not None]

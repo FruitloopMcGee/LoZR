@@ -14,7 +14,7 @@ from patches import banks
 from roomEditor import RoomEditor, Object
 
 DOORS_BANK = banks.DOORS
-DATA = 0x7F00            # in it: SIGN, then for each dungeon: its number, a kind per doorway, how many rooms shut, their low bytes; $FF
+DATA = 0x7C00            # in it: SIGN, then for each dungeon: its number, a kind per doorway, how many rooms shut, their low bytes; $FF
 SIGN = b"DOOR"
 STUB_ADDR = 0x6240       # bank 2: free behind patches/rupees.py instantCount's code
 KILL_ALL, OPENS, NOTHING = 0x01, 0x20, 0x00
@@ -57,6 +57,10 @@ def _setDoor(rom, room, side, at, kind):
     return was_shutter
 
 
+def _hasShutter(rom, room, side):
+    return any(obj.type_id == OBJECTS["shutter"] + side for obj in RoomEditor(rom, room).objects)
+
+
 def _setEvent(rom, room, event):
     rom.banks[0x14][(room & 0xFF) + (0x100 if room >= 0x200 else 0)] = event
 
@@ -71,13 +75,14 @@ def addDoors(rom, doors):
     original = doorrando.Doors.original()
     data = bytearray(SIGN)
     for dungeon, doorways in DOORWAYS.items():
-        for n, (a, b, way, at_a, at_b) in enumerate(doorways):
+        for n, (a, b, way, at_a, at_b, _) in enumerate(doorways):
             kind = doors.kinds[dungeon][n]
             for room, side, at in ((a, BOTTOM if way == "v" else RIGHT, at_a), (b, TOP if way == "v" else LEFT, at_b)):
                 shut, was = doors.shut(dungeon, room, a, b), original.shut(dungeon, room, a, b)
                 # (a doorway that shuts on one side is as narrow on the other: Link would come through into the wall beside it)
                 across = any(doors.shut(dungeon, r, a, b) and not original.shut(dungeon, r, a, b) for r in (a, b))
-                if kind != original.kinds[dungeon][n] or shut != was or across and not shut:
+                puzzle = not was and _hasShutter(rom, room, side)
+                if kind != original.kinds[dungeon][n] or shut != was or across and not shut and not puzzle:
                     puzzle = _setDoor(rom, room, side, at, "shutter" if shut else kind) and _event(rom, room) & 0x1F != KILL_ALL
                     if puzzle and _event(rom, room) & 0xE0 == OPENS:
                         _setEvent(rom, room, NOTHING)  # (it opened this door)
@@ -148,7 +153,7 @@ def addDoors(rom, doors):
     """, 0x4000))
     assert not any(bank)
     bank[0:len(code)] = code
-    assert len(code) <= DATA - 0x4000 and len(data) <= 0x100
+    assert len(code) <= DATA - 0x4000 and len(data) <= 0x400
     bank[DATA - 0x4000:DATA - 0x4000 + len(data)] = data
     stub = binascii.unhexlify(ASM("""
         ld   a, [$C18A]         ; wShutterDoorsMask
@@ -172,7 +177,7 @@ def readDoors(rom):
     """What the seed picked, or None"""
     if len(rom.banks) <= DOORS_BANK or bytes(rom.banks[DOORS_BANK][DATA - 0x4000:DATA - 0x4000 + 4]) != SIGN:
         return None
-    data = rom.banks[DOORS_BANK][DATA - 0x4000 + 4:DATA - 0x4000 + 0x100]
+    data = rom.banks[DOORS_BANK][DATA - 0x4000 + 4:DATA - 0x4000 + 0x400]
     kinds, kill_rooms, at = {}, {}, 0
     while data[at] != 0xFF:
         dungeon, count = data[at], len(DOORWAYS[data[at]])

@@ -1,6 +1,7 @@
 from .requirements import *
 from .location import Location
 from locations.all import *
+from .doors import cutDungeon
 
 
 class DungeonColor:
@@ -75,6 +76,7 @@ class DungeonColor:
             
         self.entrance = entrance
         self.final_room = fairy_rewards
+        cutDungeon(self, 0, options, world_setup, r)
 
 class NoDungeonColor:
     def __init__(self, options, world_setup, r):

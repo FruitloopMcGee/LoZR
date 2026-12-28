@@ -1,6 +1,7 @@
 from .requirements import *
 from .location import Location
 from locations.all import *
+from .doors import cutDungeon
 
 
 class Dungeon8:
@@ -283,6 +284,7 @@ class Dungeon8:
 
         self.entrance = entrance
         self.final_room = instrument
+        cutDungeon(self, 8, options, world_setup, r)
 
 
 class NoDungeon8:
