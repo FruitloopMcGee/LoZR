@@ -292,7 +292,7 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('dungeonshuffle', 'Entrances', 'u', 'Dungeon shuffle', default=False,
                 description='Randomizes the dungeon that each dungeon entrance leads to'),
             Setting('doorrando', 'Entrances', '_z', 'Door rando (test)', default=False,
-                description='Tail Cave: random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten.'),
+                description='In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten.'),
             Setting('entranceshuffle', 'Entrances', 'E', 'Entrance randomizer', options=[("none", '', "Default"), ("simple", 's', "Simple"), ("split", 'S', "Split"), ("mixed", 'm', "Mixed"), ("wild", 'w', "Wild"), ("chaos", "c", "Chaos"), ("insane", 'i', "Insane"), ("madness", 'M', "Madness")], default='none',
                 description="""Randomizes where overworld entrances lead to.
 [Simple] Single entrance caves that contain items are randomized.
