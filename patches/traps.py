@@ -452,8 +452,6 @@ TrapMinus:
     call TrapInit
     call Jingle
     call CountTrap
-    ld   hl, S_MINUS
-    call StatCount
     ldh  a, [$FFF1]             ; (the item, GiveItemFromChest)
     sub  MINUS_FIRST
     ld   hl, $DB4D              ; wBombCount
@@ -482,24 +480,49 @@ TrapMinus:
     add  hl, de
     ld   e, [hl]
     pop  hl
-    ld   a, [hl]                ; (BCD)
+    ld   d, [hl]                ; (BCD)
+    ld   a, d
     sub  e
     daa
     jr   nc, .set
+    ld   e, d
     xor  a
 .set:
     ld   [hl], a
-    ld   e, a                   ; (the run's stats: he did not use one)
+    ld   d, a                   ; the run's stats: not used, but lost (e: how many)
     ld   a, l
     ld   hl, S_LAST_BOMBS
+    ld   bc, S_BOMBS_LOST
     cp   $4D
     jr   z, .seen
     inc  l
+    ld   bc, S_ARROWS_LOST
     cp   $45
     jr   z, .seen
     inc  l
+    ld   bc, S_POWDER_LOST
 .seen:
-    ld   [hl], e
+    ld   [hl], d
+    ld   a, e                   ; (to binary: 6 less for each ten)
+    swap a
+    and  $0F
+    ld   d, a
+    add  a, a
+    add  a, d
+    add  a, a
+    ld   d, a
+    ld   a, e
+    sub  d
+    ld   h, b
+    ld   l, c
+    add  a, [hl]
+    ld   [hl+], a
+    jr   nc, .counted
+    inc  [hl]
+    jr   nz, .counted
+    inc  hl
+    inc  [hl]
+.counted:
     pop  bc
     ret
 .amounts:

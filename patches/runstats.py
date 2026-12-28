@@ -16,13 +16,13 @@ from locations.pot import Pot
 STATS = 0xBC00           # save memory: the game uses none after $AC07, LADXR $B000-$B020, LoZR $B300-$BB10
 SIGN, MODE, ROLLED, NEXT_TIMED = STATS, STATS + 1, STATS + 2, STATS + 3
 LAST = STATS + 0x10      # what the last frame had
-COUNTERS = STATS + 0x20  # 3 bytes each
+COUNTERS = STATS + 0x150  # 3 bytes each
 MENU_TIME, MAP_TIME = STATS + 0x60, STATS + 0x68  # 1/32 seconds, then as the timer: seconds, minutes, hours
 FOUND = STATS + 0x70     # 3 bytes for each line of TIMED: seconds (bit 7: there is a time), minutes, hours
 KILLED = 0xCE5D          # (the game uses none of $C5E0-$CE7F) enemies beaten in this frame
 KILL_STUB = 0x009A       # bank 0, after the call of Watch
 NAMES = ("ROOMS", "JUMPS", "BONKS", "WARPS", "LOADS", "KILLS", "HURT", "REVIVES", "FALLS", "SWINGS", "RUPEES_FOUND", "RUPEES_SPENT",
-         "BOMBS", "ARROWS", "POWDER", "TRAP_HURT", "AMBUSHES", "RUPOORS", "ROBBED", "MINUS")
+         "BOMBS", "ARROWS", "POWDER", "TRAP_HURT", "AMBUSHES", "RUPOORS", "ROBBED", "BOMBS_LOST", "ARROWS_LOST", "POWDER_LOST")
 LOST = 0xCE5C            # ... health units Link lost in this frame
 LOST_STUB = 0x00A7
 FROZEN_TIME, REVERSED_TIME, LOCKED_TIME = STATS + 0x140, STATS + 0x144, STATS + 0x148  # as MENU_TIME
@@ -39,7 +39,8 @@ def trapConstants():
     """For patches/traps.py, which counts what its traps do"""
     return "".join("%s := $%04X\n" % item for item in (
         ("S_OWED", OWED), ("S_AMBUSHES", COUNTER["AMBUSHES"]), ("S_RUPOORS", COUNTER["RUPOORS"]), ("S_ROBBED", COUNTER["ROBBED"]),
-        ("S_SPENT", COUNTER["RUPEES_SPENT"]), ("S_MINUS", COUNTER["MINUS"]), ("S_LAST_BOMBS", LAST + 8)))
+        ("S_SPENT", COUNTER["RUPEES_SPENT"]), ("S_BOMBS_LOST", COUNTER["BOMBS_LOST"]),
+        ("S_ARROWS_LOST", COUNTER["ARROWS_LOST"]), ("S_POWDER_LOST", COUNTER["POWDER_LOST"]), ("S_LAST_BOMBS", LAST + 8)))
 
 
 def _timed():
@@ -74,7 +75,7 @@ def setConstants():
     assembler.const("RUN_STATS_BANK", banks.RUN_STATS)
 
 
-assert FOUND + 3 * len(TIMED) <= FROZEN_TIME and COUNTERS + 3 * len(NAMES) <= MENU_TIME and len(TIMED) < 0x100
+assert FOUND + 3 * len(TIMED) <= FROZEN_TIME and COUNTERS + 3 * len(NAMES) <= STATS + 0x200 and len(TIMED) < 0x100
 
 WATCH = """
     jp   Watch                  ; $4000 every frame
@@ -1498,7 +1499,9 @@ def _script(settings, seed_name, lists, letters):
             line("Rupoors", NUMBER, COUNTER["RUPOORS"])
             line("Rupees robbed", NUMBER, COUNTER["ROBBED"])
         if settings.trapminus:
-            line("Minus drops", NUMBER, COUNTER["MINUS"])
+            line("Bombs lost", NUMBER, COUNTER["BOMBS_LOST"])
+            line("Arrows lost", NUMBER, COUNTER["ARROWS_LOST"])
+            line("Magic lost", NUMBER, COUNTER["POWDER_LOST"])
     head("ON THE ROAD")
     line("Rooms", NUMBER, COUNTER["ROOMS"])
     line("Jumps", NUMBER, COUNTER["JUMPS"])
