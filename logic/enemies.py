@@ -44,7 +44,7 @@ def addDungeonEnemies(dungeon_obj, dungeon, enemies, r):
         if source is not None:
             req = kill
         else:
-            source, req = dungeon_obj.entrance, AND(kill, dungeonClear(dungeon_obj, dungeon, locs))
+            source, req = dungeon_obj.entrance, AND(kill, dungeonClear(dungeon_obj, dungeon, locs, room))
         source.connect(Location(dungeon=dungeon).add(EnemyDrop(room, order, x, y, index, d, entity)), req, back=False)
 
 

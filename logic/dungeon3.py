@@ -181,6 +181,7 @@ class Dungeon3:
 
         self.entrance = entrance
         self.final_room = instrument
+        self.spots_at = {0x141: bouncing_bombite_room, 0x144: two_zol_stalfos_room} # (their key and chest can be had from the walkway too: logic/pots.py)
         cutDungeon(self, 3, options, world_setup, r)
 
 

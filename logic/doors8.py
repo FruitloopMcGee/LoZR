@@ -38,6 +38,8 @@ def cut(c, options, r):
         0x256: enemy["SNAKE"], 0x25E: enemy["MIMIC"],
     }
     hard, glitched, hell = options.logic in ("hard", "glitched", "hell"), options.logic in ("glitched", "hell"), options.logic == "hell"
+    if not hard:  # (the first sword only hurts them with a spin attack or a dash)
+        c.kills[0x25E] = AND(enemy["MIMIC"], OR(COUNT(SWORD, 2), PEGASUS_BOOTS))
     # places that span rooms: the first name keeps 0x24D with 0x255 left of the pits, 0x235, 0x23A with 0x240 0x241 0x247
     zamboni, refill, northwest = "D8 Zamboni Intersection", "D8 North Refill Room", "D8 Northwest Area"
     if hard:
@@ -48,6 +50,7 @@ def cut(c, options, r):
 
     # north
     c.way(0x231, 0x235, stairs, refill, None, None)
+    c.room(0x266, stairs)  # the passage from its stairs to 0x24B
     cubby = AND(enemy["VIRE"], enemy["SNAKE"])
     if hard:
         cubby = OR(cubby, r.throw_pot)  # throw 4 of the 5 pots to kill 2 ropes and vire

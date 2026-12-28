@@ -145,6 +145,7 @@ class Dungeon2:
 
         self.entrance = entrance
         self.final_room = instrument
+        self.spots_at = {0x134: mimic_beetle_room} # (its key can be taken from 0x133 too: logic/pots.py)
         cutDungeon(self, 2, options, world_setup, r)
 
 

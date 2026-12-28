@@ -30,11 +30,11 @@ MAX_LOCKS = 8
 
 def cut(c, options, r):
     enemy = r.enemy_requirements
-    pairodd = OR(enemy["PAIRODD"], BOOMERANG)  # (as in the own logic of these two rooms)
+    pairodd = OR(enemy["PAIRODD"], BOOMERANG)  # (as in the room's own logic; in 0x155 it takes too long)
     c.kills = {
         0x141: enemy["BOUNCING_BOMBITE"], 0x142: AND(enemy["HIDING_ZOL"], enemy["MOBLIN"]), 0x143: AND(enemy["HIDING_ZOL"], enemy["TIMER_BOMBITE"]),
         0x14D: enemy["HIDING_ZOL"], 0x14F: enemy["HIDING_ZOL"], 0x154: AND(enemy["STALFOS_AGGRESSIVE"], enemy["MOBLIN"]),
-        0x155: AND(enemy["HIDING_ZOL"], pairodd), 0x156: AND(enemy["HIDING_ZOL"], enemy["GEL"]),
+        0x155: AND(enemy["HIDING_ZOL"], enemy["PAIRODD"]), 0x156: AND(enemy["HIDING_ZOL"], enemy["GEL"]),
         0x158: AND(enemy["HIDING_ZOL"], enemy["MOBLIN"], pairodd), 0x15B: enemy["KEESE"], 0x15C: enemy["PAIRODD"],
     }
     # places that span rooms: the first name keeps 0x152, 0x14C, 0x149 (with 0x14A, 0x146 and 0x147), 0x14B

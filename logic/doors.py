@@ -39,6 +39,7 @@ class Cut:
                 if other not in seen and other.dungeon == number:
                     seen.add(other)
                     todo.append(other)
+        self.room_places = dungeon.room_places = {}  # {room: its places} (logic/pots.py)
         self.kills = {}   # {a room of KILL_ROOMS: what beating its enemies takes}
         self.locks = []   # [(which, place, place, what else it takes, the keys the dungeon's own logic counts there)], one way each
 
@@ -86,6 +87,8 @@ class Cut:
             requirement = self.__remove(self[first], self[second])
         doorway = (a, b) if any(doorway[:2] == (a, b) for doorway in self.doorways) else (b, a)
         kind = self.doors.kind(self.number, *doorway)
+        self.room(a, first)
+        self.room(b, second)
         requirement = need(requirement, self.r.bomb_wall if kind == BOMBABLE else None, puzzle if kind == OPEN else None,
                            self.kills[a] if self.doors.shut(self.number, a, *doorway) else None)
         if requirement is False:
@@ -94,6 +97,12 @@ class Cut:
             self.locks.append((doorway, self[first], self[second], requirement, keys))
         else:
             self[first].connect(self[second], requirement, back=False)
+
+    def room(self, room, *names):
+        """The room is these places (way and through say it for theirs)"""
+        for name in names:
+            if self[name] not in self.room_places.setdefault(room, []):
+                self.room_places[room].append(self[name])
 
     def lock(self, first, second, there=None, back=None, keys=0, keys_back=None):
         """A small key lock that no other door takes the place of (OTHER_LOCKS): a key block"""

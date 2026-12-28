@@ -32,7 +32,7 @@ def cut(c, options, r):
     shells = AND(POWER_BRACELET, r.attack_hookshot)  # (into the holes, as for the room's chest or key)
     two_shells = shells
     if options.logic in ('hard', 'glitched', 'hell'):
-        ghouls, zols = OR(ghouls, r.throw_pot), OR(zols, r.throw_pot)
+        ghouls = OR(ghouls, r.throw_pot)  # (not the zols of 0x306: they split, and the pots don't come back while Link is shut in)
         two_shells = OR(shells, r.attack_hookshot_no_bomb)
     if options.logic == 'hell':
         shells, two_shells = OR(shells, BOMB, r.shield_bump), OR(two_shells, BOMB, r.shield_bump)

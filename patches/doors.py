@@ -132,6 +132,12 @@ def addDoors(rom, doors):
 
     bank = rom.banks[DOORS_BANK]
     code = binascii.unhexlify(ASM("""
+        ld   a, [$C18C]         ; wEnqueueDoorsOpening: a shutter that has not shut yet stays open
+        and  a                  ; (in the game it shut after the others opened, and stayed so)
+        jr   z, event
+        xor  a
+        ld   [$C18D], a         ; wEnqueueDoorsClosing
+    event:
         ld   a, [$C18E]         ; wRoomEvent
         and  a
         jr   z, solved
@@ -148,6 +154,10 @@ def addDoors(rom, doors):
         cp   $A0                ; EFFECT_REVEAL_STAIRCASE
         ret  nz
     mine:
+        ldh  a, [$FFF7]         ; hMapId: only in dungeons (the Armos Knight's room has shutters that the game never shuts)
+        inc  a
+        cp   $0A                ; ($FF: the Color Dungeon)
+        ret  nc
         ldh  a, [$FFF6]         ; hMapRoom: Turtle Rock's 0x23E has a shutter that the game never shuts
         cp   $3E
         ret  z

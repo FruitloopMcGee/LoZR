@@ -1,6 +1,8 @@
 # Pot sanity (settings potsanity): the pots world_setup.pots picked (worldSetup.py), each a check in the logic.
 # A pot in a room with another check is reached with that check (and the Power Bracelet, to lift it); a pot in a
-# room with none, once every check of its dungeon can be reached (safe: never too soon).
+# room with none, once every check of its dungeon can be reached (safe: never too soon). A dungeon's spots_at: rooms
+# whose check can be had from elsewhere too, and where their pots are. Its room_places (door rando): the places a room
+# is, that can be behind a door with no check.
 from .requirements import AND, OR, POWER_BRACELET, FLIPPERS, SWORD, BOOMERANG, MAGIC_ROD, HOOKSHOT, PEGASUS_BOOTS, FEATHER, ROOSTER, TRADING_ITEM_SCALE
 from .location import Location
 from locations.pot import Pot
@@ -33,12 +35,13 @@ def dungeonRooms(dungeon_obj, dungeon):
         for ii in loc.items:
             if ii.room is not None and not isinstance(ii, KeyLocation):
                 by_room.setdefault(ii.room, loc)
+    by_room.update(getattr(dungeon_obj, "spots_at", {}))
     by_room.update(getattr(dungeon_obj, "spot_rooms", {}))
     return locs, by_room
 
 
-def dungeonClear(dungeon_obj, dungeon, locs):
-    # The safe rule: every check of the dungeon can be reached (a mark at each; shared by pots and enemies)
+def dungeonClear(dungeon_obj, dungeon, locs, room):
+    # The safe rule: every check of the dungeon can be reached, and the room (a mark at each; shared by pots and enemies)
     if getattr(dungeon_obj, "spot_clear", None) is None:
         names = []
         aside = getattr(dungeon_obj, "spot_rooms", {})  # (rooms with no way on: nothing else lies behind them)
@@ -47,7 +50,12 @@ def dungeonClear(dungeon_obj, dungeon, locs):
             loc.add(KeyLocation(name))
             names.append(name)
         dungeon_obj.spot_clear = AND(*names)
-    return dungeon_obj.spot_clear
+    marks = []
+    for n, place in enumerate(dict.fromkeys(getattr(dungeon_obj, "room_places", {}).get(room, ()))):
+        marks.append("D%d_POT_CLEAR_%03X_%d" % (dungeon, room, n))
+        if not any(isinstance(ii, KeyLocation) and ii.nameId == marks[-1] for ii in place.items):
+            place.add(KeyLocation(marks[-1]))
+    return AND(dungeon_obj.spot_clear, *marks)
 
 
 def addDungeonPots(dungeon_obj, dungeon, pots, r):
@@ -60,7 +68,7 @@ def addDungeonPots(dungeon_obj, dungeon, pots, r):
         if source is not None:
             req = r.pot
         else:
-            source, req = dungeon_obj.entrance, AND(r.pot, dungeonClear(dungeon_obj, dungeon, locs))
+            source, req = dungeon_obj.entrance, AND(r.pot, dungeonClear(dungeon_obj, dungeon, locs, room))
         source.connect(Location(dungeon=dungeon).add(Pot(room, x, y, index, d, "pot")), req, back=False)
 
 

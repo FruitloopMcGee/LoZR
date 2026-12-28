@@ -213,7 +213,10 @@ class Dungeon1:
                         todo.append(b)
             return len(count) + 1
 
+        self.room_places = {0x105: [north_room]}  # (logic/pots.py)
         for (a, b), (first, second, there, back) in ways.items():
+            self.room_places.setdefault(a, []).append(first)
+            self.room_places.setdefault(b, []).append(second)
             kind = doors.kind(1, a, b)
             door = FOUND(KEY1, keysFor((first, second))) if kind == KEY else r.bomb_wall if kind == BOMBABLE else None
             first.connect(second, need(door, there, beaten(a) if doors.shut(1, a, a, b) else None), back=False)
@@ -234,7 +237,7 @@ class Dungeon1:
             stalfos.connect(entrance_chest3, r.enemy_requirements["KEESE"], back=False) # make stalfos jump into when you press A or B button
         # glitched
         if options.logic == 'glitched' or options.logic == 'hell':
-            main_room.connect(fenced_walkway, AND(r.wall_clip, r.super_jump_feather)) # wall clip, hop over the pit and superjump over the keyblock
+            ledge_room.connect(fenced_walkway, AND(r.wall_clip, r.super_jump_feather)) # wall clip, hop over the pit and superjump over the keyblock
             east_room.connect(miniboss_room, OR(r.damage_boost, r.pit_buffer_itemless), back=AND(r.pit_buffer_itemless, miniboss)) # itemless pit buffer
         # hell
         if options.logic == 'hell':
