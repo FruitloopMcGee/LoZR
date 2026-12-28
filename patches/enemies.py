@@ -290,6 +290,8 @@ def readBossMapping(rom):
             mapping.append(3)
         elif isinstance(r.objects[-1], ObjectWarp) and r.objects[-1].room == 0x2f8:
             mapping.append(6)
+        elif dungeon_nr == 6 and any(isinstance(obj, ObjectWarp) and obj.room == 0x1ef for obj in RoomEditor(rom, 0x22E).objects):
+            mapping.append(3)  # (changeBosses: the eagle's own door leads to the fish)
         else:
             mapping.append(dungeon_nr)
     return mapping

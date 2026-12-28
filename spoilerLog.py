@@ -23,7 +23,7 @@ class SpoilerItemInfo:
         self.area = ii.metadata.area
         self.locationName = ii.metadata.name
         self.sphere = ii.sphere if hasattr(ii, "sphere") else None
-        self.itemName = str(ii.read(rom))
+        self.itemName = "BOWWOW" if getattr(ii, "give_bowwow", False) else str(ii.read(rom))
 
     def __repr__(self):
         itemName = self.itemName

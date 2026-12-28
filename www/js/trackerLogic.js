@@ -60,7 +60,9 @@ function logicItems(m, options) {
                    FEATHER: 0x0A, SHOVEL: 0x0B, MAGIC_POWDER: 0x0C, BOOMERANG: 0x0D, TOADSTOOL: 0x0E, ROOSTER: 0x0F,
                    HAMMER: 0x10};
     for (const [name, id] of Object.entries(slots)) give(name, inventory.has(id) ? 1 : 0);
-    give("SWORD", m.byte(0xDB4E));
+    // (good boy modes: the logic has BowWow, the start item, as a sword: logic/requirements.py, locations/startItem.py)
+    const dog = options.bowwow !== undefined && options.bowwow !== "normal" && m.byte(0xDB56) === 1 ? 1 : 0;
+    give("SWORD", m.byte(0xDB4E) + dog);
     give("SHIELD", m.byte(0xDB44));
     give("POWER_BRACELET", m.byte(0xDB43));
     give("FLIPPERS", m.byte(0xDB3E) ? 1 : 0);

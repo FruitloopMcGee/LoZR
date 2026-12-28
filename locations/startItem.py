@@ -32,3 +32,7 @@ class StartItem(DroppedKey):
             rom.patch(5, 0x0CDA, ASM("ld a, $22"), ASM("ld a, $00"))  # do not change links sprite into the one with a shield
 
         super().patch(rom, option)
+
+    def read(self, rom):
+        item = super().read(rom)
+        return SWORD if self.give_bowwow and item == BOWWOW else item  # (as patch)
