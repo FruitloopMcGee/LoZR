@@ -49,9 +49,11 @@ class Doors:
         return self.kinds[dungeon].count(KEY) + OTHER_LOCKS[dungeon]
 
 
-def pick(rnd, settings):
+def pick(rnd, settings, dungeons=tuple(range(9))):
     kinds, kill_rooms = {}, {}
     for dungeon, doorways in DOORWAYS.items():
+        if dungeon not in dungeons:
+            continue
         # each dungeon has odds of its own: one can be full of locks, the next wide open
         odds = [1.0, rnd.uniform(0.1, 0.8), rnd.uniform(0.1, 0.6)]
         shut = rnd.uniform(0.2, 0.8)

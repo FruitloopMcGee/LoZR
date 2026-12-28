@@ -471,6 +471,8 @@ class ItemPool:
                 else:  # generated dungeon
                     required_item_count += dungeon.get_reward_count()
                     dungeon.get_logic_requirements(required_items)
+            if logic.world_setup.doors and any("bomb" in kinds for kinds in logic.world_setup.doors.kinds.values()):
+                required_items[BOMB] = max(required_items.get(BOMB, 0), 1)
             for item, amount in required_items.items():
                 self.add(item, amount)
                 required_item_count -= amount
@@ -502,8 +504,8 @@ class ItemPool:
 
         if logic.world_setup.doors:  # (as many small keys as the dungeon has locks)
             import doorrando
-            for n, count in doorrando.ORIGINAL_LOCKS.items():
-                more = logic.world_setup.doors.locks(n) - count
+            for n in logic.world_setup.doors.kinds:
+                more = logic.world_setup.doors.locks(n) - doorrando.ORIGINAL_LOCKS[n]
                 for _ in range(more):
                     if not self.__replaceJunk(settings, f"KEY{n}", (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, MEDICINE, RUPEES_20, RUPEES_50, SEASHELL)):
                         raise RuntimeError("No room in the item pool for the keys")

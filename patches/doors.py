@@ -74,7 +74,8 @@ def addDoors(rom, doors):
     patches.freecamera.expandRom(rom)
     original = doorrando.Doors.original()
     data = bytearray(SIGN)
-    for dungeon, doorways in DOORWAYS.items():
+    for dungeon in doors.kinds:
+        doorways = DOORWAYS[dungeon]
         for n, (a, b, way, at_a, at_b, _) in enumerate(doorways):
             kind = doors.kinds[dungeon][n]
             for room, side, at in ((a, BOTTOM if way == "v" else RIGHT, at_a), (b, TOP if way == "v" else LEFT, at_b)):

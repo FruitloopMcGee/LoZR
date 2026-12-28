@@ -682,8 +682,8 @@ X, Y, L and R need the extra item buttons.''',
             dis("bosssouls", True, False, "Dungeon dive has no room for boss souls")
             if (self.itempool == "pain") & (self.owlstatues == ""):
                 req("accessibility", "goal", "Dungeon dive with Path of pain has too few rupees for all accessibility")
-        if self.overworld != "normal":
-            req("doorrando", False, "Door rando needs the normal overworld")
+        if self.overworld not in ("normal", "dungeonchain"):
+            req("doorrando", False, "Door rando needs the normal overworld or Dungeon chain")
         if self.overworld == "nodungeons":
             dis("owlstatues", "dungeon", "", "No dungeons does not work with owl statues in dungeons")
             dis("owlstatues", "both", "overworld", "No dungeons does not work with owl statues in dungeons")
