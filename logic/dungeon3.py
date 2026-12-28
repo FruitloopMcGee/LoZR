@@ -122,7 +122,7 @@ class Dungeon3:
         before_c_passage.connect(after_c_passage, AND(FEATHER, PEGASUS_BOOTS))
         after_c_passage.connect(conveyor_room, r.enemy_requirements["PAIRODD"], back=False)
         conveyor_room.connect(conveyor_room_drop7, r.enemy_requirements["KEESE"], back=False)
-        conveyor_room.connect(boss_room, NIGHTMARE_KEY3, back=False)
+        conveyor_room.connect(boss_room, bossDoor(options, world_setup, 3), back=False)
         boss_room.connect((boss_room_drop8, instrument), r.boss_requirements[world_setup.boss_mapping[2]], back=False)
         # owl statues
         if options.owlstatues == "both" or options.owlstatues == "dungeon":

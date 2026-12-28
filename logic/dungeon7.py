@@ -151,7 +151,7 @@ class Dungeon7:
         for location in (pre_cut_conveyor_area, post_cut_conveyor_area):
             location.connect(conveyor_area_chest9, POWER_BRACELET, back=False)
         # floor 3 after cutscene 
-        post_cut_floor3.connect(post_cut_conveyor_area, NIGHTMARE_KEY7)
+        post_cut_floor3.connect(post_cut_conveyor_area, bossDoor(options, world_setup, 7))
         post_cut_conveyor_area.connect(pre_boss_stairs, HOOKSHOT, back=None)
         pre_boss_stairs.connect(boss_room)
         boss_room.connect(boss_room_drop3, r.boss_requirements[world_setup.boss_mapping[6]], back=False)

@@ -68,7 +68,7 @@ class SpoilerLog:
         self.enemySwaps = patches.enemizer.spoilerLines(rom)
         self.eggPath = patches.eggpath.spoilerLines(rom)
         self.bombCaves = patches.bombcaves.spoilerLines(rom) if self.settings.bombcaves else []
-        self.crossedDoors = patches.doors.spoilerLines(rom) if self.settings.crossdoors else []
+        self.crossedDoors = patches.doors.spoilerLines(rom) if self.settings.crossdoors or self.settings.doorrando else []
         self.shopPrices = patches.shop.spoilerLines(rom, self.settings.shopsanity != '')
 
     def _loadItems(self, settings, rom):

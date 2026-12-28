@@ -155,7 +155,7 @@ def roomTemplate(rom, template):
 def indoorObjects(rom, room, dungeon=False, without=()):
     """The 10x8 objects of an indoor room as LoadRoom builds them: floor, template walls, objects (a dungeon's
     shutters open: they shut once Link is in, 00:3664), but the ones of the types in without."""
-    from patches import stairs
+    from patches import bossdoors, stairs
     from roomEditor import RoomEditor
     re = RoomEditor(rom, room)
     re.objects = [o for o in re.objects if o.type_id not in without]
@@ -174,6 +174,9 @@ def indoorObjects(rom, room, dungeon=False, without=()):
               for n in range(80)]
     for x, y, obj in stairs.roomStairs(rom, room):  # (not in the room's data)
         result[y * 10 + x] = obj
+    for n, (locked, obj) in bossdoors.roomDoor(rom, room).items():
+        if result[n] == locked:
+            result[n] = obj
     return result
 
 
@@ -188,6 +191,8 @@ INDOOR_STATUS_OBJECTS = {
 DUNGEON_STATUS_OBJECTS = {  # and in dungeons the key doors (00:35FA): open with the room's door bits
     0x2D: (0x04, 0x43), 0x2E: (0x04, 0x44), 0x2F: (0x08, 0x8C), 0x30: (0x08, 0x08),  # top, bottom
     0x31: (0x02, 0x09), 0x32: (0x02, 0x0A), 0x33: (0x01, 0x0B), 0x34: (0x01, 0x0C),  # left, right
+    0x18: (0x04, 0x43), 0x19: (0x04, 0x44), 0x1A: (0x08, 0x8C), 0x89: (0x08, 0x08),  # the same for the nightmare door (patches/bossdoors.py)
+    0x91: (0x02, 0x09), 0x92: (0x02, 0x0A), 0x9D: (0x01, 0x0B), 0xCC: (0x01, 0x0C),
 }
 INDOOR_STATUS_APPEAR = {0xA1: 0x10, 0xBF: 0x10}  # a chest, hidden stairs: only once the bit is set (else what is under them)
 

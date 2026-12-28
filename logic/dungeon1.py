@@ -1,7 +1,7 @@
 from .requirements import *
 from .location import Location
 from locations.all import *
-from .doorkinds import KEY, BOMBABLE
+from .doorkinds import KEY, BOMBABLE, NIGHTMARE
 
 
 class Dungeon1:
@@ -69,7 +69,7 @@ class Dungeon1:
         east_room.connect(miniboss_room, FEATHER, back=AND(FEATHER, r.miniboss_requirements[world_setup.miniboss_mapping[0]]))
         miniboss_room.connect(entrance, r.miniboss_requirements[world_setup.miniboss_mapping[0]], back=False) # miniboss portal
         miniboss_room.connect(fourblade_room, r.miniboss_requirements[world_setup.miniboss_mapping[0]], back=None)
-        fourblade_room.connect(boss_room, NIGHTMARE_KEY1, back=r.boss_requirements[world_setup.boss_mapping[0]])
+        fourblade_room.connect(boss_room, bossDoor(options, world_setup, 1), back=r.boss_requirements[world_setup.boss_mapping[0]])
         boss_room.connect(boss_basement, back=False)
         boss_basement.connect(fourblade_room)
         boss_room.connect((boss_room_drop2, instrument), r.boss_requirements[world_setup.boss_mapping[0]], back=False)
@@ -174,7 +174,7 @@ class Dungeon1:
         east_room.connect(miniboss_room, FEATHER, back=AND(FEATHER, miniboss))
         miniboss_room.connect(entrance, miniboss, back=False) # miniboss portal
         miniboss_room.connect(fourblade_room, miniboss, back=None)
-        fourblade_room.connect(boss_room, NIGHTMARE_KEY1, back=boss)
+        fourblade_room.connect(boss_room, bossDoor(options, world_setup, 1), back=boss)
         boss_room.connect(boss_basement, back=False)
         boss_basement.connect(fourblade_room)
         crystals = SWORD if options.bowwow == "normal" else FEATHER # in the main room at the way to the cracked pits (pits in good boy mode)
@@ -218,7 +218,7 @@ class Dungeon1:
             self.room_places.setdefault(a, []).append(first)
             self.room_places.setdefault(b, []).append(second)
             kind = doors.kind(1, a, b)
-            door = FOUND(KEY1, keysFor((first, second))) if kind == KEY else r.bomb_wall if kind == BOMBABLE else None
+            door = FOUND(KEY1, keysFor((first, second))) if kind == KEY else r.bomb_wall if kind == BOMBABLE else "NIGHTMARE_KEY1" if kind == NIGHTMARE else None
             first.connect(second, need(door, there, beaten(a) if doors.shut(1, a, a, b) else None), back=False)
             second.connect(first, need(door, back, beaten(b) if doors.shut(1, b, a, b) else None), back=False)
         keyblock.connect(fenced_walkway, FOUND(KEY1, keysFor((keyblock, fenced_walkway))))

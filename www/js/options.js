@@ -877,7 +877,7 @@ var options =
   "category": "Dungeon Items",
   "short_key": "_o",
   "label": "Boss souls",
-  "description": "Bosses only spawn once you find their soul.",
+  "description": "The door to a dungeon's boss shows who is inside, and only opens with that boss's soul.",
   "aesthetic": false,
   "default": false
  },
@@ -1347,7 +1347,7 @@ var options =
   "category": "Entrances",
   "short_key": "_z",
   "label": "Door rando (test)",
-  "description": "In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten.",
+  "description": "In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten. The nightmare door can be any doorway.",
   "aesthetic": false,
   "default": false
  },

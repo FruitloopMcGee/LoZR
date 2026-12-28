@@ -1,7 +1,7 @@
 from assembler import ASM
 
-# Boss souls: a boss only appears once you have found its soul. The boss door opens as usual, but without the boss
-# there is no heart container and the instrument does not appear. The souls are items $69-$70
+# Boss souls: the door before a boss only opens with its soul (patches/bossdoors.py). For any other way in: the boss only appears
+# once you have found its soul, and without the boss there is no heart container and the instrument does not appear. The souls are items $69-$70
 # (patches/bank3e.asm/chest.asm AddBossSoul), one bit per boss in $DAFF; BossSoulCheck (same file) decides which
 # entities load. The logic: logic/requirements.py (beating a boss needs its soul).
 

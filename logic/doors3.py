@@ -77,7 +77,7 @@ STAIRS = [
 # miniboss's room, the boss's and the one behind it
 SPOTS = {
     0x140: [(1, 6, "D3 Flying Bomb Room"), (8, 4, "D3 Flying Bomb Room")],
-    0x141: [(1, 1, "D3 Bouncing Bombite Room"), (7, 1, "D3 Bouncing Bombite Room")],
+    0x141: [(1, 1, "D3 Bouncing Bombite Room")],
     0x142: [(1, 1, "D3 Three Zol, Stalfos Room"), (8, 4, "D3 Three Zol, Stalfos Room"), (8, 1, "D3 Three Zol, Stalfos Room")],
     0x143: [(8, 5, "D3 Timer Bombite Room"), (5, 1, "D3 Timer Bombite Room"), (3, 6, "D3 Timer Bombite Room")],
     0x144: [(1, 6, "D3 Two Zol, Stalfos Room"), (1, 1, "D3 Two Zol, Stalfos Room"), (8, 6, "D3 Two Zol, Stalfos Room")],

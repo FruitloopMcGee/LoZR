@@ -13,8 +13,8 @@ import binascii
 
 import doorrando
 from assembler import ASM
-from doorrando import DOORWAYS, DUNGEONS, KILL_ROOMS, KINDS, ONLY_CROSSED, OPEN, KEY
-from logic.doorkinds import BOMBABLE
+from doorrando import DOORWAYS, DUNGEONS, KILL_ROOMS, ONLY_CROSSED, OPEN, KEY
+from logic.doorkinds import ALL_KINDS, BOMBABLE, NIGHTMARE
 from patches import banks
 from patches.crossed import crossedLayouts
 from roomEditor import RoomEditor, Object, ObjectHorizontal, ObjectVertical, ObjectWarp
@@ -30,7 +30,7 @@ STUB_ADDR = 0x6240       # bank 2: free behind patches/rupees.py instantCount's 
 KILL_ALL, OPENS, NOTHING = 0x01, 0x20, 0x00
 
 TOP, BOTTOM, LEFT, RIGHT = range(4)
-OBJECTS = {KEY: 0xEC, "shutter": 0xF0, OPEN: 0xF4}  # + the side
+OBJECTS = {KEY: 0xEC, NIGHTMARE: 0xEC, "shutter": 0xF0, OPEN: 0xF4}  # + the side. (The nightmare door: patches/bossdoors.py makes it one)
 BOMB_WALL = (0x3F, 0x40, 0x41, 0x42)
 WALL = (0x21, 0x22, 0x23, 0x24)
 ENDS = ((0x29, 0x2A), (0x2B, 0x2C), (0x29, 0x2B), (0x2A, 0x2C))  # by side: the corners an opening starts and ends with
@@ -324,7 +324,7 @@ def addDoors(rom, doors):
                 puzzle = not was and _hasShutter(rom, room, side)
                 other_opening = (a, b) in other_openings
                 # (Turtle Rock has a locked door with lava beside it: a wall instead, or Link could get around it)
-                around = kind == KEY and not as_game and not other_opening and not _walled(rom, room, side, at)
+                around = kind in (KEY, NIGHTMARE) and not as_game and not other_opening and not _walled(rom, room, side, at)
                 if kind != original.kinds[dungeon][n] or shut != was or across and not shut and not puzzle or around:
                     floor = [tile for r, *tile in floors[a, b] if r == room] if (a, b) in floors else ()
                     # (beating all enemies is a puzzle too in a room that is none of KILL_ROOMS)
@@ -341,7 +341,7 @@ def addDoors(rom, doors):
             elif event == KILL_ALL | OPENS:
                 _setEvent(rom, room, NOTHING)
         rooms = doors.kill_rooms[dungeon]
-        data += bytes([dungeon + (CROSSED if dungeon in doors.links else 0)] + [KINDS.index(kind) for kind in doors.kinds[dungeon]] + [len(rooms)] + [room & 0xFF for room in rooms])
+        data += bytes([dungeon + (CROSSED if dungeon in doors.links else 0)] + [ALL_KINDS.index(kind) for kind in doors.kinds[dungeon]] + [len(rooms)] + [room & 0xFF for room in rooms])
     data.append(0xFF)
     numbers = {room: n + 1 for n, room in enumerate(_rooms(doors.links))}
     crossed = crossedLayouts(doors)  # (patches/crossed.py puts these in the ROM)
@@ -470,7 +470,7 @@ def readDoors(rom):
     while data[at] != 0xFF:
         dungeon = data[at] & ~CROSSED
         count = len(DOORWAYS[dungeon]) - (0 if data[at] & CROSSED else ONLY_CROSSED[dungeon])
-        kinds[dungeon] = [KINDS[k] for k in data[at + 1:at + 1 + count]]
+        kinds[dungeon] = [ALL_KINDS[k] for k in data[at + 1:at + 1 + count]]
         at += 1 + count
         page = DOORWAYS[dungeon][0][0] & 0xF00
         kill_rooms[dungeon] = [page | low for low in data[at + 1:at + 1 + data[at]]]
@@ -510,6 +510,12 @@ def spoilerLines(rom):
                     lines.append("Crossed door: %s, room %03X, %s side -> a wall" % (DUNGEON_NAMES[doors.now(dungeon, room)], room, side))
                 elif room == a:
                     lines.append("Crossed door: %s, room %03X, %s side -> room %03X" % (DUNGEON_NAMES[doors.now(dungeon, a)], a, side, doors.across(dungeon, a, b)[0]))
+    for dungeon in doors.kinds if doors else ():
+        doorway = doors.nightmareDoorway(dungeon)
+        if doorway:
+            home, room, other = doorway
+            there = doors.across(home, room, other)
+            lines.append("Nightmare door: %s, room %03X <-> room %03X" % (DUNGEON_NAMES[dungeon], room, there[0]))
     for passage, (_, first, *_), (_, second, *_) in doors.stairways() if doors else ():
         name = DUNGEON_NAMES[doors.rooms[first]]
         other = "" if doors.rooms[second] == doors.rooms[first] else " (%s)" % DUNGEON_NAMES[doors.rooms[second]]

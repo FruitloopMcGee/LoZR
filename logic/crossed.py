@@ -11,8 +11,8 @@ from checkMetadata import CheckMetadata
 from locations.keyLocation import KeyLocation
 from locations.pot import DUNGEON_NAMES
 from logic import enemies, pots
-from logic.doorkinds import KEY
-from logic.doors import Everything, addLocks, reach
+from logic.doorkinds import KEY, NIGHTMARE
+from logic.doors import Everything, addLocks, need, reach
 from logic.location import Location
 from logic.requirements import AND
 
@@ -54,10 +54,11 @@ def join(dungeons, doors):
                 continue
             target = arrive[there]
             assert now[target] == now[place]
-            if doors.kindAt(number, a, a, b) == KEY:
+            kind = doors.kindAt(number, a, a, b)
+            if kind == KEY:
                 locks.append((now[place], doors.joint(number, a, b), place, target, requirement, 0))
             else:
-                place.connect(target, requirement, back=False)
+                place.connect(target, need(requirement, "NIGHTMARE_KEY%d" % now[place] if kind == NIGHTMARE else None), back=False)
     # the stairs: a place of its own on the way, as two rooms can have another way too
     takes = [way for number in sorted(cuts) for way in cuts[number].stairs]
     for (passage, one, other), (there, back) in zip(doors.stairways(), takes):
@@ -296,17 +297,27 @@ def fits(dungeons, doors, options):
     stay = [name for name in ("dungeon_keys", "nightmare_keys", "dungeon_beaks", "dungeon_maps") if getattr(options, name) not in ("keysanity", "removed")]
     free = {number: [item for item, dungeon in checks.items() if dungeon == number and len(item.getOptions()) > 1] for number in locks}
     keys = {number: (1 if options.keyrings and count else count) if "dungeon_keys" in stay else 0 for number, count in locks.items()}
-    nightmare = ["NIGHTMARE_KEY%d" % number for number in locks] if "nightmare_keys" in stay else []
+    all_nightmare = {number: "NIGHTMARE_KEY%d" % number for number in locks}
+    nightmare = dict(all_nightmare) if "nightmare_keys" in stay else {}
+    everything = {item for place in places_with(locks) for item in place.items if item in checks}
+    for number, key in all_nightmare.items():
+        if doors.nightmare(number):  # another door than the one before the boss: it has something behind it
+            if everything == {item for place in places_with(locks, (key,)) for item in place.items if item in checks}:
+                return False
     if any(len(free[number]) < keys[number] + len(stay) - ("dungeon_keys" in stay) + ("dungeon_maps" in stay) for number in locks):
         return False
     placed = {number: 0 for number in locks}
     while True:
         have = {number: count if placed[number] == keys[number] else 0 if options.keyrings else placed[number] for number, count in locks.items()}
-        got = {item for place in places_with(have, nightmare) for item in place.items if item in checks}
+        got = {item for place in places_with(have, nightmare.values()) for item in place.items if item in checks}
         count = {number: sum(item in got for item in free[number]) for number in locks}
-        if placed == keys:
-            return all(count[number] > keys[number] for number in locks) if nightmare else True
-        more = {number: min(keys[number], max(placed[number], count[number])) for number in locks}
+        if placed == keys and not nightmare:
+            return True
+        more = {number: min(keys[number], max(placed[number], count[number] - ("nightmare_keys" in stay))) for number in locks}  # (one is for the nightmare key)
         if more == placed:
-            return False
+            found = [number for number in nightmare if count[number] > placed[number]]
+            if not found:
+                return False
+            for number in found:
+                del nightmare[number]
         placed = more

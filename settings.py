@@ -240,7 +240,7 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('keyrings', 'Dungeon Items', '_k', 'Key rings', default=False,
                 description="All of a dungeon's small keys are found as a single item."),
             Setting('bosssouls', 'Dungeon Items', '_o', 'Boss souls', default=False,
-                description="Bosses only spawn once you find their soul."),
+                description="The door to a dungeon's boss shows who is inside, and only opens with that boss's soul."),
             Setting('potsanity', 'Dungeon Items', '_p', 'Dungeon pots', options=[('', '', 'Normal'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('insanity', 'i', 'Insanity')], default='',
                 description="""Pots in dungeons hold checks. Lift one to get its item (needs the Power Bracelet).
 [Rare] One pot in some rooms with pots.
@@ -294,7 +294,7 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('bombcaves', 'Entrances', '_n', 'Bombable caves (test)', default=False,
                 description='Random open caves are bombable walls, and bombable ones can be open. You can always walk out, but the wall stays shut behind you.'),
             Setting('doorrando', 'Entrances', '_z', 'Door rando (test)', default=False,
-                description='In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten.'),
+                description='In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten. The nightmare door can be any doorway.'),
             Setting('crossdoors', 'Entrances', '_X', 'Crossed doors (test)', options=[('', '', 'Off'), ('contained', 'c', 'Self-contained'), ('stairs', 's', 'Stairs can lead to other dungeons')], default='',
                 description="""Key Cavern and Turtle Rock swap rooms, one can be small and the other big. A room's keys and map belong to the dungeon it is in now. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere.
 [Self-contained] Each entrance is a dungeon of its own.

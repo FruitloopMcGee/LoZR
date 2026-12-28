@@ -95,7 +95,7 @@ class Dungeon2:
         pot_pol_room.connect(before_c_passage, AND(OR(POWER_BRACELET, r.enemy_requirements["POLS_VOICE"]), r.enemy_requirements["ZOL"]), back=None) # intended to kill pols with pots since in vanilla there's no other way
         before_c_passage.connect(pre_boss_room, r.pot, back=None)
         pre_boss_room.connect(pre_boss, FEATHER, back=False)
-        pre_boss.connect(boss_room, NIGHTMARE_KEY2, back=False)
+        pre_boss.connect(boss_room, bossDoor(options, world_setup, 2), back=False)
         boss_room.connect((boss_room_drop3, instrument), r.boss_requirements[world_setup.boss_mapping[1]], back=False)
         # owl statues
         if options.owlstatues == "both" or options.owlstatues == "dungeon":

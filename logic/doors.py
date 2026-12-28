@@ -7,7 +7,7 @@ import doorrando
 from locations.keyLocation import KeyLocation
 from logic.location import Location
 from logic.requirements import *
-from logic.doorkinds import KEY, BOMBABLE, OPEN
+from logic.doorkinds import KEY, BOMBABLE, NIGHTMARE, OPEN
 
 _KEY = re.compile(r"\{(\d+)x(KEY\d)\}")
 OWN = "OWN"
@@ -122,6 +122,8 @@ class Cut:
             return
         if requirement is False:
             return
+        if kind == NIGHTMARE:
+            requirement = need(requirement, "NIGHTMARE_KEY%d" % self.number)
         if kind == KEY:
             self.locks.append((doorway, self[first], self[second], requirement, keys))
         else:
@@ -246,9 +248,9 @@ def reach(starts, inside, inventory, ways=None):
     return seen
 
 
-def _spots(start, events, key, keys):
-    """How many checks of the dungeon Link gets to with every item, but this many small keys"""
-    seen = reach([start], lambda place: place.dungeon == start.dungeon, Everything(events | {key, key + "_USED"}, {key: keys} if keys else {}))
+def _spots(start, events, key, keys, without=()):
+    """How many checks of the dungeon Link gets to with every item (but those of without), but this many small keys"""
+    seen = reach([start], lambda place: place.dungeon == start.dungeon, Everything(events | {key, key + "_USED", *without}, {key: keys} if keys else {}))
     return sum(type(item) is not KeyLocation for place in seen for item in place.items)
 
 
@@ -261,6 +263,7 @@ def keysFit(options, world_setup):
     dungeons = (dungeonColor.DungeonColor, dungeon1.Dungeon1, dungeon2.Dungeon2, dungeon3.Dungeon3, dungeon4.Dungeon4, dungeon5.Dungeon5,
                 dungeon6.Dungeon6, dungeon7.Dungeon7, dungeon8.Dungeon8)
     free = options.dungeon_keys in ("keysanity", "removed") or options.logic == "nologic"
+    free_nightmare = options.nightmare_keys in ("keysanity", "removed") or options.logic == "nologic"
     r = RequirementsSettings(options)
 
     def build(number, doors, r=r):
@@ -292,12 +295,30 @@ def keysFit(options, world_setup):
             both = {dungeon: build(dungeon, doors) for dungeon in doors.links}
             logic.crossed.join(both, doors)
             return logic.crossed.fits(both, doors, options)
-        if free:
+        nightmare = doors.nightmare(number)
+        if free and not nightmare:
             return True
         start = build(number, doors).entrance
         events = {item.item or item.OPTIONS[0] for place in seen_places(start, number) for item in place.items if type(item) is KeyLocation}
         key, locks = "KEY%d" % number, doors.locks(number)
         everything = _spots(start, events, key, locks)
+        if nightmare:
+            # its door has something behind it, and there is always a check for the next small key and for the nightmare key
+            without = {"NIGHTMARE_KEY%d" % number}
+            outside = _spots(start, events, key, locks, without)
+            if outside == everything or not outside and not free_nightmare:
+                return False
+            keys, placed = 0 if free else 1 if options.keyrings and locks else locks, 0
+            while placed < keys or without:
+                have = locks if placed == keys else 0 if options.keyrings else placed
+                count = _spots(start, events, key, have, () if free_nightmare else without)
+                more = min(keys, max(placed, count - 1))  # (one is for the nightmare key)
+                if more == placed:
+                    if not without or count <= placed:
+                        return placed == keys and free_nightmare
+                    without = set()
+                placed = more
+            return True
         for keys in range(1 if options.keyrings else locks):
             count = _spots(start, events, key, keys)
             if count <= keys and count < everything:

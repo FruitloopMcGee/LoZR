@@ -267,6 +267,17 @@ def rupeeCost(req) -> int:
     return 0
 
 
+def bossDoor(options, world_setup, number):
+    """What the door before the boss of a dungeon takes (patches/bossdoors.py): the nightmare key, unless the seed's nightmare door is another
+    one, and with Boss souls the soul of the boss in there. None: nothing"""
+    doors = getattr(world_setup, "doors", None)
+    key = None if doors and doors.nightmare(number) else "NIGHTMARE_KEY%d" % number
+    if not getattr(options, "bosssouls", False):
+        return key
+    soul = "BOSS_SOUL%d" % (world_setup.boss_mapping[number - 1] + 1)
+    return AND(key, soul) if key else soul
+
+
 class RequirementsSettings:
     def __init__(self, options):
         BUY.configure(options)

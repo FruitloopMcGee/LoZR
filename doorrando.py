@@ -8,7 +8,7 @@ patches/doors.py puts it in the ROM (and reads it back, for the tracker).
 import crossed
 import logic.doors0, logic.doors1, logic.doors2, logic.doors3, logic.doors4, logic.doors5, logic.doors6, logic.doors7, logic.doors8
 from locations.items import KEYRING_SIZE
-from logic.doorkinds import OPEN, KEY, KINDS
+from logic.doorkinds import OPEN, KEY, KINDS, NIGHTMARE
 
 # Each dungeon's own file has these:
 # DOORWAYS: [(room, the room right of it or below it, "h" or "v", where the doorway starts in the first room's edge (it is 2 tiles
@@ -142,6 +142,18 @@ class Doors:
                     if self.kinds[home][n] == KEY and self.now(home, doorway[0]) == dungeon and not self.walled(home, *doorway[:2])]
         return doorways, sum(self.now(home, room) == dungeon for home in self.links for room in DUNGEONS[home].LOCK_ROOMS)
 
+    def nightmareDoorway(self, dungeon):
+        """The doorway (of DOORWAYS) that is the dungeon's nightmare door, with the dungeon it is from: (home, a, b). None: it is the one before the boss"""
+        for home in (self.links if dungeon in self.links else [dungeon] if dungeon in self.kinds else ()):
+            for doorway, kind in zip(DOORWAYS[home], self.kinds[home]):
+                if kind == NIGHTMARE and self.now(home, doorway[0]) == dungeon:
+                    return (home, *doorway[:2])
+        return None
+
+    def nightmare(self, dungeon):
+        """Is the dungeon's nightmare door another one than the one before the boss?"""
+        return self.nightmareDoorway(dungeon) is not None
+
     def locks(self, dungeon):
         """How many small keys the dungeon takes"""
         if dungeon in self.links:
@@ -162,6 +174,7 @@ def pick(rnd, settings, dungeons=tuple(range(9)), fits=lambda dungeon, doors, on
         for _ in range(100):
             kinds[dungeon], kill_rooms[dungeon] = _pickDungeon(rnd, settings, dungeon)
             if fits(dungeon, Doors({dungeon: kinds[dungeon]}, {dungeon: kill_rooms[dungeon]})):
+                _pickNightmare(rnd, dungeon, Doors({dungeon: kinds[dungeon]}, {dungeon: kill_rooms[dungeon]}), lambda doors: fits(dungeon, doors))
                 break
     return Doors(kinds, kill_rooms, links, layouts, stairs, new_stairs)
 
@@ -181,8 +194,35 @@ def _pickCrossed(rnd, settings, fits):
             else:
                 _fewerLocks(rnd, doors, most)
             if all(doors.locks(dungeon) <= most[dungeon] for dungeon in CROSSED) and fits(None, doors):
+                for dungeon in CROSSED if settings.doorrando else ():
+                    _pickNightmare(rnd, dungeon, doors, lambda doors: fits(None, doors))
                 return doors
     raise RuntimeError("no crossed doors")
+
+
+NIGHTMARE_TRIES = {False: 8, True: 4}  # (crossed dungeons take longer)
+
+
+def _pickNightmare(rnd, dungeon, doors, fits):
+    """The nightmare door is any doorway of the dungeon with something behind it (fits), or it stays before the boss"""
+    if not 1 <= dungeon <= 8:
+        return  # (the Color Dungeon's)
+    places = [(home, n) for home in (doors.links or (dungeon,)) for n, doorway in enumerate(doors.doorways(home))
+              if doors.now(home, doorway[0]) == dungeon and not doors.walled(home, *doorway[:2])] + [None]
+    rnd.shuffle(places)
+    for place in places[:NIGHTMARE_TRIES[bool(doors.links)]]:
+        if place is None:
+            return
+        home, n = place
+        before, rooms = doors.kinds[home][n], {number: list(shut) for number, shut in doors.kill_rooms.items()}
+        doors.kinds[home][n] = NIGHTMARE
+        for number in doors.kill_rooms:  # (a room that has no other door to shut)
+            doors.kill_rooms[number][:] = _canShut(doors, number, doors.kill_rooms[number])
+        if fits(doors):
+            return
+        doors.kinds[home][n] = before
+        for number, shut in rooms.items():
+            doors.kill_rooms[number][:] = shut
 
 
 def _pickKinds(rnd, settings, doors, most):
