@@ -136,6 +136,9 @@ MapNotesHook:
     jr   nz, .edit
     bit  5, a               ; J_B closes the map
     jr   nz, .hide
+    ld   a, [$DEF2]         ; wMapPage: a dungeon's map (patches/mapbar.py)
+    and  a
+    jr   nz, .hide
     call HoverLogic
     ld   a, [wDialogState]
     and  a

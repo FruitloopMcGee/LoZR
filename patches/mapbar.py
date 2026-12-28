@@ -10,6 +10,9 @@ to the cell of the door that leads to them (with shuffled entrances too). An are
 count on the dungeon's own map page, not in a region. A check is done when its room flag is set; the
 flags are the ones the Magpie tracker reads.
 
+Start flips to the maps of the dungeons whose map you have; in such a dungeon the map opens on its page. The pages are
+always there, also without the bar.
+
 Code and data go into the free end of bank $3D. Two bank 0 trampolines (in the unused bytes before $0100) call
 it at the start and the end of every frame of the interactive map screen.
 """
@@ -362,7 +365,7 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     constants = "".join("%s := %d\n" % item for item in [
         ("SLASH", tile_of["/"]), ("CHECK_COUNT", banks.CHECK_COUNT), ("MAP_BANK", BANK),
         ("DIGIT0", tile_of["0"]), ("GLYPH_BYTES", len(glyphs)), ("BAR_ATTR", BAR_ATTR), ("WIDTH", WIDTH),
-        ("CHECKS_ON", 1 if show_checks else 0), ("WARP_COUNT", max(1, len(destinations))), ("NOTES_ON", 1 if notes else 0), ("NOTE_LINE", 15),
+        ("CHECKS_ON", 1 if show_checks else 0), ("WORLD_BUTTONS", 0x6F if show_checks else 0x7F), ("WARP_COUNT", max(1, len(destinations))), ("NOTES_ON", 1 if notes else 0), ("NOTE_LINE", 15),
         ("MINI_TILE0", 0x60), ("FARCALL_RAM", FARCALL_RAM), ("FARCALL_RAM_SIZE", len(farcall)), ("PAGES_BANK", PAGES_BANK), ("PAGES_ADDR", PAGES_ADDR), ("COLUMN_COUNT", len(COLUMN_DUNGEONS)),
         ("SCROLL_X", 0), ("SHIFT_X", 0), ("SHIFT_X_UNDO", 0), ("BAR_ROW1", 0x9BE0), ("BAR_ROW2", 0x9800)])
 
@@ -378,36 +381,35 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     bank = rom.banks[BANK]
     assert all(b == 0 for b in bank[ADDR - 0x4000:ADDR - 0x4000 + len(code)]), "bank $3D space for the map bar is not free"
     bank[ADDR - 0x4000:ADDR - 0x4000 + len(code)] = code
-    if show_checks:
-        pages_data = []
-        pages_data.append("PageMapIds:\n" + _db([0, 1, 2, 3, 4, 5, 6, 7, 0xFF]))
-        pages_data.append("PageNames:\n" + "\n".join("    dw   PageName%d" % n for n in COLUMN_DUNGEONS))
-        for n in COLUMN_DUNGEONS:
-            name = DUNGEON_NAMES["d%d" % n]
-            pages_data.append("PageName%d:\n" % n + _db([len(name)] + tiles(name)))
-        # the pause screen minimap tiles the game uses: $D0-$DF (rooms by their doorways), $ED-$EF (chest, boss, room)
-        pages_data.append("MinimapTiles:\n" + _db(rom.banks[0x32][0x3E00:0x3F00] + rom.banks[0x32][0x3FD0:0x4000]))
-        trampoline = ASM("""
-            ld   a, $02
-            ld   [$2100], a
-            call $6709          ; LoadMinimap
-            ld   a, $%02X
-            ld   [$2100], a
-            ret
-        """ % PAGES_BANK, MINIMAP_RAM)
-        trampoline = binascii.unhexlify(trampoline)
-        pages_data.append("MinimapTrampoline:\n" + _db(trampoline))
-        constants_pages = "".join("%s := %d\n" % item for item in [
-            ("MINI_TILE0", 0x60), ("MINIMAP_TRAMPOLINE_SIZE", len(trampoline)), ("BAR_ATTR", BAR_ATTR),
-            ("WIDTH", WIDTH), ("BAR_ROW1", 0x9BE0), ("BAR_ROW2", 0x9800), ("MINIMAP_RAM", MINIMAP_RAM)])
-        pages = Assembler()
-        pages.process(constants_pages + "    jp   DrawPageFar\n" + PAGES_CODE + DRAW_PAGE_CODE + "\n".join(pages_data) + "\n", base_address=PAGES_ADDR, bank=PAGES_BANK)
-        pages.link()
-        pages_code = list(pages.getSections())[0].data
-        assert PAGES_ADDR + len(pages_code) <= 0x8000, "map pages too large"
-        pbank = rom.banks[PAGES_BANK]
-        assert all(b == 0 for b in pbank[PAGES_ADDR - 0x4000:PAGES_ADDR - 0x4000 + len(pages_code)])
-        pbank[PAGES_ADDR - 0x4000:PAGES_ADDR - 0x4000 + len(pages_code)] = pages_code
+    pages_data = []
+    pages_data.append("PageMapIds:\n" + _db([0, 1, 2, 3, 4, 5, 6, 7, 0xFF]))
+    pages_data.append("PageNames:\n" + "\n".join("    dw   PageName%d" % n for n in COLUMN_DUNGEONS))
+    for n in COLUMN_DUNGEONS:
+        name = DUNGEON_NAMES["d%d" % n]
+        pages_data.append("PageName%d:\n" % n + _db([len(name)] + tiles(name)))
+    # the pause screen minimap tiles the game uses: $D0-$DF (rooms by their doorways), $ED-$EF (chest, boss, room)
+    pages_data.append("MinimapTiles:\n" + _db(rom.banks[0x32][0x3E00:0x3F00] + rom.banks[0x32][0x3FD0:0x4000]))
+    trampoline = ASM("""
+        ld   a, $02
+        ld   [$2100], a
+        call $6709          ; LoadMinimap
+        ld   a, $%02X
+        ld   [$2100], a
+        ret
+    """ % PAGES_BANK, MINIMAP_RAM)
+    trampoline = binascii.unhexlify(trampoline)
+    pages_data.append("MinimapTrampoline:\n" + _db(trampoline))
+    constants_pages = "".join("%s := %d\n" % item for item in [
+        ("MINI_TILE0", 0x60), ("MINIMAP_TRAMPOLINE_SIZE", len(trampoline)), ("BAR_ATTR", BAR_ATTR),
+        ("WIDTH", WIDTH), ("BAR_ROW1", 0x9BE0), ("BAR_ROW2", 0x9800), ("MINIMAP_RAM", MINIMAP_RAM)])
+    pages = Assembler()
+    pages.process(constants_pages + "    jp   DrawPageFar\n" + PAGES_CODE + DRAW_PAGE_CODE + "\n".join(pages_data) + "\n", base_address=PAGES_ADDR, bank=PAGES_BANK)
+    pages.link()
+    pages_code = list(pages.getSections())[0].data
+    assert PAGES_ADDR + len(pages_code) <= 0x8000, "map pages too large"
+    pbank = rom.banks[PAGES_BANK]
+    assert all(b == 0 for b in pbank[PAGES_ADDR - 0x4000:PAGES_ADDR - 0x4000 + len(pages_code)])
+    pbank[PAGES_ADDR - 0x4000:PAGES_ADDR - 0x4000 + len(pages_code)] = pages_code
 
     start_hook, _ = asm.getLabel("MapBarStart")
     end_hook, _ = asm.getLabel("MapBarEnd")
@@ -453,6 +455,9 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     # WorldMapInteractiveHandler: "ld a, [ROM_DebugTool3]" at the start, "call func_001_5C49" at the end
     rom.patch(0x01, 0x171C, ASM("ld a, [$0005]"), ASM("call $%04X" % tramp_addr))
     rom.patch(0x01, 0x181E, ASM("call $5C49"), ASM("jp $%04X" % end_tramp))
+    # WorldMapState4Handler (the map fades in): the same start, for the first page. The bytes are a debug feature's, off
+    rom.patch(0x01, 0x1722, "F0CCCB7F2809AF", ASM("call $%04X\nld a, [$C16B]\nret" % tramp_addr))
+    rom.patch(0x01, 0x170E, ASM("ld a, [$C16B]"), ASM("call $5722"))
     if warps:
         # The ocarina: "ld a, [wSelectedSongIndex]" before Manbo's Mambo starts its warp
         rom.patch(0x02, 0x0AB6, ASM("ld a, [$DB4A]"), ASM("call $%04X" % song_tramp))
@@ -641,7 +646,9 @@ hPressedMask    := $FFCB
 hBaseScrollY    := $FF97
 hBaseScrollX    := $FF96
 wMapPage        := $DEF2    ; 0: the world map, 1-9: the map of D1-D8, D0
-wPageDirty      := $DEF3
+wPageDirty      := $DEF3    ; 1: draw the page. PAGE_BACK: Start brought the world map back
+PAGE_BACK       := $80
+hIsSideScrolling := $FFF9
 wDialogState    := $C19F
 hJoypad         := $FFCC
 hFrameCounter   := $FFE7
@@ -695,6 +702,9 @@ SongHook:
 ; Start of a map frame: take the sprites back up, the game draws them again for this frame.
 ; Carry: we warp, the map handler stops here.
 MapBarStart:
+    ld   a, [wGameplaySub]
+    cp   $04
+    jr   z, FirstPage
     xor  a
     ldh  [hBaseScrollY], a
     ldh  [hBaseScrollX], a  ; the end of the frame moves the map down again (not in the note editor)
@@ -753,6 +763,55 @@ MapBarStart:
 .warp:
     call SelectedEntry
     jp   Warp
+
+; The map fades in: in a dungeon whose map you have, its page comes first. No carry.
+FirstPage:
+    call InWarpMenu
+    jr   nz, .done
+    ld   a, [wMapPage]
+    and  a
+    jr   nz, .done
+    ld   a, [wPageDirty]
+    cp   PAGE_BACK
+    jr   z, .done
+    call CurrentPage
+    jr   c, .done
+    push bc
+    ld   a, c
+    dec  a
+    call PageFlags
+    pop  bc
+    ld   a, [hl]
+    and  a
+    jr   z, .done
+    ld   a, c
+    ld   [wMapPage], a
+    xor  a
+    ld   [wPageDirty], a
+    ld   a, $F8
+    ldh  [hBaseScrollY], a
+    call SetUpBar
+    call DrawPage
+.done:
+    and  a
+    ret
+
+; c: the page of the dungeon Link is in. Carry: he is in none.
+CurrentPage:
+    ld   a, [$DBA5]         ; wIsIndoor
+    and  a
+    jr   z, .none
+    ldh  a, [$FFF7]         ; hMapId
+    ld   c, COLUMN_COUNT
+    inc  a                  ; ($FF: the Color Dungeon, the last page)
+    ret  z
+    ld   c, a
+    cp   COLUMN_COUNT
+    ccf
+    ret
+.none:
+    scf
+    ret
 
 ; c: index of the warp table entry of the room Link is in when he fell into a warp hole, else 0
 HoleEntry:
@@ -839,9 +898,9 @@ PrevWarp:
 ; Start flips the map pages: the world map, then the map of each dungeon whose map you have. On a dungeon page,
 ; Left/Right go to the previous/next dungeon map you have. No carry.
 MapPages:
-    ld   a, CHECKS_ON
+    ld   a, [wDialogState]
     and  a
-    ret  z
+    jr   nz, .done          ; (without the bar: a name or a note is shown)
     ldh  a, [hJoypad]
     ld   b, a
     ld   a, [wMapPage]
@@ -850,7 +909,7 @@ MapPages:
     jr   z, .world
     and  $A0                ; a dungeon page: only B (close) and Start
 .world:
-    and  $6F                ; no location name text box on A (the bar shows the name), Start is ours
+    and  WORLD_BUTTONS      ; Start is ours; with the bar no location name text box on A (it shows the name)
     ldh  [hJoypad], a
     ld   a, [wMapPage]
     and  a
@@ -901,6 +960,8 @@ PageToWorld:
     ret  z                  ; no dungeon maps yet
     xor  a
     ld   [wMapPage], a
+    ld   a, PAGE_BACK
+    ld   [wPageDirty], a
     ld   a, $04             ; load the world map screen again
     ld   [$C16B], a
     ld   a, $01
@@ -951,6 +1012,37 @@ PageFlags:
     add  hl, de
     ld   de, $DB16
     add  hl, de
+    ret
+
+; Link's place on the page of the dungeon he is in: a blinking marker on his room (none in side view passages)
+DrawPlace:
+    call CurrentPage
+    ret  c
+    ld   a, [wMapPage]
+    cp   c
+    ret  nz
+    ldh  a, [hIsSideScrolling]
+    and  a
+    ret  nz
+    ldh  a, [hFrameCounter]
+    and  $10
+    ret  z
+    ld   a, [$DBAE]         ; wIndoorRoom: row * 8 + column
+    ld   b, a
+    and  $38
+    add  a, 16 + 6 * 8      ; (rows 5-12, all one row down for the bar)
+    ld   hl, $C000
+    ldi  [hl], a
+    ld   a, b
+    and  $07
+    add  a, a
+    add  a, a
+    add  a, a
+    add  a, 8 + 6 * 8
+    ldi  [hl], a
+    ld   a, $F2
+    ldi  [hl], a
+    ld   [hl], $08          ; VRAM bank 1, palette 0
     ret
 
 ; Draw the page of dungeon [wMapPage] (bank $3C, through a far call in RAM)
@@ -1107,6 +1199,10 @@ MapBarEnd:
     ld   [wWarpMenu], a
     ret
 .open:
+    ld   a, [wMapPage]
+    and  a
+    jr   nz, .bar           ; (a dungeon page has the bar, with its name)
+    ld   [wPageDirty], a
     call InWarpMenu
     jr   nz, .bar
     ld   a, CHECKS_ON
@@ -1130,32 +1226,7 @@ MapBarEnd:
     ld   d, SHIFT_X
     call ShiftSprites
 
-    ; The bar is set up when row 0 has our attributes (after the map is loaded, it does not)
-    ld   a, $01
-    ldh  [rVBK], a
-    ld   hl, BAR_ROW2
-    call WaitVRAM
-    ld   a, [hl]
-    cp   BAR_ATTR
-    jr   z, .ready
-    ld   hl, BarGlyphs
-    ld   de, $9000
-    ld   bc, GLYPH_BYTES
-    call CopyVRAM
-    ld   hl, MarkerTile
-    ld   de, $8F20
-    ld   bc, 32
-    call CopyVRAM
-    ld   hl, BAR_ROW2
-    call FillAttrs
-    ld   hl, BAR_ROW1
-    call FillAttrs
-    ld   a, $FF
-    ld   [wBarCell], a
-.ready:
-    xor  a
-    ldh  [rVBK], a
-
+    call SetUpBar
 
     ; A dungeon page: no sprites, drawn once
     ld   a, [wMapPage]
@@ -1171,6 +1242,7 @@ MapBarEnd:
     ld   l, a
     dec  b
     jr   nz, .hide
+    call DrawPlace
     ld   a, [wPageDirty]
     and  a
     ret  z
@@ -1563,6 +1635,34 @@ ShiftSprites:
     ld   l, a
     dec  c
     jr   nz, .loop
+    ret
+
+; The bar is set up when row 0 has our attributes (after the map is loaded, it does not)
+SetUpBar:
+    ld   a, $01
+    ldh  [rVBK], a
+    ld   hl, BAR_ROW2
+    call WaitVRAM
+    ld   a, [hl]
+    cp   BAR_ATTR
+    jr   z, .ready
+    ld   hl, BarGlyphs
+    ld   de, $9000
+    ld   bc, GLYPH_BYTES
+    call CopyVRAM
+    ld   hl, MarkerTile
+    ld   de, $8F20
+    ld   bc, 32
+    call CopyVRAM
+    ld   hl, BAR_ROW2
+    call FillAttrs
+    ld   hl, BAR_ROW1
+    call FillAttrs
+    ld   a, $FF
+    ld   [wBarCell], a
+.ready:
+    xor  a
+    ldh  [rVBK], a
     ret
 
 ; Copy bc bytes from hl to VRAM de while the LCD lets us

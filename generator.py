@@ -328,7 +328,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.swords.patchSwords(rom)
     if settings.silverarrows:
         patches.swords.patchSilverArrows(rom, settings.silvernightmare)
-    if (settings.checksonmap or settings.warpmenu) and settings.overworld in ("normal", "nodungeons"):
+    map_pages = settings.overworld == "normal" or settings.overworld == "nodungeons" and bool(settings.checksonmap or settings.warpmenu)
+    if map_pages:
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, warps=settings.warpmenu or None,
                                   notes=bool(settings.mapnotes), skip_fishing=bool(settings.skipfishing))
     if settings.checksleft:
@@ -491,7 +492,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.itembar.addItemBar(rom, settings.itembar, bool(settings.itembuttons or settings.dashbutton), settings.dashbutton, bool(settings.pseudoboots),
                                    bool(settings.gearcolors), 4 if settings.swords4 else 2,
                                    'keysanity' in (settings.dungeon_keys, settings.nightmare_keys), settings.dungeon_keys == 'keysanity', bool(settings.checksleft),
-                                   doors, bool(settings.checksonmap or settings.warpmenu))
+                                   doors, map_pages)
     chest_entries = []
     if settings.chestcolors:
         chest_entries = patches.chestcolors.chestColors(rom, item_list)
