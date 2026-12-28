@@ -9,7 +9,7 @@ _KEYS = re.compile(r"\{\d+x(KEY\d)\}")  # FOUND's repr
 # One door that the logic has as more than one connection: the places next to it
 _DOORS = {
     "D3 South Key Room": "D3 south", "D3 South Key Room Key": "D3 south", "D3 West Key Room": "D3 west", "D3 West Key Room Key": "D3 west",
-    "D5 Before Miniboss": "D5 miniboss", "D6 Before Miniboss": "D6 first", "D8 Before Central Keyblock": "D8 center",
+    "D5 Before Miniboss": "D5 miniboss", "D6 Before Miniboss": "D6 first", "D6 Statue Stairs Revealed": "D6 first", "D8 Before Central Keyblock": "D8 center",
 }
 
 

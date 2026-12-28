@@ -500,6 +500,17 @@ class ItemPool:
                     self.add(pick)
                     required_item_count -= 1
 
+        if logic.world_setup.doors:  # (as many small keys as the dungeon has locks)
+            import doorrando
+            for n, count in doorrando.ORIGINAL_LOCKS.items():
+                more = logic.world_setup.doors.locks(n) - count
+                for _ in range(more):
+                    if not self.__replaceJunk(settings, f"KEY{n}", (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, MEDICINE, RUPEES_20, RUPEES_50, SEASHELL)):
+                        raise RuntimeError("No room in the item pool for the keys")
+                if more < 0:
+                    self.remove(f"KEY{n}", -more)
+                    self.add(RUPEES_20, -more)
+
         if settings.dungeon_keys == 'removed':
             for n in range(9):
                 item_name = f"KEY{n}"

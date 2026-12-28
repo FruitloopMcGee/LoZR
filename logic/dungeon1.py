@@ -1,10 +1,14 @@
 from .requirements import *
 from .location import Location
 from locations.all import *
+from doorrando import KEY, BOMB, KILL_ROOMS
 
 
 class Dungeon1:
     def __init__(self, options, world_setup, r):
+        if getattr(world_setup, "doors", None) and 1 in world_setup.doors.kinds:
+            self.__doorRando(options, world_setup, r)
+            return
 
         # locations
         entrance = Location("D1 Entrance", dungeon=1)
@@ -103,6 +107,141 @@ class Dungeon1:
         self.entrance = entrance
         self.final_room = instrument
 
+    def __doorRando(self, options, world_setup, r):
+        """Door rando (doorrando.py): the same dungeon room by room, with the doors the seed picked"""
+        doors = world_setup.doors
+        rooms = []
+
+        def room(name, *items):
+            rooms.append(Location(name, dungeon=1).add(*items))
+            return rooms[-1]
+
+        def beaten(number):
+            if number == 0x116:
+                return OR(r.enemy_requirements["HARDHAT_BEETLE"], r.push_hardhat) # (into the pits)
+            return need(*(r.enemy_requirements[enemy] for enemy in KILL_ROOMS[1][number]))
+
+        def need(*requirements):
+            requirements = [requirement for requirement in requirements if requirement is not None]
+            return AND(*requirements) if len(requirements) > 1 else requirements[0] if requirements else None
+
+        miniboss, boss = r.miniboss_requirements[world_setup.miniboss_mapping[0]], r.boss_requirements[world_setup.boss_mapping[0]]
+
+        entrance = room("D1 Entrance")
+        hardhats = room("D1 Hardhat Room")
+        gels = room("D1 Hiding Gel Room")
+        button = room("D1 Button Room")
+        stalfos = room("D1 Stalfos Room")
+        cracked_pits = room("D1 Cracked Pit Room")
+        main_room = room("D1 Main Area")
+        north_room = room("D1 North Room")
+        beetles = room("D1 Spiked Beetle Room")
+        ledge_room = room("D1 Before Key Block")      # 0x109: from the door to the pit
+        keyblock = room("D1 Across The Pit")
+        fenced_walkway = room("D1 Fenced Area")
+        bombable_room = room("Bombable Wall Room")
+        east_room = room("D1 East Area")
+        chest_room = room("D1 Three Of A Kind Room")
+        miniboss_room = room("D1 Miniboss")
+        fourblade_room = room("D1 After Miniboss")
+        boss_room = room("D1 Boss Room")
+        boss_basement = room("D1 Boss Basement")
+        before_a_passage = room("D1 Passage Spawn")
+        after_a_passage = room("D1 Feather Room")
+
+        # the checks
+        button.connect(room(None, DungeonChest(0x113)), back=False) # small key
+        gels.connect(room(None, DungeonChest(0x115)), back=False) # compass
+        hardhats.connect(room(None, DroppedKey(0x116)), beaten(0x116), back=False) # small key
+        entrance_chest3 = room(None, DungeonChest(0x114)) # map
+        stalfos.connect(entrance_chest3, beaten(0x114), back=False)
+        main_room.connect(room(None, DungeonChest(0x10E)), back=False) # small key
+        main_room.connect(room(None, DungeonChest(0x10D)), OR(r.enemy_requirements["MINI_MOLDORM"], SHIELD), back=False) # 20 rupees
+        fenced_walkway.connect(room(None, DungeonChest(0x108)), back=False) # nightmare key
+        bombable_room.connect(room(None, DungeonChest(0x10C)), back=False) # seashell
+        after_a_passage.connect(room(None, DungeonChest(0x11D)), back=False) # feather
+        chest_room.connect(room(None, DungeonChest(0x10A)), beaten(0x10A), back=False) # stone beak
+        instrument = room("D1 Instrument Room", Instrument(0x102)) # full moon cello
+        boss_room.connect((room(None, HeartContainer(0x106)), instrument), boss, back=False)
+
+        # inside the rooms
+        stalfos.connect(main_room, back=False) # the revolving door
+        ledge_room.connect(keyblock, FEATHER)
+        beetles.connect(before_a_passage, r.enemy_requirements["SPIKED_BEETLE"], back=None)
+        before_a_passage.connect(after_a_passage)
+        east_room.connect(miniboss_room, FEATHER, back=AND(FEATHER, miniboss))
+        miniboss_room.connect(entrance, miniboss, back=False) # miniboss portal
+        miniboss_room.connect(fourblade_room, miniboss, back=None)
+        fourblade_room.connect(boss_room, NIGHTMARE_KEY1, back=boss)
+        boss_room.connect(boss_basement, back=False)
+        boss_basement.connect(fourblade_room)
+        crystals = SWORD if options.bowwow == "normal" else FEATHER # in the main room at the way to the cracked pits (pits in good boy mode)
+
+        # the doorways: {(room, room right of it or below it): (what they are in the logic, what the way takes besides its door, and back)}
+        ways = {
+            (0x103, 0x104): (beetles, north_room, None, None),
+            (0x104, 0x107): (north_room, main_room, None, None),
+            (0x109, 0x10F): (ledge_room, main_room, None, None),
+            (0x10A, 0x110): (chest_room, east_room, None, None),
+            (0x10C, 0x10D): (bombable_room, main_room, None, None),
+            (0x10F, 0x110): (main_room, east_room, None, None),
+            (0x10D, 0x112): (main_room, cracked_pits, crystals, crystals),
+            (0x112, 0x113): (cracked_pits, button, None, None),
+            (0x113, 0x114): (button, stalfos, None, None),
+            (0x113, 0x117): (button, entrance, None, None),
+            (0x116, 0x117): (hardhats, entrance, None, None),
+            (0x115, 0x116): (gels, hardhats, None, None),
+        }
+        # a lock takes 1 more key than the other locks Link can use one on before it (with every item)
+        locks = [(way[0], way[1]) for key, way in ways.items() if doors.kind(1, *key) == KEY] + [(keyblock, fenced_walkway)]
+        links = [(a, b) for a in rooms for b, _ in a.connections]
+        for a, b in [way[:2] for way in ways.values()] + [(keyblock, fenced_walkway)]:
+            links += [(a, b), (b, a)]
+
+        def keysFor(lock):
+            seen, count, todo = {entrance}, set(), [entrance]
+            while todo:
+                at = todo.pop()
+                for a, b in links:
+                    if a is not at or lock in ((a, b), (b, a)):
+                        continue
+                    count.update(n for n, other in enumerate(locks) if other in ((a, b), (b, a)))
+                    if b not in seen:
+                        seen.add(b)
+                        todo.append(b)
+            return len(count) + 1
+
+        for (a, b), (first, second, there, back) in ways.items():
+            kind = doors.kind(1, a, b)
+            door = FOUND(KEY1, keysFor((first, second))) if kind == KEY else r.bomb_wall if kind == BOMB else None
+            first.connect(second, need(door, there, beaten(a) if doors.shut(1, a, a, b) else None), back=False)
+            second.connect(first, need(door, back, beaten(b) if doors.shut(1, b, a, b) else None), back=False)
+        keyblock.connect(fenced_walkway, FOUND(KEY1, keysFor((keyblock, fenced_walkway))))
+
+        # owl statues
+        if options.owlstatues == "both" or options.owlstatues == "dungeon":
+            north_room.connect(room(None, OwlStatue(0x104)), STONE_BEAK1, back=False) # hint
+            beetles.connect(room(None, OwlStatue(0x103)), STONE_BEAK1, back=False) # hint
+            chest_room.connect(room(None, OwlStatue(0x10A)), STONE_BEAK1, back=False) # hint
+        # normal
+        if options.logic != "casual":
+            stalfos.connect(entrance_chest3, AND(OR(r.enemy_requirements["STALFOS_EVASIVE"], r.shield_bump), r.enemy_requirements["KEESE"]), back=False)
+            beetles.connect(before_a_passage, OR(r.enemy_requirements["SPIKED_BEETLE"], r.shield_bump), back=None)
+        # hard
+        if options.logic == 'hard' or options.logic == 'glitched' or options.logic == 'hell':
+            stalfos.connect(entrance_chest3, r.enemy_requirements["KEESE"], back=False) # make stalfos jump into when you press A or B button
+        # glitched
+        if options.logic == 'glitched' or options.logic == 'hell':
+            main_room.connect(fenced_walkway, AND(r.wall_clip, r.super_jump_feather)) # wall clip, hop over the pit and superjump over the keyblock
+            east_room.connect(miniboss_room, OR(r.damage_boost, r.pit_buffer_itemless), back=AND(r.pit_buffer_itemless, miniboss)) # itemless pit buffer
+        # hell
+        if options.logic == 'hell':
+            ledge_room.connect(keyblock, r.boots_bonk) # boots bonk off wall to cross 1-tile pit by hardhat
+            ledge_room.connect(keyblock, r.damage_boost, back=False) # damage boost off the hardhat to cross the pit
+            beetles.connect(before_a_passage, SWORD, back=None) # keep slashing the spiked beetles until 1 pixel at a time they move into the pit and fall
+
+        self.entrance = entrance
+        self.final_room = instrument
 
 class NoDungeon1:
     def __init__(self, options, world_setup, r):

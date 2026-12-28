@@ -112,6 +112,11 @@ def emptyChecks(logic, settings, rnd):
             rnd.choice(spots).item = item
         return bool(spots)
 
+    def keys(key):
+        """The most small keys the dungeon takes"""
+        dungeon = int(key[3:])
+        return max(KEYRING_SIZE[dungeon], logic.world_setup.doors.locks(dungeon) if logic.world_setup.doors and dungeon in logic.world_setup.doors.kinds else 0)
+
     rupees = [(spot, spot.item) for spot, _ in changes if spot.item.startswith("RUPEES_") or spot.item == MAX_RUPEES]
     BUY.paid = True  # (rupees are no matter yet)
     try:
@@ -168,7 +173,7 @@ def emptyChecks(logic, settings, rnd):
         if not shut and kept == [spot.item for spot, _ in left]:
             break
     while True:  # (a spare key back for each dungeon where Link could use them on the wrong doors, and get stuck)
-        stuck = KeyOrder(logic).stuck()
+        stuck = {key: at for key, at in KeyOrder(logic).stuck().items() if sum(spot.item == key for spot in logic.iteminfo_list) < keys(key)}
         if not stuck:
             break
         for key, at in stuck.items():

@@ -291,6 +291,8 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description='Randomize where your starting house is located'),
             Setting('dungeonshuffle', 'Entrances', 'u', 'Dungeon shuffle', default=False,
                 description='Randomizes the dungeon that each dungeon entrance leads to'),
+            Setting('doorrando', 'Entrances', '_z', 'Door rando (test)', default=False,
+                description='Tail Cave: random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten.'),
             Setting('entranceshuffle', 'Entrances', 'E', 'Entrance randomizer', options=[("none", '', "Default"), ("simple", 's', "Simple"), ("split", 'S', "Split"), ("mixed", 'm', "Mixed"), ("wild", 'w', "Wild"), ("chaos", "c", "Chaos"), ("insane", 'i', "Insane"), ("madness", 'M', "Madness")], default='none',
                 description="""Randomizes where overworld entrances lead to.
 [Simple] Single entrance caves that contain items are randomized.
@@ -680,6 +682,8 @@ X, Y, L and R need the extra item buttons.''',
             dis("bosssouls", True, False, "Dungeon dive has no room for boss souls")
             if (self.itempool == "pain") & (self.owlstatues == ""):
                 req("accessibility", "goal", "Dungeon dive with Path of pain has too few rupees for all accessibility")
+        if self.overworld != "normal":
+            req("doorrando", False, "Door rando needs the normal overworld")
         if self.overworld == "nodungeons":
             dis("owlstatues", "dungeon", "", "No dungeons does not work with owl statues in dungeons")
             dis("owlstatues", "both", "overworld", "No dungeons does not work with owl statues in dungeons")

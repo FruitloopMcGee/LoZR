@@ -19,6 +19,7 @@ import patches.pickups
 import patches.traps
 import patches.nothing
 import patches.runstats
+import patches.doors
 import patches.trees
 import patches.stalfos
 import patches.sprites
@@ -268,6 +269,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     elif settings.overworld == 'random':
         patches.overworld.patchOverworldTilesets(rom)
         mapgen.store_map(rom, logic.world.map)
+    if logic.world_setup.doors:
+        patches.doors.addDoors(rom, logic.world_setup.doors)
     if settings.dungeon_keys == 'removed':
         patches.dungeon.removeKeyDoors(rom)
     if settings.nightmare_keys == 'removed':

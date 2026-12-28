@@ -14287,6 +14287,11 @@ RoomLocked:
     and  a
     ret
 .fight:
+    bit  1, b               ; a room with a chest for it that shuts as well (patches/doors.py): not once it was done
+    jr   nz, .mask
+    call EventDone
+    jr   nz, .done
+.mask:
     ld   a, [$C18A]         ; wShutterDoorsMask: shutters not opened yet: they shut once Link is in (locked from the
     and  a                  ; start, not free first then dragged back)
     scf

@@ -1334,6 +1334,15 @@ var options =
   "default": false
  },
  {
+  "key": "doorrando",
+  "category": "Entrances",
+  "short_key": "_z",
+  "label": "Door rando (test)",
+  "description": "Tail Cave: random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
   "key": "entranceshuffle",
   "category": "Entrances",
   "short_key": "E",
