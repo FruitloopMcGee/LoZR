@@ -4,9 +4,10 @@ such a doorway is between, Cut.way puts the seed's door there. With the game's o
 import re
 
 import doorrando
+from locations.keyLocation import KeyLocation
 from logic.location import Location
 from logic.requirements import *
-from logic.doorkinds import KEY, BOMB, OPEN
+from logic.doorkinds import KEY, BOMBABLE, OPEN
 
 _KEY = re.compile(r"\{(\d+)x(KEY\d)\}")
 OWN = "OWN"
@@ -85,7 +86,7 @@ class Cut:
             requirement = self.__remove(self[first], self[second])
         doorway = (a, b) if any(doorway[:2] == (a, b) for doorway in self.doorways) else (b, a)
         kind = self.doors.kind(self.number, *doorway)
-        requirement = need(requirement, self.r.bomb_wall if kind == BOMB else None, puzzle if kind == OPEN else None,
+        requirement = need(requirement, self.r.bomb_wall if kind == BOMBABLE else None, puzzle if kind == OPEN else None,
                            self.kills[a] if self.doors.shut(self.number, a, *doorway) else None)
         if requirement is False:
             return
@@ -146,3 +147,68 @@ def cutDungeon(dungeon, number, options, world_setup, r):
         cut = Cut(dungeon, number, options, world_setup, r)
         doorrando.DUNGEONS[number].cut(cut, options, r)
         cut.done()
+
+
+class _Everything(dict):
+    """Every item, but only the events (KeyLocation: a switch, a room cleared) and small keys that are put in"""
+    def __init__(self, events, more):
+        super().__init__(more)
+        self.events = events
+
+    def get(self, item, default=0):
+        return super().get(item, default) if item in self.events else 99
+
+    def __contains__(self, item):
+        return self.get(item, 0) > 0
+
+
+def _spots(start, events, key, keys):
+    """How many checks of the dungeon Link gets to with every item, but this many small keys"""
+    inventory = _Everything(events | {key, key + "_USED"}, {key: keys} if keys else {})
+    seen, count, waiting, more = {start}, sum(type(item) is not KeyLocation for item in start.items), list(start.connections), True
+    while more:
+        more, still = False, []
+        for place, requirement in waiting:
+            if place in seen or place.dungeon != start.dungeon:
+                continue
+            if requirement is None or (requirement in inventory if isinstance(requirement, str) else requirement.test(inventory)):
+                seen.add(place)
+                more = True
+                still += place.connections
+                for item in place.items:
+                    if type(item) is KeyLocation:
+                        event = item.item or item.OPTIONS[0]
+                        inventory[event] = super(_Everything, inventory).get(event, 0) + 1
+                    else:
+                        count += 1
+            else:
+                still.append((place, requirement))
+        waiting = still
+    return count
+
+
+def keysFit(options, world_setup):
+    """fits(dungeon, doors) for doorrando.pick: is there always a check in reach for the next small key, if they stay in their dungeon?"""
+    import patches.enemizer
+    from logic import dungeon1, dungeon2, dungeon3, dungeon4, dungeon5, dungeon6, dungeon7, dungeon8, dungeonColor
+    dungeons = (dungeonColor.DungeonColor, dungeon1.Dungeon1, dungeon2.Dungeon2, dungeon3.Dungeon3, dungeon4.Dungeon4, dungeon5.Dungeon5,
+                dungeon6.Dungeon6, dungeon7.Dungeon7, dungeon8.Dungeon8)
+    if options.dungeon_keys in ("keysanity", "removed") or options.logic == "nologic":
+        return lambda number, doors: True
+    r = RequirementsSettings(options)
+
+    def fits(number, doors):
+        before, world_setup.doors = world_setup.doors, doors
+        try:
+            start = dungeons[number](options, world_setup, patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), number)).entrance
+        finally:
+            world_setup.doors = before
+        events = {item.item or item.OPTIONS[0] for place in seen_places(start, number) for item in place.items if type(item) is KeyLocation}
+        key, locks = "KEY%d" % number, doors.locks(number)
+        everything = _spots(start, events, key, locks)
+        for keys in range(1 if options.keyrings else locks):
+            spots = _spots(start, events, key, keys)
+            if spots <= keys and spots < everything:
+                return False
+        return True
+    return fits

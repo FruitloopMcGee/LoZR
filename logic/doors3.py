@@ -1,2 +1,85 @@
 """Door rando in Key Cavern (doorrando.py)."""
-DOORWAYS = []  # (not yet)
+from logic.requirements import *
+from logic.doorkinds import OPEN, KEY, BOMBABLE
+
+DOORWAYS = [
+    (0x141, 0x142, "h", 3, 3, BOMBABLE),
+    (0x142, 0x143, "h", 2, 2, OPEN),
+    (0x143, 0x147, "v", 4, 4, OPEN),
+    (0x147, 0x14B, "v", 3, 3, BOMBABLE),
+    (0x148, 0x149, "h", 4, 4, OPEN),
+    (0x14A, 0x14B, "h", 3, 3, BOMBABLE),
+    (0x14A, 0x14D, "v", 4, 4, OPEN),
+    (0x14C, 0x14E, "v", 6, 6, OPEN),
+    (0x14E, 0x14F, "v", 6, 6, OPEN),
+    (0x14F, 0x150, "h", 3, 3, OPEN),
+    (0x14F, 0x151, "v", 6, 6, OPEN),
+    (0x151, 0x152, "v", 4, 4, OPEN),
+    (0x152, 0x153, "h", 3, 3, OPEN),
+    (0x154, 0x156, "v", 4, 4, KEY),
+    (0x155, 0x156, "h", 3, 3, KEY),
+    (0x156, 0x157, "h", 3, 3, KEY),
+    (0x156, 0x158, "v", 4, 4, KEY),
+    (0x15B, 0x15C, "h", 3, 3, OPEN),
+]
+KILL_ROOMS = (0x141, 0x142, 0x143, 0x14D, 0x14F, 0x154, 0x155, 0x156, 0x158, 0x15B, 0x15C)
+ORIGINAL_KILL_ROOMS = (0x143, 0x14F, 0x15C)
+OTHER_LOCKS = 4  # the key blocks on the way to the boss
+MAX_LOCKS = 8
+
+
+def cut(c, options, r):
+    enemy = r.enemy_requirements
+    pairodd = OR(enemy["PAIRODD"], BOOMERANG)  # (as in the own logic of these two rooms)
+    c.kills = {
+        0x141: enemy["BOUNCING_BOMBITE"], 0x142: AND(enemy["HIDING_ZOL"], enemy["MOBLIN"]), 0x143: AND(enemy["HIDING_ZOL"], enemy["TIMER_BOMBITE"]),
+        0x14D: enemy["HIDING_ZOL"], 0x14F: enemy["HIDING_ZOL"], 0x154: AND(enemy["STALFOS_AGGRESSIVE"], enemy["MOBLIN"]),
+        0x155: AND(enemy["HIDING_ZOL"], pairodd), 0x156: AND(enemy["HIDING_ZOL"], enemy["GEL"]),
+        0x158: AND(enemy["HIDING_ZOL"], enemy["MOBLIN"], pairodd), 0x15B: enemy["KEESE"], 0x15C: enemy["PAIRODD"],
+    }
+    # places that span rooms: the first name keeps 0x152, 0x14C, 0x149 (with 0x14A, 0x146 and 0x147), 0x14B
+    entrance, stairs, main, pit = "D3 Entrance", "D3 Near 1st Staircase", "D3 Main Area", "D3 Bombable Wall Room"
+    crossroads, slime, bombites = "D3 Key Door Crossroads", "D3 Slime Room", "D3 Bouncing Bombite Room"
+    vacuum = c.split(entrance, "D3 Vacuum Room", ["0x153"])  # 0x153
+    stalfos = c.split(stairs, "D3 Two Stalfos Room", [slime, "0x14E"])  # 0x14E
+    zols = c.split(main, "D3 Five Zols Room", ["D3 East Key Room", "0x14D"])  # 0x14D
+    north = c.split(pit, "D3 Bombable Wall Room North", [])  # 0x14B, in its other doorway: two doors to the same place are two locks
+    north.connect(c[pit])
+
+    if c.doors.kind(3, 0x141, 0x142) != BOMBABLE:  # (else as in the game: it can be opened from the walkway too)
+        c.way(0x141, 0x142, bombites, "D3 Three Zol, Stalfos Room", None, None)
+    c.way(0x143, 0x142, "D3 Timer Bombite Room", "D3 Three Zol, Stalfos Room", None, None)
+    c.way(0x143, 0x147, "D3 Timer Bombite Room", main, None, None)
+    c.way(0x14A, 0x14B, main, pit, None, None)
+    c.way(0x147, 0x14B, main, north, None, None)
+    c.way(0x149, 0x148, main, "D3 Two Zol, Two Pairodd Room", None, None, puzzle=AND(enemy["ZOL"], enemy["GEL"]))
+    c.way(0x14A, 0x14D, main, zols, None, None)
+    c.way(0x14C, 0x14E, stairs, stalfos, None, None)
+    c.way(0x14E, 0x14F, stalfos, slime, None, None)
+    c.way(0x14F, 0x150, slime, "D3 Stalfos Pedestal Room", None, None)
+    c.way(0x14F, 0x151, slime, "D3 After Pot Door", None, None)
+    c.way(0x152, 0x151, entrance, "D3 After Pot Door", None, None, puzzle=POWER_BRACELET)
+    c.way(0x152, 0x153, entrance, vacuum, None, None)
+    c.way(0x156, 0x154, crossroads, "D3 North Key Room", None, None, keys=8)
+    c.way(0x156, 0x157, crossroads, "D3 East Key Room", None, None, keys=4)
+    c.way(0x15C, 0x15B, "D3 Three Pairodd Room", "D3 Room Before Boss", None, None)
+    own = options.dungeon_keys == ''
+    for room, name in ((0x155, "D3 West Key Room"), (0x158, "D3 South Key Room")):
+        c.way(0x156, room, crossroads, name, None, None, keys=9 if own else 8)
+        if own:  # In the game the room gives the key for its door back. With other doors its key can be any item
+            key = c[name + " Key"]
+            c.drop(crossroads, key)
+            c.drop(name, name + " Cleared")
+            if c.original:
+                kill, _ = c.drop(name, key)
+                c[name].connect(key, kill, back=False)
+                c.through(0x156, room, crossroads, key, kill, keys=1)
+            else:
+                key.items[0].forced_item = None
+    if own and not c.original:
+        c.dungeon.spot_rooms = {}
+    # the key blocks
+    c.lock(main, "D3 Boss Path 1", keys=5, keys_back=4)
+    c.lock("D3 Boss Path 1", "D3 Boss Path 2", keys=6, keys_back=3)
+    c.lock("D3 Boss Path 2", "D3 Boss Path 3", keys=7, keys_back=2)
+    c.lock("D3 Boss Path 3", "D3 Boss Path 4", keys=8, keys_back=1)

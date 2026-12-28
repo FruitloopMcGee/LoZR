@@ -454,7 +454,11 @@ class ItemPool:
             required_items = {SWORD: 1, BOW if rnd.uniform(0, 100) < 50 else BOOMERANG: 1, MAGIC_POWDER: 1}
             for dungeon in logic.world_setup.dungeon_chain:
                 if isinstance(dungeon, int):
-                    self.add(f"KEY{dungeon}", key_counts[dungeon])
+                    keys, doors = key_counts[dungeon], logic.world_setup.doors
+                    if doors and dungeon in doors.kinds:  # (as many as the dungeon has locks)
+                        keys = doors.locks(dungeon)
+                        required_item_count -= keys - key_counts[dungeon]
+                    self.add(f"KEY{dungeon}", keys)
                     self.add(f"NIGHTMARE_KEY{dungeon}")
                     self.add(f"MAP{dungeon}")
                     self.add(f"COMPASS{dungeon}")
@@ -502,13 +506,14 @@ class ItemPool:
                     self.add(pick)
                     required_item_count -= 1
 
-        if logic.world_setup.doors:  # (as many small keys as the dungeon has locks)
+        if logic.world_setup.doors and settings.overworld != "dungeonchain":  # (as many small keys as the dungeon has locks)
             import doorrando
             for n in logic.world_setup.doors.kinds:
                 more = logic.world_setup.doors.locks(n) - doorrando.ORIGINAL_LOCKS[n]
                 for _ in range(more):
                     if not self.__replaceJunk(settings, f"KEY{n}", (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, MEDICINE, RUPEES_20, RUPEES_50, SEASHELL)):
-                        raise RuntimeError("No room in the item pool for the keys")
+                        self.removeRupee()
+                        self.add(f"KEY{n}")
                 if more < 0:
                     self.remove(f"KEY{n}", -more)
                     self.add(RUPEES_20, -more)

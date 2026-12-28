@@ -1,7 +1,7 @@
 from .requirements import *
 from .location import Location
 from locations.all import *
-from .doorkinds import KEY, BOMB
+from .doorkinds import KEY, BOMBABLE
 
 
 class Dungeon1:
@@ -215,7 +215,7 @@ class Dungeon1:
 
         for (a, b), (first, second, there, back) in ways.items():
             kind = doors.kind(1, a, b)
-            door = FOUND(KEY1, keysFor((first, second))) if kind == KEY else r.bomb_wall if kind == BOMB else None
+            door = FOUND(KEY1, keysFor((first, second))) if kind == KEY else r.bomb_wall if kind == BOMBABLE else None
             first.connect(second, need(door, there, beaten(a) if doors.shut(1, a, a, b) else None), back=False)
             second.connect(first, need(door, back, beaten(b) if doors.shut(1, b, a, b) else None), back=False)
         keyblock.connect(fenced_walkway, FOUND(KEY1, keysFor((keyblock, fenced_walkway))))

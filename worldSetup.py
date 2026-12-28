@@ -305,10 +305,12 @@ class WorldSetup:
             self.medicine_price = patches.shop.pickMedicinePrice(rnd, settings.shopprices)
         if settings.doorrando:
             import doorrando
+            import logic.doors
+            fits = logic.doors.keysFit(settings, self)
             if self.dungeon_chain is None:
-                self.doors = doorrando.pick(rnd, settings)
+                self.doors = doorrando.pick(rnd, settings, fits=fits)
             else:  # (only its own: a generated dungeon can be in the rooms of one that is not in the chain)
-                self.doors = doorrando.pick(rnd, settings, [dungeon for dungeon in self.dungeon_chain if isinstance(dungeon, int)])
+                self.doors = doorrando.pick(rnd, settings, [dungeon for dungeon in self.dungeon_chain if isinstance(dungeon, int)], fits)
 
     def _buildDungeonChain(self, settings, rnd):
         chainlength = int(settings.dungeonchainlength)

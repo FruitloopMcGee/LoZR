@@ -1,13 +1,13 @@
 """Door rando in Tail Cave (doorrando.py). Its logic is in logic/dungeon1.py."""
 from logic.requirements import *
-from logic.doorkinds import OPEN, KEY, BOMB
+from logic.doorkinds import OPEN, KEY, BOMBABLE
 
 DOORWAYS = [
     (0x103, 0x104, "h", 2, 2, OPEN),
     (0x104, 0x107, "v", 4, 4, KEY),
     (0x109, 0x10F, "v", 6, 6, OPEN),
     (0x10A, 0x110, "v", 4, 4, OPEN),
-    (0x10C, 0x10D, "h", 3, 3, BOMB),
+    (0x10C, 0x10D, "h", 3, 3, BOMBABLE),
     (0x10F, 0x110, "h", 3, 3, KEY),
     (0x10D, 0x112, "v", 4, 4, OPEN),
     (0x112, 0x113, "h", 3, 3, OPEN),

@@ -1,6 +1,6 @@
 """Door rando in Bottle Grotto (doorrando.py)."""
 from logic.requirements import *
-from logic.doorkinds import OPEN, KEY, BOMB
+from logic.doorkinds import OPEN, KEY
 
 DOORWAYS = [
     (0x120, 0x121, "h", 3, 3, KEY),
