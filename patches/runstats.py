@@ -22,37 +22,47 @@ FOUND = STATS + 0x70     # 3 bytes for each line of TIMED: seconds (bit 7: there
 KILLED = 0xCE5D          # (the game uses none of $C5E0-$CE7F) enemies beaten in this frame
 KILL_STUB = 0x009A       # bank 0, after the call of Watch
 NAMES = ("ROOMS", "JUMPS", "BONKS", "WARPS", "LOADS", "KILLS", "HURT", "REVIVES", "FALLS", "SWINGS", "RUPEES_FOUND", "RUPEES_SPENT",
-         "BOMBS", "ARROWS", "POWDER")
+         "BOMBS", "ARROWS", "POWDER", "TRAP_HURT", "AMBUSHES", "RUPOORS", "ROBBED", "MINUS")
+LOST = 0xCE5C            # ... health units Link lost in this frame
+LOST_STUB = 0x00A7
+FROZEN_TIME, REVERSED_TIME, LOCKED_TIME = STATS + 0x140, STATS + 0x144, STATS + 0x148  # as MENU_TIME
+OWED = STATS + 0x14C     # health units the traps are still to take
 COUNTER = {name: COUNTERS + n * 3 for n, name in enumerate(NAMES)}
 
-DUNGEONS = {1: "Tail Cave", 2: "Bottle Grotto", 3: "Key Cavern", 4: "Angler's Tunnel", 5: "Catfish's Maw", 6: "Face Shrine",
+DUNGEONS = {1: "Tail Cave", 2: "Bottle Grotto", 3: "Key Cavern", 4: "Angler Tunnel", 5: "Catfish's Maw", 6: "Face Shrine",
             7: "Eagle's Tower", 8: "Turtle Rock", 0: "Color Dungeon"}
 BOSS_FLAGS = {1: (0xD906, 0x20), 2: (0xD92B, 0x20), 3: (0xD95A, 0x20), 4: (0xD966, 0x20), 5: (0xD985, 0x20), 6: (0xD9BC, 0x20),
               7: (0xDA2E, 0x20), 8: (0xDA34, 0x20), 0: (0xDDE1, 0x10)}
 
 
+def trapConstants():
+    """For patches/traps.py, which counts what its traps do"""
+    return "".join("%s := $%04X\n" % item for item in (
+        ("S_OWED", OWED), ("S_AMBUSHES", COUNTER["AMBUSHES"]), ("S_RUPOORS", COUNTER["RUPOORS"]), ("S_ROBBED", COUNTER["ROBBED"]),
+        ("S_SPENT", COUNTER["RUPEES_SPENT"]), ("S_MINUS", COUNTER["MINUS"]), ("S_LAST_BOMBS", LAST + 8)))
+
+
 def _timed():
-    """[(name, icon (trackerData.ICONS), address, mask, at least; address None: the inventory has the item mask)]"""
+    """[(name (11 letters fit), icon (trackerData.ICONS), address, mask, at least; address None: the inventory has the item mask)]"""
     has = lambda name, icon, item: (name, icon, None, item, 0)
-    level = lambda name, icon, address, count: [("%s L-%d" % (name, n), icon, address, 0xFF, n) for n in range(1, count + 1)]
+    level = lambda name, icon, address, count: [("%s %d" % (name, n), icon, address, 0xFF, n) for n in range(1, count + 1)]
     result = level("Sword", "sword", 0xDB4E, 4) + level("Shield", "shield", 0xDB44, 2) + level("Bracelet", "bracelet", 0xDB43, 2)
-    result += [has("Bow", "bow", 5), has("Hookshot", "hookshot", 6), has("Magic Rod", "rod", 7), has("Pegasus Boots", "boots", 8),
-               has("Ocarina", "ocarina", 9), has("Roc's Feather", "feather", 0x0A), has("Shovel", "shovel", 0x0B),
-               has("Magic Powder", "powder", 0x0C), has("Bombs", "bomb", 2), has("Boomerang", "boomerang", 0x0D),
+    result += [has("Bow", "bow", 5), has("Hookshot", "hookshot", 6), has("Magic Rod", "rod", 7), has("Boots", "boots", 8),
+               has("Ocarina", "ocarina", 9), has("Feather", "feather", 0x0A), has("Shovel", "shovel", 0x0B),
+               has("Powder", "powder", 0x0C), has("Bombs", "bomb", 2), has("Boomerang", "boomerang", 0x0D),
                has("Toadstool", "toadstool", 0x0E), has("Rooster", "rooster", 0x0F),
-               ("Flippers", "flippers", 0xDB3E, 0xFF, 1), ("Silver Arrows", "silverarrows", 0xDB6D, 4, 4),
+               ("Flippers", "flippers", 0xDB3E, 0xFF, 1), ("Silver Bow", "silverarrows", 0xDB6D, 4, 4),
                ("Red Mail", "redtunic", 0xDB6D, 1, 1), ("Blue Mail", "bluetunic", 0xDB6D, 2, 2),
-               ("Wind Fish Ballad", "song1", 0xDB49, 4, 4), ("Manbo's Mambo", "song2", 0xDB49, 2, 2), ("Frog's Song", "song3", 0xDB49, 1, 1)]
+               ("Ballad", "song1", 0xDB49, 4, 4), ("Mambo", "song2", 0xDB49, 2, 2), ("Frog Song", "song3", 0xDB49, 1, 1)]
     for n, name in enumerate(("Tail", "Angler", "Face", "Bird", "Slime")):
         result.append((name + " Key", name.lower() + "key", 0xDB11 + n, 0xFF, 1))
-    for n, name in enumerate(("Full Moon Cello", "Conch Horn", "Sea Lily's Bell", "Surf Harp", "Wind Marimba", "Coral Triangle",
-                              "Evening Organ", "Thunder Drum")):
+    for n, name in enumerate(("Cello", "Conch Horn", "Sea Bell", "Surf Harp", "Marimba", "Triangle", "Organ", "Drum")):
         result.append((name, "instrument%d" % (n + 1), 0xDB65 + n, 2, 2))
     for n, name in enumerate(("Yoshi Doll", "Ribbon", "Dog Food", "Bananas", "Stick", "Honeycomb", "Pineapple", "Hibiscus", "Letter",
-                              "Broom", "Fishing Hook", "Necklace", "Scale", "Magnifying Lens")):
+                              "Broom", "Fish Hook", "Necklace", "Scale", "Lens")):
         result.append((name, "trade%d" % (n + 1), 0xDB40 if n < 8 else 0xDB7F, 1 << n % 8, 1 << n % 8))
-    for n, name in DUNGEONS.items():
-        result.append((name, "heartcontainer", BOSS_FLAGS[n][0], BOSS_FLAGS[n][1], BOSS_FLAGS[n][1]))
+    for n in DUNGEONS:
+        result.append(("Boss %d" % n if n else "Color Boss", "heartcontainer", BOSS_FLAGS[n][0], BOSS_FLAGS[n][1], BOSS_FLAGS[n][1]))
     return result
 
 
@@ -64,7 +74,7 @@ def setConstants():
     assembler.const("RUN_STATS_BANK", banks.RUN_STATS)
 
 
-assert FOUND + 3 * len(TIMED) <= 0xBE00 and len(TIMED) < 0x100
+assert FOUND + 3 * len(TIMED) <= FROZEN_TIME and COUNTERS + 3 * len(NAMES) <= MENU_TIME and len(TIMED) < 0x100
 
 WATCH = """
     jp   Watch                  ; $4000 every frame
@@ -93,7 +103,9 @@ Watch:
     jr   z, .also
     ld   hl, MAP_TIME
     cp   $07                    ; GAMEPLAY_WORLD_MAP
-    jr   nz, .noTick
+    jr   z, .also
+TRAP_TIMES
+    jr   .noTick
 .also:
     call Tick
 .noTick:
@@ -115,6 +127,7 @@ Watch:
     ld   [MODE], a
     xor  a
     ld   [KILLED], a
+    ld   [LOST], a
     jp   Remember
 .outside:
     ld   a, [MODE]
@@ -241,25 +254,33 @@ Compare:
     ld   hl, FALLS
     call nz, Count
 .noFall:
-    ld   a, [LAST + 6]          ; the damage still to take ($DB94, 8 a heart) goes down
-    ld   e, a
-    ld   a, [$DB94]
-    ld   d, a
-    ld   a, e
-    sub  d
-    jr   c, .moreHurt
+    ld   a, [LOST]              ; the health he lost, first what the traps are to take
+    and  a
+    jr   z, .hurtDone
     ld   e, a
     ld   d, $00
     ld   hl, HURT
     call CountMany
-    jr   .hurtDone
-.moreHurt:
-    cpl                         ; (a new hit, always an even number: an odd one more has lost one already. a: before - now)
-    inc  a
-    and  $01
-    ld   hl, HURT
-    call nz, Count
+    ld   hl, OWED
+    ld   a, [LOST]
+    ld   e, a
+    ld   a, [hl]
+    sub  e
+    jr   nc, .traps
+    ld   e, [hl]
+    xor  a
+.traps:
+    ld   [hl], a
+    ld   hl, TRAP_HURT
+    call CountMany
+    xor  a
+    ld   [LOST], a
 .hurtDone:
+    ld   a, [$DB94]             ; wSubtractHealthBuffer: nothing more to take (all of it, or he died)
+    and  a
+    jr   nz, .owing
+    ld   [OWED], a
+.owing:
     ld   de, LAST + 7
     ld   hl, REVIVES
     ld   a, [$DB3F]
@@ -342,8 +363,7 @@ Remember:
     ldi  [hl], a
     ld   a, [$C11C]
     ldi  [hl], a
-    ld   a, [$DB94]
-    ldi  [hl], a
+    inc  hl
     ld   a, [$DB3F]
     ldi  [hl], a
     ld   a, [$DB4D]
@@ -463,6 +483,26 @@ Table:
 """
 
 
+TRAP_TIMES = """
+    cp   $0B                    ; the traps' time goes by as in patches/traps.py TrapJoypad: in the world, no text open
+    jr   nz, .noTick
+    ld   a, [$C19F]
+    and  a
+    jr   nz, .noTick
+    ld   a, [$B900]             ; T_FREEZE, T_INVERT, T_LOCK
+    and  a
+    ld   hl, FROZEN_TIME
+    call nz, Tick
+    ld   a, [$B901]
+    and  a
+    ld   hl, REVERSED_TIME
+    call nz, Tick
+    ld   a, [$B902]
+    and  a
+    ld   hl, LOCKED_TIME
+    call nz, Tick
+"""
+
 ROLL = """
 R_SCROLL := $CD00               ; pixels rolled (2 bytes)
 R_NEXT   := $CD02               ; the next row to draw (2)
@@ -474,9 +514,12 @@ R_COUNT  := $CD09               ; how many lines R_ORDER has
 R_END    := $CD0A               ; the script is over: frames left
 R_LCDC   := $CD0B
 R_ENDS   := $CD0C
+R_PART   := $CD0D               ; of a pixel
 R_BCD    := $CD10               ; 4 bytes, and 3 of a number
 R_NUMBER := $CD14
 R_ORDER  := $CD20               ; the lines of TIMED with a time, the first one first
+
+R_CELLS  := $CD68               ; 12 cells (half a tile each: 0-9, 10 a colon, 11 a slash, 12 nothing) that end in column 18
 
 TILES_OUT := $D601              ; wDrawCommand, wDrawCommandVRAM1
 ATTRS_OUT := $DC91
@@ -493,9 +536,11 @@ Roll:
     and  a
     ld   c, $04
     jr   nz, .move
-    ldh  a, [$FFE7]             ; hFrameCounter
-    and  $01
-    ret  nz
+    ld   hl, R_PART
+    ld   a, [hl]
+    add  a, 115                 ; 0.45 pixels a frame
+    ld   [hl], a
+    ret  nc
     ld   c, $01
 .move:
     ld   hl, R_SCROLL
@@ -590,9 +635,9 @@ Start:
     call Copy
     ld   a, $01
     ldh  [$FF4F], a
-    ld   hl, Icons
+    ld   hl, Pairs
     ld   de, $8000
-    ld   bc, ICONS_SIZE
+    ld   bc, PAIRS_SIZE
     call Copy
     xor  a
     ldh  [$FF4F], a
@@ -823,7 +868,7 @@ RowScript:
     ld   a, h
     ld   [R_AT + 1], a
     ret
-.field:                         ; 20 tiles, then the kind, the last column, 2 bytes
+.field:                         ; 20 tiles, then the kind, how many digits (of all the checks), 2 bytes
     call .letters
     ldi  a, [hl]
     ld   b, a
@@ -841,10 +886,6 @@ RowScript:
     pop  hl
     ld   de, TILES_OUT + 3
     jr   .part
-.row:                           ; 20 tiles, 20 attributes
-    ld   de, TILES_OUT + 3
-    call .part
-    ld   de, ATTRS_OUT + 3
 .part:
     ld   c, 20
 .byte:
@@ -854,7 +895,8 @@ RowScript:
     dec  c
     jr   nz, .byte
     ret
-.items:
+
+.items:                         ; 3 rows each: the picture in all of them, in the middle one the name and the time
     ld   a, [R_COUNT]
     ld   e, a
     ld   a, [R_ITEM]
@@ -863,57 +905,117 @@ RowScript:
     call .at                    ; all of them: what comes next
     jp   RowScript
 .item:
+    push af
+    call Empty
+    pop  af
+    ld   b, a
     ld   hl, R_ORDER
     ld   e, a
     ld   d, $00
     add  hl, de
     ld   e, [hl]
-    push de
-    ld   l, e                   ; 80 bytes each
+    push de                     ; the line of TIMED
+    ld   l, e
     ld   h, $00
+    add  hl, hl                 ; 16 bytes each: the picture, its attributes, the name
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    ld   de, Items
+    add  hl, de
+    ldi  a, [hl]
+    ld   c, a
+    ldi  a, [hl]
+    ld   [ATTRS_OUT + 3 + 1], a
+    ld   [ATTRS_OUT + 3 + 2], a
+    push hl                     ; (its name)
+    ; the picture's 2 tiles of this row: into the 6 of its place (of 8: what left at the top is no longer there)
+    ld   a, b
+    and  $07
+    ld   b, a
+    add  a, a
+    add  a, b
+    ld   b, a                   ; 3 pairs of tiles each
+    ld   a, [R_HALF]
+    add  a, b
+    add  a, a
+    add  a, ICON_TILES
+    ld   [TILES_OUT + 3 + 1], a
+    inc  a
+    ld   [TILES_OUT + 3 + 2], a
+    dec  a
+    ld   l, a
+    ld   h, $08                 ; $8000 + 16 a tile
     add  hl, hl
     add  hl, hl
     add  hl, hl
     add  hl, hl
+    ld   a, h
+    ld   [TILES_OUT + 23], a
+    ld   a, l
+    ld   [TILES_OUT + 24], a
+    ld   a, 31
+    ld   [TILES_OUT + 25], a
+    xor  a
+    ld   [TILES_OUT + 26 + 32], a
+    ld   l, c                   ; the picture: 96 bytes
+    ld   h, $00
     ld   d, h
     ld   e, l
     add  hl, hl
-    add  hl, hl
-    add  hl, de
-    ld   de, Items
     add  hl, de
     ld   a, [R_HALF]
-    xor  $01
-    ld   [R_HALF], a
-    jr   z, .second
-    call .row
-    pop  de
-    ret
-.second:
-    ld   de, 40
+    ld   e, a
+    ld   d, $00
     add  hl, de
-    call .row
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    ld   de, Icons
+    add  hl, de
+    ld   de, TILES_OUT + 26
+    ld   c, 32
+    call .byte
+    pop  hl
+    ld   a, [R_HALF]
+    inc  a
+    ld   [R_HALF], a
+    cp   $02
+    jr   z, .middle
+    pop  de
+    cp   $03
+    ret  nz
+    xor  a
+    ld   [R_HALF], a
+    ld   hl, R_ITEM
+    inc  [hl]
+    ret
+.middle:
+    ld   de, TILES_OUT + 3 + 4
+    ld   c, 11
+    call .byte
     pop  de
     ld   a, e
     call TimeOf
     ld   d, h
     ld   e, l
-    ld   hl, R_ITEM
-    inc  [hl]
-    ld   a, $01
-    ld   [R_BLANK], a
-    ld   hl, TILES_OUT + 3 + 18 ; its time, in small digits
-    ld   b, SMALL
-    jp   Time
+    ld   b, 1
 
-; What a row shows that the run decides: b: the kind, c: its last column, de: where it is
+; What a row shows that the run decides: b: the kind, c: how many digits (of all the checks), de: where it is
 Field:
-    ld   hl, TILES_OUT + 3
-    ld   a, l
-    add  a, c
-    ld   l, a
+    ld   hl, R_CELLS
+    ld   a, 12
+.clear:
+    ldi  [hl], a
+    bit  2, l                   ; ($CD68-$CD73)
+    jr   z, .clear
+    bit  4, l
+    jr   z, .clear
+    dec  hl
     dec  b
-    jp   z, .time
+    jr   z, .time
     dec  b
     jp   z, .number
     dec  b
@@ -933,23 +1035,82 @@ Field:
     jr   z, .word
     ld   de, Yes
 .word:
+    ld   hl, TILES_OUT + 3 + 18
+.letter:
     ld   a, [de]
     and  a
     ret  z
     ldd  [hl], a
     inc  de
-    jr   .word
+    jr   .letter
 
-.time:
-    ld   b, "0" + YELLOW
-    jp   Time
+.time:                          ; seconds, minutes, hours
+    ld   a, [de]
+    and  $7F
+    call .two
+    inc  de
+    ld   a, [de]
+    call .two
+    inc  de
+    ld   a, [de]
+    ld   b, a
+    and  $0F
+    ldd  [hl], a
+    ld   a, b
+    swap a
+    and  $0F
+    jr   z, .show
+    ldd  [hl], a
+    jr   .show
+.two:
+    ld   b, a
+    and  $0F
+    ldd  [hl], a
+    ld   a, b
+    swap a
+    and  $0F
+    ldd  [hl], a
+    ld   a, 10
+    ldd  [hl], a
+    ret
+
+.show:                          ; the cells, two a tile (of VRAM bank 1), from the right
+    ld   hl, R_CELLS + 11
+    ld   de, TILES_OUT + 3 + 18
+.tile:
+    ldd  a, [hl]
+    ld   c, a
+    ldd  a, [hl]
+    ld   b, a
+    cp   12
+    jr   nz, .some
+    cp   c
+    ret  z                      ; both empty: the rest too
+.some:
+    add  a, a                   ; 13 * b + c
+    add  a, b
+    add  a, a
+    add  a, a
+    add  a, b
+    add  a, c
+    ld   [de], a
+    push hl
+    ld   hl, ATTRS_OUT - TILES_OUT
+    add  hl, de
+    ld   [hl], $08
+    pop  hl
+    dec  de
+    ld   a, l
+    cp   LOW(R_CELLS) - 1
+    jr   nz, .tile
+    ret
 
 .byte:                          ; 1 byte
     ld   a, [de]
     inc  a                      ; ($FF: the golden leaves, once Kanalet's lord was paid: 06:40B8)
-    jr   nz, .some
+    jr   nz, .leaves
     ld   a, 6
-.some:
+.leaves:
     dec  a
     ld   [R_NUMBER], a
     xor  a
@@ -1020,7 +1181,6 @@ Field:
 .write:                         ; R_BCD, from the last digit
     ld   a, [R_BCD]
     and  $0F
-    add  a, "0" + YELLOW
     ldd  [hl], a
     push hl
     ld   c, $04
@@ -1044,7 +1204,7 @@ Field:
     or   [hl]
     pop  hl
     jr   nz, .write
-    ret
+    jp   .show
 .take:
     push hl
     ld   hl, R_NUMBER
@@ -1058,59 +1218,48 @@ Field:
     pop  hl
     ret
 
-.checks:                        ; list e of patches/checkcount.py: "done/all"
+.checks:                        ; list e of patches/checkcount.py: "done/all", the slashes of a section (c digits) below each other
     push hl
-    ld   b, "0" + YELLOW
-    ld   d, "/" + YELLOW
+    push bc
+    ld   b, 0
+    ld   d, 11
     ld   hl, $4000
     ld   a, COUNT_BANK
     call Far
-    pop  hl
     ld   b, $00
-    push hl
     ld   hl, $DEDA              ; wCountText
     add  hl, bc
     ld   d, h
     ld   e, l
+    pop  bc
+    ld   b, c
     pop  hl
-.letter:
+.all:                           ; the last digits
     dec  de
     ld   a, [de]
+    cp   11
+    jr   z, .slash
     ldd  [hl], a
-    dec  c
-    jr   nz, .letter
-    ret
-
-; de: seconds, minutes, hours, hl: where the last digit goes, b: the tile of 0 (after 9: the colon)
-Time:
-    ld   a, [de]
-    and  $7F
-    call .two
-    inc  de
-    ld   a, [de]
-    call .two
-    inc  de
-    ld   a, [de]
-    call .digit
-    ld   a, [de]
-    swap a
-    and  $0F
-    ret  z
-.digit:
-    and  $0F
-    add  a, b
-    ldd  [hl], a
-    ret
-.two:
-    push af
-    call .digit
-    pop  af
-    swap a
-    call .digit
+    dec  b
+    jr   .all
+.slash:
     ld   a, b
-    add  a, 10
+    and  a
+    jr   z, .done
+    dec  b
+    ld   a, 12
     ldd  [hl], a
-    ret
+    jr   .slash
+.done:
+    ld   a, 11
+.digit:                         ; the slash, then the digits before it
+    ldd  [hl], a
+    ld   a, e
+    cp   $DA
+    jp   z, .show
+    dec  de
+    ld   a, [de]
+    jr   .digit
 """
 
 # 5 x 7 pixels each: a row a number (bit 4: the left one)
@@ -1133,57 +1282,90 @@ FONT = {
     "z": "00001F0204081F", "{": "02040408040402", "|": "04040404040404", "}": "08040402040408", "~": "00000815020000",
 }
 FONT["w"] = "0000111115150A"
-SMALL_FONT = {"0": "EAAAE", "1": "4C44E", "2": "E2E8E", "3": "E262E", "4": "AAE22", "5": "E8E2E", "6": "E8EAE", "7": "E2244", "8": "EAEAE",
-              "9": "EAE2E", ":": "04040", "B": "CACAC", "O": "EAAAE", "S": "E8E2E"}  # 3 x 5 pixels, a row a digit
-SMALL = 0xE0                     # their tiles
-YELLOW = 0x60                    # the tiles of the yellow letters after those of the white ones (their codes)
+# The numbers are half as wide: 3 x 7 pixels, a row a digit (bit 2: the left one). As the cells of the roll: a colon, a slash, nothing
+NUMBERS = ("2555552", "2622227", "6112447", "6112116", "5557111", "7446116", "3446552", "7112222", "2552552", "2553116",
+           "0220220", "1122244", "0000000")
 SKY, INK, GOLD, WHITE = (24, 72, 160), (0, 16, 56), (255, 216, 72), (255, 255, 255)
 ICON_PALETTE = {0: 1, 1: 2, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7}  # of a sprite's (trackerData.ICONS): 0 is the letters'
+ICON_TILES = 0xD0        # 8 pictures of 6 tiles
 
 
-def _letters():
-    """Color 3: the white letters, 2: the yellow ones, 1: their shadow"""
-    tiles = bytearray(16 * 0x20)
-    for color in (3, 2):
-        for code in range(0x20, 0x80):
-            rows = bytes.fromhex(FONT.get(chr(code), FONT[" "]))
+def _tile(pixels, left=0, top=0):
+    return bytes(sum((pixels[top + y][left + x] >> plane & 1) << (7 - x) for x in range(8)) for y in range(8) for plane in (0, 1))
+
+
+def _drawn(rows, wide, color, at, pixels):
+    """Color it with a shadow (1)"""
+    for value, d in ((1, 1), (color, 0)):
+        for y, row in enumerate(rows):
+            for x in range(wide):
+                if row >> (wide - 1 - x) & 1:
+                    pixels[y + d][at + x + d] = value
+
+
+class Letters:
+    """The letters the roll uses, a tile each: white (color 3) or yellow (2)"""
+    def __init__(self):
+        self.tiles, self.numbers = bytearray(16), {(" ", 0): 0}
+        rule = [[0] * 8 for _ in range(8)]
+        rule[1], rule[2] = [2] * 8, [1] * 8
+        self.rule = self._add(rule)
+
+    def _add(self, pixels):
+        self.tiles += _tile(pixels)
+        assert len(self.tiles) <= ICON_TILES * 16
+        return len(self.tiles) // 16 - 1
+
+    def get(self, c, yellow):
+        if c not in FONT:
+            c = "?"
+        key = (c, 0 if c == " " else 2 if yellow else 3)
+        if key not in self.numbers:
             pixels = [[0] * 9 for _ in range(9)]
-            for value, dx, dy in ((1, 2, 1), (color, 1, 0)):
-                for y, row in enumerate(rows):
-                    for x in range(5):
-                        if row >> (4 - x) & 1:
-                            pixels[y + dy][x + dx] = value
-            for y in range(8):
-                tiles += bytes(sum((pixels[y][x] >> plane & 1) << (7 - x) for x in range(8)) for plane in (0, 1))
-    for c, rows in SMALL_FONT.items():
-        pixels = [[0] * 9 for _ in range(9)]
-        for value, d in ((1, 1), (3 if c.isalpha() else 2, 0)):
-            for y, row in enumerate(rows):
-                for x in range(3):
-                    if int(row, 16) >> (3 - x) & 1:
-                        pixels[y + 2 + d][x + 2 + d] = value
-        for y in range(8):
-            tiles += bytes(sum((pixels[y][x] >> plane & 1) << (7 - x) for x in range(8)) for plane in (0, 1))
+            _drawn(bytes.fromhex(FONT[c]), 5, key[1], 1, pixels)
+            self.numbers[key] = self._add(pixels)
+        return self.numbers[key]
+
+    def text(self, text, yellow=False):
+        return bytes(self.get(c, yellow) for c in text)
+
+
+def _pairs():
+    tiles = bytearray()
+    for a in NUMBERS:
+        for b in NUMBERS:
+            pixels = [[0] * 9 for _ in range(9)]
+            for at, number in ((0, a), (4, b)):
+                _drawn([int(row) for row in number], 3, 2, at, pixels)
+            tiles += _tile(pixels)
     return bytes(tiles)
+
+
+def _picture(rom, name):
+    """(96 bytes, palette): the item's picture in the middle of 16 x 24 pixels, 3 rows of 2 tiles"""
+    import trackerData
+    source = [[0] * 16 for _ in range(16)]
+    for n, (tile, attributes) in enumerate(trackerData.ICONS[name]):
+        data = trackerData._tile(rom, tile & 0xFE, attributes & 0x08) + trackerData._tile(rom, tile | 1, attributes & 0x08)
+        for y in range(16):
+            for x in range(8):
+                bit = x if attributes & 0x20 else 7 - x
+                source[y][n * 8 + x] = data[y * 2] >> bit & 1 | (data[y * 2 + 1] >> bit & 1) << 1
+    xs = [x for y in range(16) for x in range(16) if source[y][x]]
+    ys = [y for y in range(16) for x in range(16) if source[y][x]]
+    dx, dy = (16 - (max(xs) - min(xs) + 1)) // 2 - min(xs), (24 - (max(ys) - min(ys) + 1)) // 2 - min(ys)
+    pixels = [[0] * 16 for _ in range(24)]
+    for y in range(16):
+        for x in range(16):
+            if source[y][x]:
+                pixels[y + dy][x + dx] = source[y][x]
+    palette = 4 if name.startswith("instrument") else ICON_PALETTE[trackerData.ICONS[name][0][1] & 7]
+    return b"".join(_tile(pixels, x, y) for y in (0, 8, 16) for x in (0, 8)), palette
 
 
 def _color(rgb):
     r, g, b = (c * 31 // 255 for c in rgb)
     return (r | g << 5 | b << 10).to_bytes(2, "little")
-
-
-def _text(text, column=0, yellow=False):
-    """A row: 20 tiles"""
-    row = bytearray(20)
-    for n, c in enumerate(text):
-        if c != " ":
-            row[column + n] = ord(c) + (YELLOW if yellow else 0)
-    return row
-
-
-def _middle(text, yellow=False):
-    assert len(text) <= 20, text
-    return _text(text, (20 - len(text)) // 2, yellow)
 
 
 def _plain(text):
@@ -1193,14 +1375,14 @@ def _plain(text):
 
 
 THANKS = (
-    ("LADXR", "daid and all the", "contributors"),
+    ("LADXR", "daid", "and contributors"),
     ("LADX-Disassembly", "the zladx team"),
     ("SameBoy", "LIJI32"),
     ("Magpie tracker", "kbranch"),
     ("RetroArch", "the libretro team"),
     ("Pyodide", "the Pyodide team"),
-    ("Link's pictures", "Linker, Zero Meaning", "Mystical, Nekoni", "Madam Materia", "LuckwurstJoe", "Techokami", "Spikey-Valentine",
-     "Thunder Wool", "MoonSuccubus", "Noelle-Holiday", "Rebecca, WildCard78", "Swordy, Jill, PK Kim", "AhziDahaka"),
+    ("Link's pictures", "AhziDahaka", "Jill", "Linker", "LuckwurstJoe", "Madam Materia", "MoonSuccubus", "Mystical", "Nekoni",
+     "Noelle-Holiday", "PK Kim", "Rebecca", "Spikey-Valentine", "Swordy", "Techokami", "Thunder Wool", "WildCard78", "Zero Meaning"),
 )
 KINDS = (
     ("Chests", ("Chest", "DungeonChest")), ("Pots, bushes", ("Pot",)), ("Enemies", ("EnemyDrop",)), ("Trees", ("tree",)),
@@ -1236,65 +1418,87 @@ def _lists(item_list, skip_fishing):
     return {name: checks for name, checks in lists.items() if checks.flags or checks.spots}
 
 
-def _script(settings, seed_name, lists):
+def _script(settings, seed_name, lists, letters):
+    """The rows. Everything starts in column 1 and ends in column 18"""
+    from patches.traps import harmKinds, DAMAGE_KIND, FREEZE_KIND, INVERT_KIND, AMBUSH_KIND, LOCK_KIND
     names = list(lists)
     out = bytearray()
 
     def blank(rows=1):
         out.extend((1, rows))
 
-    def text(text, yellow=False):
+    def row(tiles, column=1):
+        assert column + len(tiles) <= 19, tiles
         out.append(2)
-        out.extend(_middle(text, yellow))
+        out.extend(bytes(column) + tiles + bytes(20 - column - len(tiles)))
+
+    def text(text, yellow=False):
+        row(letters.text(text, yellow))
+
+    def middle(text, yellow=False):
+        assert len(text) % 2 == 0, text  # (else it is half a letter off)
+        row(letters.text(text, yellow), 10 - len(text) // 2)
 
     def head(title):
-        blank(5)
+        blank(4)
         text(title, True)
-        blank(2)
+        row(bytes([letters.rule]) * 18)
 
-    def line(label, kind, where):
-        assert len(label) <= 16
-        out.append(3)
-        out.extend(_text(label, 1))
-        out.extend((kind, 18, where & 0xFF, where >> 8))
+    def line(label, kind, where, digits=0):
         blank()
+        tiles = letters.text(label)
+        cells = {TIME: 8, CHECKS: digits * 2 + 1}.get(kind, 6)
+        assert len(label) + 1 + (cells + 1) // 2 <= 18, label
+        out.append(3)
+        out.extend(bytes(1) + tiles + bytes(19 - len(tiles)))
+        out.extend((kind, digits, where & 0xFF, where >> 8))
 
-    def count(label, name):
-        if name in lists:
-            most = len(str(len(lists[name].flags) + len(lists[name].spots))) * 2 + 1
-            if 1 + len(label) + 1 + most > 19:  # no room for both: the numbers below the name
-                out.append(2)
-                out.extend(_text(label, 1))
-                label = ""
-            line(label, CHECKS, names.index(name))
+    def counts(entries):
+        entries = [(label, name) for label, name in entries if name in lists]
+        digits = max((len(str(len(lists[name].flags) + len(lists[name].spots))) for _, name in entries), default=0)
+        for label, name in entries:
+            line(label, CHECKS, names.index(name), digits)
 
-    text("LoZR", True)
+    middle("LoZR", True)
     blank()
-    text("Link's Awakening")
+    middle("Link's Awakening")
     blank()
-    text("Randomizer")
+    middle("Randomizer")
     head("YOUR RUN")
     line("Time", TIME, 0xB001)
-    count("Checks", "all")
+    counts([("Checks", "all")])
     line("Deaths", DIGITS, 0xDB57)
     head("WHAT YOU FOUND")
     out.append(4)
     head("YOUR CHECKS")
-    for name, _ in KINDS + (("Others", ()),):
-        count(name, name)
+    counts([(name, name) for name, _ in KINDS + (("Others", ()),)])
     head("DUNGEONS")
-    for name in DUNGEONS.values():
-        count(name if len(name) <= 13 else name.split("'")[0], name)
-    head("FIGHTS AND TROUBLE")
-    line("Enemies", NUMBER, COUNTER["KILLS"])
+    counts([(name, name) for name in DUNGEONS.values()])
+    head("FIGHTS")
+    line("Enemies beaten", NUMBER, COUNTER["KILLS"])
     line("Sword swings", NUMBER, COUNTER["SWINGS"])
     line("Hearts lost", HEARTS, COUNTER["HURT"])
     line("Medicine used", NUMBER, COUNTER["REVIVES"])
     line("Falls", NUMBER, COUNTER["FALLS"])
     if settings.traps:
-        line("Traps", BYTE, 0xDAC4)
-    if settings.steal != "never":
-        line("Stole", YES, 0xDB6E)
+        kinds = harmKinds(settings) or [DAMAGE_KIND]
+        head("TRAPS")
+        line("Traps found", BYTE, 0xDAC4)
+        if DAMAGE_KIND in kinds or FREEZE_KIND in kinds or settings.trapminus:
+            line("Life lost", HEARTS, COUNTER["TRAP_HURT"])
+        if FREEZE_KIND in kinds:
+            line("Time frozen", TIME, FROZEN_TIME + 1)
+        if INVERT_KIND in kinds:
+            line("Time reversed", TIME, REVERSED_TIME + 1)
+        if LOCK_KIND in kinds:
+            line("Items locked", TIME, LOCKED_TIME + 1)
+        if AMBUSH_KIND in kinds:
+            line("Ambushes", NUMBER, COUNTER["AMBUSHES"])
+        if settings.traprupoor != "off":
+            line("Rupoors", NUMBER, COUNTER["RUPOORS"])
+            line("Rupees robbed", NUMBER, COUNTER["ROBBED"])
+        if settings.trapminus:
+            line("Minus drops", NUMBER, COUNTER["MINUS"])
     head("ON THE ROAD")
     line("Rooms", NUMBER, COUNTER["ROOMS"])
     line("Jumps", NUMBER, COUNTER["JUMPS"])
@@ -1311,28 +1515,32 @@ def _script(settings, seed_name, lists):
     line("Powder used", NUMBER, COUNTER["POWDER"])
     line("Seashells", PAIR, 0xDB41)
     line("Golden leaves", BYTE, 0xDB42)
+    if settings.steal != "never":
+        line("Stole", YES, 0xDB6E)
     head("THANK YOU")
-    for name, *who in THANKS:
+    for n, (name, *who) in enumerate(THANKS):
+        blank(2 if n else 1)
         text(name, True)
-        for line_ in who:
+        for person in who:
             blank()
-            text(line_)
-        blank(2)
+            text(person)
     head("THIS SEED")
+    blank()
     if settings.race:
         text("A race seed")
     else:
         name, code = _plain(seed_name), settings.getShortString(seed=False)
         for n in range(0, len(name), 18):
+            if n:
+                blank()
             text(name[n:n + 18])
-        blank()
+        blank(2)
         text("Settings", True)
-        blank()
         for n in range(0, len(code), 18):
-            text(_plain(code[n:n + 18]))
             blank()
+            text(_plain(code[n:n + 18]))
     blank(9)
-    text("THANKS FOR PLAYING!", True)
+    middle("THANKS FOR PLAYING", True)
     blank(8)
     out.append(5)
     return bytes(out)
@@ -1356,36 +1564,21 @@ def addRunStats(rom, settings, item_list, seed_name):
     import trackerData
     import patches.freecamera
     patches.freecamera.expandRom(rom)
-    constants = dict(COUNTER, STATS=STATS, SIGN=SIGN, MODE=MODE, ROLLED=ROLLED, NEXT_TIMED=NEXT_TIMED, LAST=LAST, MENU_TIME=MENU_TIME,
+    constants = dict(COUNTER, LOST=LOST, OWED=OWED, FROZEN_TIME=FROZEN_TIME, REVERSED_TIME=REVERSED_TIME,
+                     LOCKED_TIME=LOCKED_TIME, STATS=STATS, SIGN=SIGN, MODE=MODE, ROLLED=ROLLED, NEXT_TIMED=NEXT_TIMED, LAST=LAST, MENU_TIME=MENU_TIME,
                      MAP_TIME=MAP_TIME, FOUND=FOUND, KILLED=KILLED, TIMED_COUNT=len(TIMED), STATS_BANK=banks.RUN_STATS,
                      ROLL_BANK=banks.STATS_ROLL, COUNT_BANK=banks.STATS_COUNT)
     table = b"".join((address or 0).to_bytes(2, "little") + bytes([mask, least]) for _, _, address, mask, least in TIMED)
-    _write(rom, banks.RUN_STATS, WATCH + _db(table), constants)
+    _write(rom, banks.RUN_STATS, WATCH.replace("TRAP_TIMES\n", TRAP_TIMES if settings.traps else "") + _db(table), constants)
 
-    # The pictures of TIMED: a tile more than once only once
-    palettes = trackerData._palettes(rom)
-    tiles, icons = {}, bytearray(16)
-    def picture(name):
-        parts = []
-        for tile, attributes in trackerData.ICONS[name]:
-            key = tile & 0xFE, attributes & 0x08
-            if key not in tiles:
-                tiles[key] = len(icons) // 16
-                icons.extend(trackerData._tile(rom, key[0], key[1]) + trackerData._tile(rom, key[0] | 1, key[1]))
-            palette = 4 if name.startswith("instrument") else ICON_PALETTE[attributes & 7]
-            parts.append((tiles[key], 0x08 | palette | attributes & 0x20))
-        return parts
-    items = bytearray()
+    letters, items, icons = Letters(), bytearray(), {}
     for name, icon, *_ in TIMED:
-        assert len(name) <= 16, name
-        rows = [_text(name, 3) + bytes(20), bytearray(40)]
-        if name in DUNGEONS.values():
-            rows[1][3:7] = bytes(SMALL + list(SMALL_FONT).index(c) for c in "BOSS")
-        for n, (tile, attributes) in enumerate(picture(icon)):
-            for half in (0, 1):
-                rows[half][1 + n], rows[half][21 + n] = tile + half, attributes
-        items += rows[0] + rows[1]
-    assert len(icons) <= 0x1000
+        assert len(name) <= 11, name
+        if icon not in icons:
+            icons[icon] = (len(icons),) + _picture(rom, icon)
+        number, _, palette = icons[icon]
+        items += bytes([number, palette]) + letters.text(name).ljust(14, b"\0")
+    palettes = trackerData._palettes(rom)
     colors = _color(SKY) + _color(INK) + _color(GOLD) + _color(WHITE)
     for n in range(1, 8):
         source = palettes[next(p for p, to in reversed(ICON_PALETTE.items()) if to == n)]
@@ -1393,15 +1586,14 @@ def addRunStats(rom, settings, item_list, seed_name):
 
     lists = _lists(item_list, bool(settings.skipfishing))
     addCheckCount(rom, list(lists.values()), banks.STATS_COUNT)
-    script = _script(settings, seed_name, lists)
-    letters = _letters()
-    constants.update(YELLOW=YELLOW, SMALL=SMALL, LETTERS_SIZE=len(letters), ICONS_SIZE=len(icons))
-    word = lambda text: _db([ord(c) + YELLOW for c in reversed(text)] + [0])
-    code = ROLL + "Yes:\n" + word("Yes") + "No:\n" + word("No") + "Colors:\n" + _db(colors) + "Letters:\n" + _db(letters) + \
-        "Icons:\n" + _db(icons) + "Items:\n" + _db(items) + "Script:\n" + _db(script)
-    for c in ':0/':
-        code = code.replace('"%s" + YELLOW' % c, str(ord(c) + YELLOW))
-    _write(rom, banks.STATS_ROLL, code, constants)
+    script = _script(settings, seed_name, lists, letters)
+    pairs = _pairs()
+    word = lambda text: _db(letters.text(text[::-1], True) + b"\0")
+    words = "Yes:\n" + word("Yes") + "No:\n" + word("No")
+    constants.update(LETTERS_SIZE=len(letters.tiles), PAIRS_SIZE=len(pairs), ICON_TILES=ICON_TILES)
+    _write(rom, banks.STATS_ROLL, ROLL + words + "Colors:\n" + _db(colors) + "Letters:\n" + _db(letters.tiles) +
+           "Pairs:\n" + _db(pairs) + "Icons:\n" + _db(b"".join(data for _, data, _ in icons.values())) +
+           "Items:\n" + _db(items) + "Script:\n" + _db(script), constants)
 
     # 00:0091, every frame (patches/core.py addFrameCounter: the call at 00:0367, which then sets its own bank): Watch does the
     # timer too. After it a beaten enemy (DidKillEnemy, 00:3F5E) is counted
@@ -1409,6 +1601,9 @@ def addRunStats(rom, settings, item_list, seed_name):
     rom.patch(0x00, 0x0091, "00" * 8, ASM("ld a, $%02X\ncall $080C\njp $4000" % banks.RUN_STATS))
     rom.patch(0x00, KILL_STUB, "00" * 13, ASM("ld hl, $%04X\ninc [hl]\nld hl, $C460\nadd hl, bc\nld a, [hl]\nret" % KILLED), fill_nop=True)
     rom.patch(0x00, 0x3F5E, ASM("ld hl, $C460\nadd hl, bc\nld a, [hl]"), ASM("call $%04X" % KILL_STUB), fill_nop=True)
+    # Each health unit the game takes (02:6396; the layered hearts: hearts.asm)
+    rom.patch(0x00, LOST_STUB, "00" * 11, ASM("ld [$DB5A], a\nld a, [$%04X]\ninc a\nld [$%04X], a\nret" % (LOST, LOST)), fill_nop=True)
+    rom.patch(0x02, 0x2396, ASM("ld [$DB5A], a"), ASM("call $%04X" % LOST_STUB))
     # 17:4B36, the staff roll's scene: Roll first. Then its own, with a shorter wait on the raft (17:6EF9: 16 frames each). The names of
     # the staff, blank but with their time, set how long it is ($D00A: which one): after the first come the last 14
     rom.patch(0x17, 0x3FBB, "00" * 40, ASM("""

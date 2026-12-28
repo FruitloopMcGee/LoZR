@@ -160,7 +160,7 @@ HeartsTick:
     dec  [hl]
     dec  a
     call z, AcornOver
-    jr   .subDraw
+    jr   .lost
 .blue:
     ld   a, [wTunicType]
     and  $02
@@ -170,13 +170,16 @@ HeartsTick:
     and  $7F
     jr   z, .red
     dec  [hl]
-    jr   .subDraw
+    jr   .lost
 .red:
     ld   hl, wHealth
     ld   a, [hl]
     and  a
     jr   z, .subDraw
     dec  [hl]
+.lost:
+    ld   hl, $CE5C      ; the run's stats (patches/runstats.py LOST)
+    inc  [hl]
 .subDraw:
     call HeartsDraw
     ld   e, $00
