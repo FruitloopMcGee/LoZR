@@ -1605,8 +1605,12 @@ def addRunStats(rom, settings, item_list, seed_name):
     rom.patch(0x00, KILL_STUB, "00" * 13, ASM("ld hl, $%04X\ninc [hl]\nld hl, $C460\nadd hl, bc\nld a, [hl]\nret" % KILLED), fill_nop=True)
     rom.patch(0x00, 0x3F5E, ASM("ld hl, $C460\nadd hl, bc\nld a, [hl]"), ASM("call $%04X" % KILL_STUB), fill_nop=True)
     # Each health unit the game takes (02:6396; the layered hearts: hearts.asm)
-    rom.patch(0x00, LOST_STUB, "00" * 11, ASM("ld [$DB5A], a\nld a, [$%04X]\ninc a\nld [$%04X], a\nret" % (LOST, LOST)), fill_nop=True)
-    rom.patch(0x02, 0x2396, ASM("ld [$DB5A], a"), ASM("call $%04X" % LOST_STUB))
+    hit = 8 if settings.hpmode == "5hit" else 1  # (there each hit takes 8 at once, with code of its own: patches/health.py)
+    rom.patch(0x00, LOST_STUB, "00" * 12, ASM("ld [$DB5A], a\nld a, [$%04X]\nadd a, $%02X\nld [$%04X], a\nret" % (LOST, hit, LOST)), fill_nop=True)
+    if hit == 8:
+        rom.patch(0x02, 0x2396, ASM("ld [hl], a\ncall $6414\nnop\nnop"), ASM("call $%04X\ncall $6414" % LOST_STUB))
+    else:
+        rom.patch(0x02, 0x2396, ASM("ld [$DB5A], a"), ASM("call $%04X" % LOST_STUB))
     # 17:4B36, the staff roll's scene: Roll first. Then its own, with a shorter wait on the raft (17:6EF9: 16 frames each). The names of
     # the staff, blank but with their time, set how long it is ($D00A: which one): after the first come the last 14
     rom.patch(0x17, 0x3FBB, "00" * 40, ASM("""

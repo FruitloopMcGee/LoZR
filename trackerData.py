@@ -643,9 +643,9 @@ def entrances(seed_logic, settings, world_setup, rom=None):
     shuffled |= {source for source, target in mapping.items() if target != source + ":inside"}
     shuffled = sorted({name for name in shuffled if not name.endswith(":inside") and name in ENTRANCE_INFO},
                       key=lambda name: (ENTRANCE_INFO[name].room, name))
-    if not shuffled:
-        return None, {}
     world = seed_logic.world
+    if not shuffled or not hasattr(world, "entrances"):  # (Dungeon chain has no overworld)
+        return None, {}
     outside = {e.location for n, e in world.entrances.items() if not n.endswith(":inside") and e.location}
     sources = {}
     for source in shuffled:

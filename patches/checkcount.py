@@ -17,14 +17,17 @@ class Checks:
         self.spots.add(index)
 
     def data(self):
-        """How many (2 bytes); the flags: how many, then address, mask, another address (low byte, page $D8; 0: none);
+        """How many (2 bytes); the flags, 255 at a time: how many, then address, mask, another address (low byte, page $D8; 0: none); 0;
         the bytes with the spots' bits: how many, then number, mask"""
         masks = {}
         for index in self.spots:
             masks[index >> 3] = masks.get(index >> 3, 0) | 1 << (index & 7)
-        body = list((len(self.flags) + len(self.spots)).to_bytes(2, "little")) + [len(self.flags)]
-        for address, mask, alternate in self.flags:
+        body = list((len(self.flags) + len(self.spots)).to_bytes(2, "little"))
+        for n, (address, mask, alternate) in enumerate(self.flags):
+            if n % 255 == 0:
+                body.append(min(len(self.flags) - n, 255))
             body += [address & 0xFF, address >> 8, mask, alternate & 0xFF if alternate else 0]
+        body.append(0)
         body.append(len(masks))
         for number, mask in sorted(masks.items()):
             body += [number, mask]
@@ -68,6 +71,7 @@ CountText:
     xor  a
     ld   [wCountLeft], a
     ld   [wCountLeft + 1], a
+.flags:
     ldi  a, [hl]
     ld   b, a
     and  a
@@ -95,6 +99,7 @@ CountText:
 .nextFlag:
     dec  b
     jr   nz, .flag
+    jr   .flags
 .flagsDone:
     ldi  a, [hl]
     and  a
