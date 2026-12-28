@@ -23,7 +23,7 @@ TOP, BOTTOM, LEFT, RIGHT = range(4)
 OBJECTS = {KEY: 0xEC, "shutter": 0xF0, OPEN: 0xF4}  # + the side
 BOMB_WALL = (0x3F, 0x40, 0x41, 0x42)
 WALL = (0x21, 0x22, 0x23, 0x24)
-CORNERS = (0x29, 0x2A, 0x2B, 0x2C)                  # the wall's ends beside a wide opening
+BESIDE = WALL + (0x03, 0x25, 0x26, 0x27, 0x28, 0xC7, 0xC8, 0xC9, 0xCA)  # where an opening ends: a wall, the outside, a corner, torches
 
 
 def _edge(side, n):
@@ -37,19 +37,22 @@ def _setDoor(rom, room, side, at, kind):
     length = 10 if side in (TOP, BOTTOM) else 8
     here = [_edge(side, n) for n in range(length)]
     # what of the opening is not the door becomes wall
-    first = last = at
     solid = lambda n: tiles[here[n][0] + here[n][1] * 10] in WALL
-    while first > 1 and not solid(first - 1) and tiles[here[first - 1][0] + here[first - 1][1] * 10] not in (0xC7, 0xC8, 0xC9, 0xCA):
+    beside = lambda n: tiles[here[n][0] + here[n][1] * 10] in BESIDE
+    first = last = at
+    while first > 1 and not beside(first - 1):
         first -= 1
-    while last < length - 2 and not solid(last + 1) and tiles[here[last + 1][0] + here[last + 1][1] * 10] not in (0xC7, 0xC8, 0xC9, 0xCA):
+    while last < length - 2 and not beside(last + 1):
         last += 1
-    doors = set(range(0xEC, 0xF8)) | set(BOMB_WALL)
     was_shutter = any(obj.type_id == OBJECTS["shutter"] + side for obj in re.objects)
-    re.objects = [obj for obj in re.objects if not (obj.type_id in doors and (obj.x, obj.y) in here and first <= here.index((obj.x, obj.y)) <= last)]
+    # The pieces of the old opening go: mostly the room has a plain wall there then (the rooms' storage is nearly full)
+    re.objects = [obj for obj in re.objects if type(obj) is not Object or (obj.x, obj.y) not in here[first:last + 1]]
+    door = Object(*here[at], BOMB_WALL[side] if kind == BOMB else OBJECTS[kind] + side)
+    tiles = re.getTileArray()
     for n in range(first, last + 1):
-        if not at <= n <= at + 1 or (kind == BOMB and n == at + 1):
+        if (not at <= n <= at + 1 or (kind == BOMB and n == at + 1)) and not solid(n):
             re.objects.append(Object(*here[n], WALL[side]))
-    re.objects.append(Object(*here[at], BOMB_WALL[side] if kind == BOMB else OBJECTS[kind] + side))
+    re.objects.append(door)
     re.store(rom)
     return was_shutter
 
@@ -72,7 +75,9 @@ def addDoors(rom, doors):
             kind = doors.kinds[dungeon][n]
             for room, side, at in ((a, BOTTOM if way == "v" else RIGHT, at_a), (b, TOP if way == "v" else LEFT, at_b)):
                 shut, was = doors.shut(dungeon, room, a, b), original.shut(dungeon, room, a, b)
-                if kind != original.kinds[dungeon][n] or shut != was:
+                # (a doorway that shuts on one side is as narrow on the other: Link would come through into the wall beside it)
+                across = any(doors.shut(dungeon, r, a, b) and not original.shut(dungeon, r, a, b) for r in (a, b))
+                if kind != original.kinds[dungeon][n] or shut != was or across and not shut:
                     puzzle = _setDoor(rom, room, side, at, "shutter" if shut else kind) and _event(rom, room) & 0x1F != KILL_ALL
                     if puzzle and _event(rom, room) & 0xE0 == OPENS:
                         _setEvent(rom, room, NOTHING)  # (it opened this door)
