@@ -164,7 +164,7 @@ MapNotesHook:
     jr   nz, .done
     ; Our note is shown: a direction or Select closes it, once it is fully open
     ldh  a, [hJoypad]
-    and  J_RIGHT | J_LEFT | J_UP | J_DOWN | J_SELECT
+    and  J_RIGHT | J_LEFT | J_UP | J_DOWN | J_SELECT | J_START
     jr   z, .done
     ld   b, a
     ld   a, [wDialogState]
@@ -869,6 +869,8 @@ ExitEditor:
     ld   [wNoteRestore], a
     ld   a, $01
     ld   [wSelectHeld], a   ; makes the next call a new visit of the map
+    ld   a, $80
+    ld   [$DEF3], a         ; wPageDirty = PAGE_BACK (patches/mapbar.py): the world map, not the dungeon's page
     ld   a, $04
     ld   [wTransition], a
     ld   a, $01

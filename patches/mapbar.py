@@ -365,7 +365,7 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     constants = "".join("%s := %d\n" % item for item in [
         ("SLASH", tile_of["/"]), ("CHECK_COUNT", banks.CHECK_COUNT), ("MAP_BANK", BANK),
         ("DIGIT0", tile_of["0"]), ("GLYPH_BYTES", len(glyphs)), ("BAR_ATTR", BAR_ATTR), ("WIDTH", WIDTH),
-        ("CHECKS_ON", 1 if show_checks else 0), ("WORLD_BUTTONS", 0x6F if show_checks else 0x7F), ("WARP_COUNT", max(1, len(destinations))), ("NOTES_ON", 1 if notes else 0), ("NOTE_LINE", 15),
+        ("CHECKS_ON", 1 if show_checks else 0), ("WORLD_BUTTONS", 0x6F if show_checks else 0x7F), ("WARP_COUNT", max(1, len(destinations))), ("PAGE_BUTTONS", 0xA0 if notes else 0xE0), ("NOTES_ON", 1 if notes else 0), ("NOTE_LINE", 15),
         ("MINI_TILE0", 0x60), ("FARCALL_RAM", FARCALL_RAM), ("FARCALL_RAM_SIZE", len(farcall)), ("PAGES_BANK", PAGES_BANK), ("PAGES_ADDR", PAGES_ADDR), ("COLUMN_COUNT", len(COLUMN_DUNGEONS)),
         ("SCROLL_X", 0), ("SHIFT_X", 0), ("SHIFT_X_UNDO", 0), ("BAR_ROW1", 0x9BE0), ("BAR_ROW2", 0x9800)])
 
@@ -458,6 +458,9 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     # WorldMapState4Handler (the map fades in): the same start, for the first page. The bytes are a debug feature's, off
     rom.patch(0x01, 0x1722, "F0CCCB7F2809AF", ASM("call $%04X\nld a, [$C16B]\nret" % tramp_addr))
     rom.patch(0x01, 0x170E, ASM("ld a, [$C16B]"), ASM("call $5722"))
+    # WorldMapState0Handler, a new visit: no page yet (the save menu can end a visit)
+    rom.patch(0x01, 0x1729, "EA96DB3CEA95DBC9", ASM("xor a\nld [$DEF2], a\njp $44D6"), fill_nop=True)
+    rom.patch(0x01, 0x1648, ASM("call $44D6"), ASM("call $5729"))
     if warps:
         # The ocarina: "ld a, [wSelectedSongIndex]" before Manbo's Mambo starts its warp
         rom.patch(0x02, 0x0AB6, ASM("ld a, [$DB4A]"), ASM("call $%04X" % song_tramp))
@@ -766,14 +769,20 @@ MapBarStart:
 
 ; The map fades in: in a dungeon whose map you have, its page comes first. No carry.
 FirstPage:
-    call InWarpMenu
-    jr   nz, .done
-    ld   a, [wMapPage]
-    and  a
-    jr   nz, .done
     ld   a, [wPageDirty]
     cp   PAGE_BACK
     jr   z, .done
+    call InWarpMenu
+    jr   z, .noWarps
+    ld   a, [wWarpSel]
+    inc  a
+    jr   z, .done
+    xor  a                  ; left from a visit that the save menu ended
+    ld   [wWarpMenu], a
+.noWarps:
+    ld   a, [wMapPage]
+    and  a
+    jr   nz, .done
     call CurrentPage
     jr   c, .done
     push bc
@@ -907,7 +916,7 @@ MapPages:
     and  a
     ld   a, b
     jr   z, .world
-    and  $A0                ; a dungeon page: only B (close) and Start
+    and  PAGE_BUTTONS       ; a dungeon page: only B (close) and Start, and Select (close) without notes
 .world:
     and  WORLD_BUTTONS      ; Start is ours; with the bar no location name text box on A (it shows the name)
     ldh  [hJoypad], a
@@ -928,6 +937,8 @@ MapPages:
 .start:
     bit  7, b
     jr   z, .done
+    xor  a
+    ldh  [hJoypad], a       ; (not B as well)
     call NextPage
 .done:
     and  a
@@ -1196,7 +1207,39 @@ MapBarEnd:
     ldh  [hBaseScrollY], a
     ldh  [hBaseScrollX], a
     ld   [wMapPage], a
+    call InWarpMenu
+    jr   z, .noSong
+    ld   a, [wWarpFromHole]
+    and  a
+    jr   nz, .noSong
+    ldh  a, [$FFB0]         ; hDefaultMusicTrack: Manbo's Mambo stopped it
+    ld   [$D368], a         ; wMusicTrackToPlay
+.noSong:
+    xor  a
     ld   [wWarpMenu], a
+    ld   hl, wBarLine       ; the row above the screen: empty again
+    ld   c, WIDTH
+    ld   a, $7E
+.empty:
+    ldi  [hl], a
+    dec  c
+    jr   nz, .empty
+    ld   hl, wBarLine
+    ld   de, BAR_ROW1
+    ld   bc, WIDTH
+    call CopyVRAM
+    ld   a, $01
+    ldh  [rVBK], a
+    ld   hl, BAR_ROW1
+    ld   b, WIDTH
+.attrs:
+    ldh  a, [rSTAT]
+    and  $02
+    jr   nz, .attrs
+    ldi  [hl], a
+    dec  b
+    jr   nz, .attrs
+    ldh  [rVBK], a          ; (0)
     ret
 .open:
     ld   a, [wMapPage]
