@@ -481,6 +481,74 @@ clearOAMLoop:
         rom.banks[0x0F][0x08E0 + n] = sprite_data[n // 2]
 
 
+def _flyingWindFish(rom):
+    """The Wind Fish that flies by the card (17:7171) in 16x8 sprites: 8 instead of 13, which wrote over the card's numbers. The
+    LoZR core draws them apart from the 40 sprites and 10 a line there are, as he crosses the card's lines (patches/sprites.py)"""
+    # His 3 patches of color are single tiles: each gets an empty one below, in the place of staff names' letters
+    tiles = rom.banks[0x38]
+    patches = [bytes(tiles[0x1590 + n * 0x10:0x15A0 + n * 0x10]) for n in range(3)]
+    for n, tile in enumerate(patches):
+        tiles[0x1540 + n * 0x20:0x1560 + n * 0x20] = tile + bytes(0x10)
+    rom.patch(0x17, 0x3171, ASM("ld a, $3C\nld [$C3C0], a"), "", fill_nop=True)  # (he has places of his own)
+    rom.patch(0x20, 0x3C68, 0x3D1C, "0020EA05" "0018DE05" "0010CE05" "0008C005" "08005C05" "00195806" "03105606" "05085406"  # y, x, tile, attributes
+              "C05C" "C05E" "D0EC" "D0EE", fill_nop=True)  # the fin and the tail of each picture
+    rom.patch(0x20, 0x3D1C, 0x3D7C, ASM("""
+        push bc
+        ldh  a, [$FFE7]  ; hFrameCounter
+        and  $60
+        swap a
+        ld   e, a
+        ld   d, $00
+        ld   hl, $7C88
+        add  hl, de
+        push hl
+        ld   hl, $7C68
+        ld   de, $C080   ; the 8 sprites the card leaves
+        ld   c, $08
+    loop:
+        ldh  a, [$FFEC]  ; hActiveEntityVisualPosY
+        add  a, [hl]
+        ld   [de], a
+        inc  de
+        inc  hl
+        ldh  a, [$FFEE]  ; hActiveEntityPosX
+        add  a, [hl]
+        ld   [de], a
+        inc  de
+        inc  hl
+        ld   a, [hl+]
+        ld   [de], a
+        inc  de
+        ld   a, [hl+]
+        ld   [de], a
+        inc  de
+        dec  c
+        jr   nz, loop
+        pop  hl
+        ld   a, [hl+]
+        ld   [$C08E], a
+        ld   a, [hl]
+        ld   [$C092], a
+        pop  bc
+        ld   a, [$CE7D]  ; SPR_ON
+        and  a
+        ret  z
+        ld   hl, $DDB0   ; command 17: from $C080, 9 sprites long, the first to the eighth
+        ld   a, $80
+        ld   [hl+], a
+        ld   a, $C0
+        ld   [hl+], a
+        ld   a, $24
+        ld   [hl+], a
+        xor  a
+        ld   [hl+], a
+        ld   [hl], $20
+        ld   a, 17
+        ldh  [$FF7F], a
+        ret
+    """, 0x7D1C), fill_nop=True)
+
+
 def addFrameCounter(rom, check_count):
     # Patch marin giving the start the game to jump to a custom handler
     rom.patch(0x05, 0x1299, ASM("ld a, $01\ncall $2385"), ASM("push hl\nld a, $0D\nrst 8\npop hl"), fill_nop=True)
@@ -558,7 +626,7 @@ increaseSecMinHours:
     rom.patch(0x27, 0x3826, 0x382E, ASM("dw $7776, $7792, $77AE, $7792")) # pointers to animation
     rom.patch(0x27, 0x3846, ASM("ld c, $2C"), ASM("ld c, $1C")) # Amount of OAM data
 
-    # TODO: fix flying windfish
+    _flyingWindFish(rom)
     # With 1000 checks and more: 4 digits of them done and 4 of all, whose first is the sprite of the deaths' unused thousands
     four = check_count >= 1000
     # Upper line of credits roll into "TIME"
