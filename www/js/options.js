@@ -5,7 +5,7 @@ var options =
   "category": "Main",
   "short_key": "_s",
   "label": "Seed",
-  "description": "For multiple people to generate the same randomization result, enter the generated seed number here.\nNote, not all strings are valid seeds.",
+  "description": "Any word, name or number. The same seed with the same settings gives everyone the same game.",
   "aesthetic": false,
   "default": "",
   "placeholder": "Leave empty for random seed"

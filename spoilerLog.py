@@ -8,6 +8,7 @@ import patches.enemizer
 import patches.eggpath
 import patches.shop
 import patches.nothing
+import seedname
 from settings import Settings
 import worldSetup
 
@@ -36,7 +37,7 @@ class SpoilerItemInfo:
 
 
 class SpoilerLog:
-    def __init__(self, settings, args, rom, random_map=None):
+    def __init__(self, settings, args, rom, random_map=None, seed=None):
         if rom.banks[0][7] == 0x01:
             raise RaceRomException()
 
@@ -45,7 +46,7 @@ class SpoilerLog:
             settings = Settings()
             settings.loadShortString(shortSettings)
 
-        self.seed = rom.readHexSeed()
+        self.seed = seed or rom.readSeedName()
         self.testOnly = args.test
         self.accessibleItems = []
         self.inaccessibleItems = None
@@ -121,7 +122,7 @@ class SpoilerLog:
 
     def outputTextFile(self, filename=None, zipFile=None):
         if not filename:
-            filename = "LADXR_%s.txt" % self.seed
+            filename = "LADXR_%s.txt" % seedname.fileName(self.seed)
 
         if zipFile:
             zipFile.writestr(filename, str(self))
@@ -133,7 +134,7 @@ class SpoilerLog:
     
     def outputJson(self, filename=None, zipFile=None):
         if not filename:
-            filename = "LADXR_%s.json" % self.seed
+            filename = "LADXR_%s.json" % seedname.fileName(self.seed)
 
         jsonContent = json.dumps({
             "accessibleItems": [item.__dict__ for item in self.accessibleItems],
@@ -170,7 +171,7 @@ class SpoilerLog:
             lines += self.enemySwaps
             lines += self.eggPath
             lines += self.shopPrices
-            lines += [str(x) for x in sorted(self.accessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName))]
+            lines += [str(x) for x in sorted(self.accessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName, x.id, x.itemName))]
 
         if self.inaccessibleItems:
             if self.settings.logic == 'nologic':
@@ -178,7 +179,7 @@ class SpoilerLog:
             else:
                 lines.append("Logic failure! Cannot access all locations.")
                 lines.append("Failed to find:")
-            lines += [str(x) for x in sorted(self.inaccessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName))]
+            lines += [str(x) for x in sorted(self.inaccessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName, x.id, x.itemName))]
         else:
             lines.append("Success!  All locations can be accessed.")
         

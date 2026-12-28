@@ -5,6 +5,7 @@ import randomizer
 import logic.main
 import spoilerLog
 import progress
+import seedname
 import argparse
 from utils import Error
 from settings import Settings
@@ -132,25 +133,16 @@ def main(mainargs: Optional[List[str]] = None) -> None:
             print("Cannot read spoiler log for race rom")
             sys.exit(1)
 
-    userSeed = None
-    if settings.seed:
-        try:
-            userSeed = binascii.unhexlify(settings.seed)
-        except binascii.Error:
-            userSeed = settings.seed.encode("ascii")
-
+    userSeed = seedname.seedBytes(settings.seed)
     retry_count = 0
     while True:
         try:
             progress.report(5, "Setting up the world" + (" (attempt %d)" % (retry_count + 1) if retry_count else ""))
-            r = randomizer.Randomizer(args, settings, seed=userSeed)
+            r = randomizer.Randomizer(args, settings, seed=userSeed, attempt=retry_count)
             seed = binascii.hexlify(r.seed).decode("ascii").upper()
             break
         except Error as e:
-            if userSeed is not None:
-                print("Specified seed does not produce a valid result.")
-                sys.exit(1)
-            retry_count += 1
+            retry_count += 1  # (a typed seed: each try's rolls come from it, so it always gives the same game)
             if retry_count > 100:
                 print("Randomization keeps failing, abort!")
                 sys.exit(1)
@@ -158,6 +150,8 @@ def main(mainargs: Optional[List[str]] = None) -> None:
 
     progress.report(100, "Done")
     print("Seed: %s" % (seed))
+    encoding = sys.stdout.encoding or "utf-8"
+    print("Seed name: %s" % (r.name.encode(encoding, "replace").decode(encoding)))  # (a console may lack its letters)
 
 
 if __name__ == "__main__":
