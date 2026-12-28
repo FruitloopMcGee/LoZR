@@ -291,6 +291,8 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description='Randomize where your starting house is located'),
             Setting('dungeonshuffle', 'Entrances', 'u', 'Dungeon shuffle', default=False,
                 description='Randomizes the dungeon that each dungeon entrance leads to'),
+            Setting('bombcaves', 'Entrances', '_n', 'Bombable caves (test)', default=False,
+                description='Random open caves are bombable walls, and bombable ones can be open. You can always walk out, but the wall stays shut behind you.'),
             Setting('doorrando', 'Entrances', '_z', 'Door rando (test)', default=False,
                 description='In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten.'),
             Setting('entranceshuffle', 'Entrances', 'E', 'Entrance randomizer', options=[("none", '', "Default"), ("simple", 's', "Simple"), ("split", 'S', "Split"), ("mixed", 'm', "Mixed"), ("wild", 'w', "Wild"), ("chaos", "c", "Chaos"), ("insane", 'i', "Insane"), ("madness", 'M', "Madness")], default='none',
@@ -682,6 +684,8 @@ X, Y, L and R need the extra item buttons.''',
             dis("bosssouls", True, False, "Dungeon dive has no room for boss souls")
             if (self.itempool == "pain") & (self.owlstatues == ""):
                 req("accessibility", "goal", "Dungeon dive with Path of pain has too few rupees for all accessibility")
+        if self.overworld not in ("normal", "nodungeons"):
+            req("bombcaves", False, "Bombable caves need the normal overworld")
         if self.overworld not in ("normal", "dungeonchain"):
             req("doorrando", False, "Door rando needs the normal overworld or Dungeon chain")
         if self.overworld == "nodungeons":

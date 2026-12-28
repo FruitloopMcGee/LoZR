@@ -1334,6 +1334,15 @@ var options =
   "default": false
  },
  {
+  "key": "bombcaves",
+  "category": "Entrances",
+  "short_key": "_n",
+  "label": "Bombable caves (test)",
+  "description": "Random open caves are bombable walls, and bombable ones can be open. You can always walk out, but the wall stays shut behind you.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
   "key": "doorrando",
   "category": "Entrances",
   "short_key": "_z",

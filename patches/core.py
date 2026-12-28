@@ -2,6 +2,7 @@ from assembler import ASM
 from entranceInfo import ENTRANCE_INFO
 from roomEditor import RoomEditor, Object, ObjectWarp, ObjectHorizontal
 from backgroundEditor import BackgroundEditor
+import patches.bombcaves
 import utils
 
 
@@ -301,7 +302,7 @@ def injectMainLoop(rom):
         rst  8
     """), fill_nop=True)
 
-def warpHome(rom, force_inside=False):
+def warpHome(rom, force_inside=False, bomb_caves=None):
     # Patch the S&Q menu to allow 3 options
     rom.patch(0x01, 0x012A, 0x0150, ASM("""
         ld   hl, $C13F
@@ -367,16 +368,10 @@ noWrapDown:
         'd4',
         'd6',
         'd8',
-        'animal_cave',
-        'right_fairy',
         'rooster_grave',
-        'prairie_left_cave2',
-        'prairie_left_fairy',
-        'armos_fairy',
-        'boomerang_cave',
         'madbatter_taltal',
         'forest_madbatter',
-    ]
+    ] + sorted(patches.bombcaves.GAME if bomb_caves is None else bomb_caves)  # (the walls: they stay shut behind Link)
 
     one_way = {ENTRANCE_INFO[x].room for x in one_way}
 

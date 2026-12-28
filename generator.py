@@ -93,6 +93,7 @@ import patches.bingo
 import patches.maze
 import patches.tradeSequence
 import patches.alttp
+import patches.bombcaves
 import patches.colorBook
 import hints
 import locations.keyLocation
@@ -269,6 +270,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     elif settings.overworld == 'random':
         patches.overworld.patchOverworldTilesets(rom)
         mapgen.store_map(rom, logic.world.map)
+    if settings.bombcaves:
+        patches.bombcaves.store(rom, logic.world_setup.bomb_caves)
     if logic.world_setup.doors:
         patches.doors.addDoors(rom, logic.world_setup.doors)
     if settings.dungeon_keys == 'removed':
@@ -478,7 +481,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if not args.romdebugmode:
         patches.core.addFrameCounter(rom, len([spot for spot in item_list if type(spot) != locations.keyLocation.KeyLocation]) + (4 if settings.skipfishing else 0))
 
-    patches.core.warpHome(rom, settings.overworld == "dungeonchain" or settings.entranceshuffle in ("chaos", "insane", "madness"))  # Needs to be done after setting the start location.
+    patches.core.warpHome(rom, settings.overworld == "dungeonchain" or settings.entranceshuffle in ("chaos", "insane", "madness"), logic.world_setup.bomb_caves)  # Needs to be done after setting the start location.
     patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings, seed_name)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)

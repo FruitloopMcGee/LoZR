@@ -1,6 +1,7 @@
 from .requirements import *
 from .location import Location
 from locations.all import *
+import patches.bombcaves
 import worldSetup
 
 
@@ -736,6 +737,13 @@ class World:
         self.egg = windfish_egg
         self.nightmare = nightmare
         self.windfish = windfish
+
+    def setBombCaves(self, walls, r):
+        """Bombable caves (patches/bombcaves.py): these are walls, which take a bomb to go in and nothing to come out"""
+        for name in patches.bombcaves.CAVES:
+            entrance = self.entrances[name]
+            assert entrance.requirement in (None, r.bomb_wall) and not entrance.enterIsSet(), name
+            entrance.requirement, entrance.one_way_exit_requirement = (r.bomb_wall, None) if name in walls else (None, "UNSET")
 
     def _addEntrance(self, name, outside, inside, requirement):
         assert name not in self.entrances, "Duplicate entrance: %s" % name

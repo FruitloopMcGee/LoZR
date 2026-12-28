@@ -58,10 +58,15 @@ def _cond(rom, addr, code):
 
 
 def roomVariant(rom, room):
-    """The other layout the game loads for an overworld room once its status says so (LoadRoom): one of the
+    """roomVariants' first: the one with everything changed"""
+    return next(iter(roomVariants(rom, room)), None)
+
+
+def roomVariants(rom, room):
+    """The other layouts the game loads for an overworld room once its status says so (LoadRoom): one of the
     alternate rooms (Eagle's Tower open...), or objects replaced (a bombed cave entrance, an opened gate, the monkey
-    bridge, stairs under a cut bush, the pushed weather vane). None, or (status room, status mask, display
-    objects, logic objects); mask 0: always (the check was patched out)."""
+    bridge, stairs under a cut bush, the pushed weather vane). A list of (status room, status mask, display objects,
+    logic objects): the first whose bits are all set counts; mask 0: always (the check was patched out)."""
     from roomEditor import RoomEditor
     # 00:31C1: six checks of 16 bytes: cp room / jr nz / ld a, [wOverworldRoomStatus + room] / and $10 / ...
     for n, name in enumerate(("Alt0E", "Alt8C", "Alt79", "Alt06", "Alt1B", "Alt2B")):
@@ -70,7 +75,7 @@ def roomVariant(rom, room):
                 and rom.banks[0][at + 1] == room:
             alt = RoomEditor(rom, name)
             alt.room = room
-            return rom.banks[0][at + 5], OW_CHANGED, bytes(alt.overlay), bytes(alt.getTileArray())
+            return [(rom.banks[0][at + 5], OW_CHANGED, bytes(alt.overlay), bytes(alt.getTileArray()))]
     re = RoomEditor(rom, room)
     logic = list(re.getTileArray())
     rules = {}  # object -> (new object, mask)
@@ -91,17 +96,14 @@ def roomVariant(rom, room):
         rule(0x3366, b"\xCB\x63", OW_CHANGED, (0xD3,), 0xC6)  # stairs under the cut bush
     rule(0x34D2, b"\xCB\x63", OW_CHANGED, (0xA0,), 0xA1)  # chest opened
     masks = set(rules[o][1] for o in logic if o in rules)
-    if len(masks) > 1 and rules.get(0xA0):  # (a random overworld's cave to bomb next to a chest: the chest looks closed from next door)
-        del rules[0xA0]
-        masks = set(rules[o][1] for o in logic if o in rules)
-    if not masks:
-        return None
-    assert len(masks) == 1, "room %02X: objects that change with different status bits" % room
-    display = bytearray(re.overlay)
-    for n, o in enumerate(logic):
-        if o in rules:
-            logic[n] = display[n] = rules[o][0]
-    return room, masks.pop(), bytes(display), bytes(logic)
+    if len(masks) > 1:  # (a cave to bomb next to a chest: both, the chest, the cave)
+        assert masks == {0x04, OW_CHANGED}, "room %02X: objects that change with different status bits" % room
+        masks = (0x04 | OW_CHANGED, OW_CHANGED, 0x04)
+    result = []
+    for mask in masks:
+        changed = [rules[o][0] if o in rules and rules[o][1] & mask == rules[o][1] else None for o in logic]
+        result.append((room, mask, bytes(d if c is None else c for c, d in zip(changed, re.overlay)), bytes(o if c is None else c for c, o in zip(changed, logic))))
+    return result
 
 
 OW_CHANGED = 0x10  # OW_ROOM_STATUS_CHANGED
@@ -755,15 +757,15 @@ BORDER_KEPT = (0x01, 0x30, 0x60, 0x05, 0x07, 0x0B, 0xF4, 0xF5, 0xF6, 0xF7)
 BORDER_KEPT_INDOORS = (0xD0, 0xD1, 0xD2, 0xD3)  # and the rooms' walls, solid on one half (without them he slid into walls along a line)
 
 
-def contextEdges(rom, var_maps):
+def contextEdges(rom, var_rooms):
     """EDGES (ContextFill), per overworld room 36 bytes: its left column, right column, top row, bottom row (8, 8, 10,
     10 objects, from its camera map) as the rooms next to it see them in an entity pass: the objects the borders
-    keep (BORDER_KEPT), the rest ground ($04, GROUND). A room with another layout (var_maps: room -> (bank, address)
-    of that one): $FF first in each, its two layouts after the 256 rooms (VarList order: VarEntry)."""
+    keep (BORDER_KEPT), the rest ground ($04, GROUND). A room with another layout (var_rooms: the room of each such
+    layout, in VarList order): $FF first in each, its two layouts after the 256 rooms (VarEntry)."""
     mask = wallMask(rom, 0x0AD4, BORDER_KEPT)
     maps = [(MAPS_BANK + room // ROOMS_PER_BANK, (room % ROOMS_PER_BANK) * ROOM_DATA) for room in range(256)]
-    for room in sorted(var_maps):
-        maps += [maps[room], (var_maps[room][0], var_maps[room][1] - 0x4000)]
+    for n, room in enumerate(var_rooms, 256):
+        maps += [maps[room], (MAPS_BANK + n // ROOMS_PER_BANK, n % ROOMS_PER_BANK * ROOM_DATA)]
     out = bytearray()
     for n, (bank, at) in enumerate(maps):
         at += ROOM_W * ROOM_H * 2
@@ -772,7 +774,7 @@ def contextEdges(rom, var_maps):
         for part in cells:
             part = [o if mask[o >> 3] >> (o & 7) & 1 else 0x04 for o in part]
             assert part[0] != 0xFF
-            if n in var_maps:
+            if n in var_rooms:
                 part[0] = 0xFF
             out += bytes(part)
     assert len(out) == len(maps) * 36 <= 0x4000
@@ -1209,6 +1211,7 @@ REC_USED  := $DC88         ; WRAM bank 7, 8 bytes: non-zero: in use
 ; ($DC90, bank 7, 8 bytes: REC_DOOR in MARK_SRC: the state of their shutters)
 SWORD_SAVE := $DCA0        ; WRAM bank 7, 2 bytes: the sword's hitbox while another room's context is in place
 ZONE_RAM_BANK := $07
+BOMBS_SAVE := $DCAF         ; WRAM bank 7: wHasPlacedBomb while another room's context is in place
 DLG_ORIGIN := $C1D9         ; 2 bytes (unused WRAM, wC1D9): DialogOrigin, the text boxes' wBGOriginHigh/Low
 ZONE_KEY  := $DCA2          ; WRAM bank 7, 2 bytes: the room and cell ZoneLimits looked up last
 ZONE_ID   := $DCA4          ; WRAM bank 7: the zone Link is in ($FE/$FF: none yet)
@@ -2031,18 +2034,14 @@ EdgeSide:
 ; e = an overworld room with another layout ($FF first in EDGES) -> hl = its place in EDGES: 256 + its two
 ; layouts' (VarList order), the other one when its status says so (RoomMap)
 VarEntry:
-    ld   hl, VarList        ; (room, 5 bytes)...
+    ld   hl, VarList        ; (room, 2 bytes)...
     ld   c, $00
 .next:
     ld   a, [hl+]
     cp   e
     jr   z, .found
-    ld   a, l
-    add  a, 5
-    ld   l, a
-    jr   nc, .more
-    inc  h
-.more:
+    inc  hl
+    inc  hl
     inc  c
     inc  c
     jr   .next
@@ -9906,6 +9905,8 @@ RestoreContext:
     ld   [$C140], a
     ld   a, [SWORD_SAVE + 1]
     ld   [$C142], a
+    ld   a, [BOMBS_SAVE]
+    ld   [$C14E], a
     ld   a, $01
     ldh  [$FF70], a
     xor  a
@@ -9924,6 +9925,10 @@ SwordContext:
     ld   [SWORD_SAVE], a
     ld   a, [$C142]
     ld   [SWORD_SAVE + 1], a
+    ld   a, [$C14E]         ; wHasPlacedBomb: only the bombs of Link's room keep him from another one
+    ld   [BOMBS_SAVE], a
+    xor  a
+    ld   [$C14E], a
     ld   a, $01
     ldh  [$FF70], a
     push bc
@@ -11079,32 +11084,30 @@ RoomMap:
     ld   h, ROOM_IN_BANK
     jp   RoomByte
 .overworld:
-    ld   hl, VarList        ; the room's other layout: (room, 5 bytes)..., $FF
+    ld   hl, VarList        ; the room's other layout: (room, 2 bytes)..., $FF. The n-th is map 256 + n
 .var:
     ld   a, [hl+]
     cp   $FF
     jr   z, .normal
     cp   c
     jr   z, .varFound
-    ld   a, l
-    add  a, 5
-    ld   l, a
-    jr   nc, .var
-    inc  h
+    inc  hl
+.varNext:
+    inc  hl
+    inc  b
     jr   .var
 .varFound:
     ld   a, [hl+]           ; whose wOverworldRoomStatus
     ld   e, a
     ld   d, HIGH($D800)
     ld   a, [de]
-    and  [hl]               ; its bits
-    jr   z, .normal
-    inc  hl
-    ld   a, [hl+]           ; bank, address
-    ld   e, [hl]
-    inc  hl
-    ld   d, [hl]
-    ret
+    and  [hl]               ; its bits: all of them (a room with a chest and a cave to bomb has three entries)
+    cp   [hl]
+    jr   nz, .varNext
+    ld   a, b
+    add  a, %(var_at)d
+    ld   d, $%(maps_bank)02X - 1 + %(var_bank)d
+    jr   .bank
 .normal:
     ld   a, c               ; room n is map n: bank MAPS_BANK + n / ROOMS_PER_BANK, RoomAddr(n %% ROOMS_PER_BANK)
     ld   d, $%(maps_bank)02X - 1
@@ -12049,17 +12052,27 @@ CutAway:
     ldh  [$FF70], a
     ld   a, b
     ld   [CUT_HOME], a
-    ld   a, $14
+    call ObjectAt               ; a cave's wall ($BA): the bomb's own code opens it (03:6844, BOMB_DOOR), the status bit too
+    ld   a, [hl]
+    ld   hl, $5526
+    ld   d, $14
+    cp   $BA
+    jr   nz, .routine
+    ld   hl, $684F
+    ld   d, $03
+.routine:
+    ld   a, d
     ld   [$DE01], a
-    ld   a, $55
+    ld   a, h
     ld   [$DE02], a
-    ld   a, $26
+    ld   a, l
     ld   [$DE03], a
     ld   a, %(bank)s
     ld   [$DE04], a
     ld   a, [$C11A]
     ld   e, a
     ld   d, $00
+    ld   b, d
     call $0BD7                  ; Farcall
     call ObjectAt
     ld   a, [CUT_HOME]
@@ -14975,12 +14988,16 @@ def addFreeCamera(rom, check_colors=None):
         lows.append(where[1])
         highs.append(where[2])
     # the rooms' other layouts, and when (VarRoom: whose wOverworldRoomStatus, $FF: none; VarMask: its bits)
-    var_room, var_mask, var_bank, var_lo, var_hi = [0xFF] * 256, [0] * 256, [0] * 256, [0] * 256, [0] * 256
+    var_bank, var_lo, var_hi = [0] * 256, [0] * 256, [0] * 256
+    var_list = []  # VarList: (room, whose status, its bits)
     for room, variant in enumerate(variants):
-        if variant:
-            var_room[room], var_mask[room] = variant[0], variant[1]
-            var_bank[room], var_lo[room], var_hi[room] = store(room, variant[2], variant[3])
-            overworld_maps[room].append((variant[1], variant[3]))
+        for n, layout in enumerate(roomVariants(rom, room) if variant else ()):
+            var_list.append((room, layout[0], layout[1]))
+            where = store(room, layout[2], layout[3])
+            assert (where[0] - MAPS_BANK) * ROOMS_PER_BANK + ((where[1] | where[2] << 8) - 0x4000) // ROOM_DATA == 255 + len(var_list)
+            if n == 0:
+                var_bank[room], var_lo[room], var_hi[room] = where
+            overworld_maps[room].append((layout[1], layout[3]))
     attr_banks = [_read(rom, ATTR_BANKS[0], ATTR_BANKS[1] + room)[0] for room in range(256)]
     attr_addrs = [int.from_bytes(_read(rom, ATTR_POINTERS[0], ATTR_POINTERS[1] + room * 2, 2), "little") for room in range(256)]
     # indoors: the rooms of the caves and dungeons, after the overworld's (roomPlace: ROOMS_PER_BANK a bank, a room's maps
@@ -15141,14 +15158,12 @@ def addFreeCamera(rom, check_colors=None):
     data += table("IndoorAttrLo", [indoorAttrAddress(rom, m) & 0xFF for m in attr_maps])
     data += table("IndoorAttrHi", [indoorAttrAddress(rom, m) >> 8 for m in attr_maps])
     data += table("IndoorAttrBank", [indoorAttrBank(m) for m in attr_maps])
-    var_rooms = [room for room in range(256) if var_room[room] != 0xFF]
-    assert 0xFF not in var_rooms
+    assert all(room != 0xFF for room, _, _ in var_list)
     # an entity pass's borders (ContextFill): the overworld rooms' edges as the rooms next to them see them
-    edges = contextEdges(rom, {room: (var_bank[room], var_lo[room] | var_hi[room] << 8) for room in var_rooms})
+    edges = contextEdges(rom, [room for room, _, _ in var_list])
     assert not any(rom.banks[EDGES_BANK][0:len(edges)]), "bank $%02X in use" % EDGES_BANK
     rom.banks[EDGES_BANK][0:len(edges)] = edges
-    data += table("VarList", [b for room in var_rooms
-                              for b in (room, var_room[room], var_mask[room], var_bank[room], var_lo[room], var_hi[room])] + [0xFF])
+    data += table("VarList", [b for entry in var_list for b in entry] + [0xFF])
     # other features' hooks at the end of GetBGAttributesAddressForObject (spot and chest colours): CellSync asks
     # the game for the current room's attributes through CELL_SHIM
     cell_hooks = rom.banks[0x1A][0x2638] == 0xC3
@@ -15206,7 +15221,7 @@ def addFreeCamera(rom, check_colors=None):
     code = binascii.unhexlify(ASM(addr_consts + src % {"sheet_base": sheet_base, "map_w": MAP_W, "map_h": MAP_H, "room_data": ROOM_DATA, "bank": BANK, "rooms_bank": ROOMS_BANK, "room_in_bank": (ROOM_IN_BANK >> 8) - 1, "room_at": (ROOM_AT >> 8) - 1, "room_status": (ROOM_STATUS >> 8) - 1, "room_open": (ROOM_OPEN >> 8) - 1, "needs_bank": INDOOR_NEEDS_BANK, "zone_bank": ZONE_BANK, "zones": int(ZONES), "edges_bank": EDGES_BANK, "sprite_need": SPRITE_NEED, "sprites_bank": SPRITES_BANK, "type_slots": TYPE_SLOTS, "room_bg_bank": ROOM_BG_BANK, "room_bg_bank2": ROOM_BG_BANK2, "room_bg_bank3": ROOM_BG_BANK3, "moving_tiles": MOVING_TILES, "blends_bank": BLENDS_BANK, "tables_bank": TABLES_BANK,
                                          "cell_hooks": int(cell_hooks), "cell_shim": CELL_SHIM, "mark_code": MARK_CODE, "mark_bank": MARK_BANK, "actor_bank": ACTOR_BANK,
                                          "cell_types": cell_types, "cell_state": "$%04X" % spotcolors.STATE if spots else "NoState", "chest_state": "$%04X" % chestcolors.STATE_ADDR if chests else "NoState", "hostile": hostileTypes(), "shots": typeBits(SHOTS),
-                                         "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK,
+                                         "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK, "var_at": 256 % ROOMS_PER_BANK, "var_bank": 256 // ROOMS_PER_BANK,
                                          "ow_tiles": OVERWORLD_TILEMAP[1], "ow_tiles_bank": OVERWORLD_TILEMAP[0],
                                          "in_tiles": INDOOR_TILEMAP[1], "in_tiles_bank": INDOOR_TILEMAP[0], "worlds_end": len(world_maps) + 1,
                                          "dungeon_world": DUNGEON_WORLD, "vtab_bank": WORLDS_BANK, "vtab_rom": VTAB_ROM,
@@ -15318,6 +15333,55 @@ def addFreeCamera(rom, check_colors=None):
         rla
         jr   c, $0A
     """))
+    # a bomb that opens a cave (03:6844) in the room next to Link's: through the same trampoline (CutAway comes back to
+    # $684F with that room's record and picture in order)
+    door = binascii.unhexlify(ASM("""
+        pop  bc
+        ldh  a, [$FFE9]
+        ld   e, a
+        ld   a, [$DD6E]         ; CTX_CODE
+        and  a
+        jp   nz, $2178
+        ld   d, b
+        ld   hl, $D711
+        add  hl, de
+        ld   a, $E1
+        ld   [hl], a
+        ld   [$DDD8], a
+        ld   a, $83
+        call $0B2F
+        ld   de, $6751
+    """, 0x6844))
+    assert door[0x684F - 0x6844] == 0x50 and len(door) <= 33
+    rom.patch(0x03, 0x2844, bytes(rom.banks[3][0x2844:0x2865]).hex(), door.hex(), fill_nop=True)
+    # a bombed indoor wall's other side (03:68A4): counted from the bomb's room, not from Link's (CTX_CODE: another room's pass)
+    assert not any(rom.banks[3][0x1AB0:0x1AE0])
+    place = binascii.unhexlify(ASM("""
+        ld   a, [$DD6E]         ; CTX_CODE: 1 + (dx + 1) * 4 + dy + 1
+        and  a
+        jr   nz, $02
+        ld   a, $06
+        dec  a
+        ld   e, a
+        and  $03
+        dec  a
+        add  a, a
+        add  a, a
+        add  a, a
+        ld   d, a
+        ld   a, e
+        rrca
+        rrca
+        and  $03
+        dec  a
+        add  a, d
+        ld   d, a
+        ld   a, [$DBAE]         ; wIndoorRoom: Link's place in the map's layout
+        add  a, d
+        ret
+    """, 0x5AB0))
+    rom.banks[3][0x1AB0:0x1AB0 + len(place)] = place
+    rom.patch(0x03, 0x28A4, "FAAEDB", ASM("call $5AB0"))
     # RevealObjectUnderObject_trampoline: PotLift (CutAway), if patches/pots.py has not put it there
     if bytes(rom.banks[0][0x2178:0x2183]) == binascii.unhexlify(ASM("ld a, $14\nld [$2100], a\ncall $5526\njp $081D")):
         rom.patch(0x00, 0x2178, ASM("ld a, $14\nld [$2100], a\ncall $5526\njp $081D"),

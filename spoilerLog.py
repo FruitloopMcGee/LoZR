@@ -6,6 +6,7 @@ import patches.witch
 import patches.lostwoods
 import patches.enemizer
 import patches.eggpath
+import patches.bombcaves
 import patches.shop
 import patches.nothing
 import seedname
@@ -65,6 +66,7 @@ class SpoilerLog:
         self.lostWoods = patches.lostwoods.spoilerLines(rom)
         self.enemySwaps = patches.enemizer.spoilerLines(rom)
         self.eggPath = patches.eggpath.spoilerLines(rom)
+        self.bombCaves = patches.bombcaves.spoilerLines(rom) if self.settings.bombcaves else []
         self.shopPrices = patches.shop.spoilerLines(rom, self.settings.shopsanity != '')
 
     def _loadItems(self, settings, rom):
@@ -148,6 +150,7 @@ class SpoilerLog:
             "lostWoods": self.lostWoods,
             "enemySwaps": self.enemySwaps,
             "eggPath": self.eggPath,
+            "bombCaves": self.bombCaves,
             "shopPrices": self.shopPrices,
             "seed": self.seed
         }, indent="  ")
@@ -170,6 +173,7 @@ class SpoilerLog:
             lines += self.lostWoods
             lines += self.enemySwaps
             lines += self.eggPath
+            lines += self.bombCaves
             lines += self.shopPrices
             lines += [str(x) for x in sorted(self.accessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName, x.id, x.itemName))]
 

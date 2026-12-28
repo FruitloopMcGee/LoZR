@@ -55,6 +55,7 @@ class WorldSetup:
         self.lostwoods_hint = None  # (source, owl text id), see patches.lostwoods.pickHint
         self.enemy_swaps = None  # {dungeon: {enemy: replacement}}, see patches.enemizer.pickDungeonSwaps
         self.shop_prices = None  # {shop room: [price of item 1, price of item 2]}, see patches.shop.pickPrices
+        self.bomb_caves = None  # the cave entrances that are walls (None: the game's), see patches.bombcaves.pick
         self.doors = None  # door rando (doorrando.Doors)
         self.medicine_price = None  # Crazy Tracy's (None: hers, 28 or 42), see patches.shop.pickMedicinePrice
 
@@ -298,6 +299,9 @@ class WorldSetup:
         self.inside_to_outside = settings.entranceshuffle not in {"wild", "insane", "madness"}
         self.keep_two_way = settings.entranceshuffle not in {"chaos", "insane", "madness"}
         self.one_on_one = settings.entranceshuffle not in {"madness"}
+        if settings.bombcaves:
+            import patches.bombcaves
+            self.bomb_caves = patches.bombcaves.pick(rnd)
         self.pickEntrances(settings, rnd)
         if settings.shopprices and settings.overworld in ("normal", "nodungeons"):
             import patches.shop
@@ -336,6 +340,8 @@ class WorldSetup:
         if patches.overworld.isNormalOverworld(rom):
             import patches.entrances
             self.entrance_mapping = patches.entrances.readEntrances(rom)
+            import patches.bombcaves
+            self.bomb_caves = patches.bombcaves.read(rom)
         else:
             self.entrance_mapping = {"d%d" % (n): "d%d:inside" % (n) for n in range(9)}
             self.entrance_mapping.update({"d%d:inside" % (n): "d%d" % (n) for n in range(9)})

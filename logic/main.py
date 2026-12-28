@@ -44,6 +44,8 @@ class Logic:
             world = overworld.ALttP(configuration_options, world_setup, r)
         else:
             world = overworld.World(configuration_options, world_setup, r)
+            if world_setup.bomb_caves is not None:
+                world.setBombCaves(world_setup.bomb_caves, r)
 
         if configuration_options.overworld == "nodungeons":
             world.updateIndoorLocation("d1", dungeon1.NoDungeon1(configuration_options, world_setup, r).entrance)
