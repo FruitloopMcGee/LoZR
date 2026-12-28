@@ -537,7 +537,7 @@ CompassCount:
     ld   a, [$DBA5]         ; wIsIndoor
     and  a
     ret  z
-    ldh  a, [$FFF7]         ; hMapId
+    ldh  a, [hDungeonNow]   ; (patches/crossed.py)
     cp   $FF
     jr   z, .color
     cp   $08
@@ -810,7 +810,7 @@ CurrentPage:
     ld   a, [$DBA5]         ; wIsIndoor
     and  a
     jr   z, .none
-    ldh  a, [$FFF7]         ; hMapId
+    ldh  a, [hDungeonNow]
     ld   c, COLUMN_COUNT
     inc  a                  ; ($FF: the Color Dungeon, the last page)
     ret  z
@@ -1765,7 +1765,7 @@ DrawPageFar:
     inc  de
     dec  c
     jr   nz, .copyTrampoline
-    ldh  a, [$FFF7]         ; hMapId
+    ldh  a, [hDungeonNow]
     push af
     ldh  a, [$FFF6]         ; hMapRoom
     push af
@@ -1781,7 +1781,7 @@ DrawPageFar:
     ld   hl, PageMapIds
     add  hl, de
     ld   a, [hl]
-    ldh  [$FFF7], a
+    ldh  [hDungeonNow], a
     xor  a
     ldh  [$FFF6], a
     ld   a, e
@@ -1805,7 +1805,7 @@ DrawPageFar:
     pop  af
     ldh  [$FFF6], a
     pop  af
-    ldh  [$FFF7], a
+    ldh  [hDungeonNow], a
 
     ; the map area: empty (rows 1-16, columns 2-17)
     ld   a, $01

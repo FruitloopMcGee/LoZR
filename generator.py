@@ -20,6 +20,8 @@ import patches.traps
 import patches.nothing
 import patches.runstats
 import patches.doors
+import patches.crossed
+import patches.slide
 import patches.trees
 import patches.stalfos
 import patches.sprites
@@ -132,6 +134,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     patches.pickups.setConstants()
     patches.mystery.setConstants(settings)
     patches.hearts.setConstants(settings)
+    crossed_layouts = patches.crossed.crossedLayouts(logic.world_setup.doors)
+    patches.crossed.setConstants(crossed_layouts)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
     assembler.const("HEARTS_HEAL", 12 if settings.hardmode == "oracle" else 24)  # (8 a heart; half in Oracle, as its drops)
@@ -525,6 +529,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.enemies.doubleTrouble(rom)
     if settings.music == 'msu':  # after the enemies are placed: the caves without enemies
         patches.music.writeMusicPackTable(rom)
+    if crossed_layouts:
+        patches.crossed.addCrossed(rom, crossed_layouts)
+    if logic.world_setup.doors and logic.world_setup.doors.links:
+        patches.slide.addSlides(rom, patches.slide.crossedMaps(logic.world_setup.doors), patches.slide.crossedJoints(logic.world_setup.doors))
     if settings.freecamera:  # last: it copies the final overworld rooms
         patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, spots, chest_entries))
     patches.sprites.moreSprites(rom, settings.freecamera)

@@ -345,7 +345,7 @@ def advancedInventorySubscreen(rom):
         ld   a, [wIsIndoor]
         and  a
         jr   z, RenderKeysCounts
-        ldh  a, [hMapId]   ; mapNr
+        ldh  a, [hDungeonNow]   ; mapNr
         cp   $FF
         jr   z, RenderDungeonFix
         cp   $06

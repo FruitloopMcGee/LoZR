@@ -315,6 +315,8 @@ class WorldSetup:
                 self.doors = doorrando.pick(rnd, settings, fits=fits)
             else:  # (only its own: a generated dungeon can be in the rooms of one that is not in the chain)
                 self.doors = doorrando.pick(rnd, settings, [dungeon for dungeon in self.dungeon_chain if isinstance(dungeon, int)], fits)
+            if self.doors.rooms:
+                self.bingo_goals = bingo.withCrossedDoors(self.bingo_goals, settings, self.doors.rooms)
 
     def _buildDungeonChain(self, settings, rnd):
         chainlength = int(settings.dungeonchainlength)

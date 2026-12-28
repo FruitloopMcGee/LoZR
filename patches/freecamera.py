@@ -492,9 +492,9 @@ def gameMap(m):
     return TOWER if m == TOWER_DOWN else m
 
 
-def dungeonLayout(rom, m):
+def dungeonLayout(rom, m, layout=None):
     """{room: its virtual number} of the rooms of a dungeon's 8x8 layout."""
-    layout = rom.banks[LAYOUTS[0]][LAYOUTS[1] + m * 64:LAYOUTS[1] + m * 64 + 64]
+    layout = layout or rom.banks[LAYOUTS[0]][LAYOUTS[1] + m * 64:LAYOUTS[1] + m * 64 + 64]
     return {indoorRoom(m, low): (i // 8 + 1) * 16 + i % 8 + 1 for i, low in enumerate(layout) if low}
 
 
@@ -502,24 +502,30 @@ def dungeonWorlds(rom):
     """As indoorWorlds, for DUNGEON_MAPS, then SIDE_CAVES: per world (map, rooms, their OpenMask, animated tiles groups,
     rows of the per-room BG table by virtual number, VTAB)."""
     from roomEditor import RoomEditor
+    from patches import crossed
     from patches.doors import movedDoorways
     moved = movedDoorways(rom)  # {map: (room, "R" or "D")}: these lead elsewhere (Crossed doors)
+    mixed = crossed.readLayouts(rom)  # dungeons that share rooms: the camera has each one's own rooms, where they are in the game
+    beside = {(room, step): layout[n + step] for layout in mixed.values() for n, room in enumerate(layout) if room
+              for step in (1, 8) if n + step < 64 and (step == 8 or n % 8 < 7)}
     worlds = []
     for m, cave, attrs_of in [(m, None, gameMap(m)) for m in DUNGEON_MAPS] + list(SIDE_CAVES):
-        layout = rom.banks[LAYOUTS[0]][LAYOUTS[1] + m * 64:LAYOUTS[1] + m * 64 + 64]
+        layout = crossed.gameLayout(rom, m) if m in mixed else rom.banks[LAYOUTS[0]][LAYOUTS[1] + m * 64:LAYOUTS[1] + m * 64 + 64]
         if cave is None and m not in moved and binascii.crc32(bytes(layout)) != DUNGEON_LAYOUTS[m]:
             worlds.append((m, {}, {}, {}, {}, bytes(0x200)))  # no rooms: the camera stays off in it
             continue
-        place = dungeonLayout(rom, m) if cave is None else {cave: 0x22, cave + 1: 0x23}
+        place = dungeonLayout(rom, m, layout) if cave is None else {cave: 0x22, cave + 1: 0x23}
         room_at = {v: r for r, v in place.items()}
         joined = set()  # (room, the step to the room it is joined to)
         side_left = SIDE_JOINS.get(m, ()) if cave is None else (cave,)
         side = [n for r in side_left for n in (r, room_at[place[r] + 1])]
         for r, d in (DUNGEON_JOINS.get(m, ()) if cave is None else ()) + tuple((r, "R") for r in side_left):
-            if (r, d) in moved.get(m, ()):
+            if (r, d) in moved.get(m, ()) and m not in mixed:
                 continue
             step = {"R": 1, "D": 16}[d]
             n = room_at.get(place[r] + step)
+            if m in mixed and beside.get((r, {"R": 1, "D": 8}[d])) != n:
+                continue
             assert n is not None, "no room %s of %03X" % (d, r)
             if any(OBJECT_TORCH_UNLIT in indoorObjects(rom, o, dungeon=True) for o in (r, n)):
                 continue  # (a setting made it dark)
@@ -2749,7 +2755,7 @@ QuickRoomChange:
     call SlowReload
     call KeepStart
 .kept:
-    call QuickTileset       ; (no wait for its tiles: nothing but Link showed meanwhile)
+%(slide_call)s    call QuickTileset       ; (no wait for its tiles: nothing but Link showed meanwhile)
     xor  a
     ld   [ADVANCED], a
     ld   a, $01
@@ -3667,7 +3673,7 @@ BlocksBack:
     ldh  [$FFBB], a         ; hSwitchBlockNeedingUpdate
     ret
 
-; The new room's tileset and entity sprite sheets: the game loads them a quarter a VBlank, and its room change waits
+%(slide_code)s; The new room's tileset and entity sprite sheets: the game loads them a quarter a VBlank, and its room change waits
 ; for them (Link and the view stop for 4 frames): the emulator copies them at once (helpers 10 and 9)
 QuickTileset:
     ld   a, [HELPERS]
@@ -15215,14 +15221,14 @@ def addFreeCamera(rom, check_colors=None):
     assert not any(rom.banks[MARK_BANK][MARK_CODE - 0x4000:MARK_LISTS - 0x4000])
     rom.banks[MARK_BANK][MARK_CODE - 0x4000:MARK_CODE - 0x4000 + len(mark)] = mark
     import os
-    from patches import sprites
+    from patches import slide, sprites
     assert CODE.count("\n;SPRITES_SOURCE\n") == 1
     src = CODE.replace("\n;SPRITES_SOURCE\n", sprites.SOURCE)
     for label in os.environ.get("FC_ABLATE", "").split():
         assert ("\n%s:\n" % label) in src, label
         src = src.replace("\n%s:\n" % label, "\n%s:\n    ret\n" % label)
     code_labels = {}
-    code = binascii.unhexlify(ASM(addr_consts + src % {"sheet_base": sheet_base, "map_w": MAP_W, "map_h": MAP_H, "room_data": ROOM_DATA, "bank": BANK, "rooms_bank": ROOMS_BANK, "room_in_bank": (ROOM_IN_BANK >> 8) - 1, "room_at": (ROOM_AT >> 8) - 1, "room_status": (ROOM_STATUS >> 8) - 1, "room_open": (ROOM_OPEN >> 8) - 1, "needs_bank": INDOOR_NEEDS_BANK, "zone_bank": ZONE_BANK, "zones": int(ZONES), "edges_bank": EDGES_BANK, "sprite_need": SPRITE_NEED, "sprites_bank": SPRITES_BANK, "type_slots": TYPE_SLOTS, "room_bg_bank": ROOM_BG_BANK, "room_bg_bank2": ROOM_BG_BANK2, "room_bg_bank3": ROOM_BG_BANK3, "moving_tiles": MOVING_TILES, "blends_bank": BLENDS_BANK, "tables_bank": TABLES_BANK,
+    code = binascii.unhexlify(ASM(addr_consts + src % {**slide.cameraHook(rom), "sheet_base": sheet_base, "map_w": MAP_W, "map_h": MAP_H, "room_data": ROOM_DATA, "bank": BANK, "rooms_bank": ROOMS_BANK, "room_in_bank": (ROOM_IN_BANK >> 8) - 1, "room_at": (ROOM_AT >> 8) - 1, "room_status": (ROOM_STATUS >> 8) - 1, "room_open": (ROOM_OPEN >> 8) - 1, "needs_bank": INDOOR_NEEDS_BANK, "zone_bank": ZONE_BANK, "zones": int(ZONES), "edges_bank": EDGES_BANK, "sprite_need": SPRITE_NEED, "sprites_bank": SPRITES_BANK, "type_slots": TYPE_SLOTS, "room_bg_bank": ROOM_BG_BANK, "room_bg_bank2": ROOM_BG_BANK2, "room_bg_bank3": ROOM_BG_BANK3, "moving_tiles": MOVING_TILES, "blends_bank": BLENDS_BANK, "tables_bank": TABLES_BANK,
                                          "cell_hooks": int(cell_hooks), "cell_shim": CELL_SHIM, "mark_code": MARK_CODE, "mark_bank": MARK_BANK, "actor_bank": ACTOR_BANK,
                                          "cell_types": cell_types, "cell_state": "$%04X" % spotcolors.STATE if spots else "NoState", "chest_state": "$%04X" % chestcolors.STATE_ADDR if chests else "NoState", "hostile": hostileTypes(), "shots": typeBits(SHOTS),
                                          "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK, "var_at": 256 % ROOMS_PER_BANK, "var_bank": 256 // ROOMS_PER_BANK,

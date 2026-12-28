@@ -1356,9 +1356,26 @@ var options =
   "category": "Entrances",
   "short_key": "_X",
   "label": "Crossed doors (test)",
-  "description": "Doorways in Key Cavern lead to other rooms of Key Cavern, with a map to match. The free camera stops at those doorways.",
+  "description": "Key Cavern and Turtle Rock swap rooms. A room's keys and map belong to the dungeon it is in now. The free camera stops at doorways that lead elsewhere.\n[Self-contained] Each entrance is a dungeon of its own.\n[Stairs can lead to other dungeons] Stairs lead where they do in the game, even into the other dungeon.",
   "aesthetic": false,
-  "default": false
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "contained",
+    "short": "c",
+    "label": "Self-contained"
+   },
+   {
+    "key": "stairs",
+    "short": "s",
+    "label": "Stairs can lead to other dungeons"
+   }
+  ]
  },
  {
   "key": "entranceshuffle",

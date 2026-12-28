@@ -1,10 +1,11 @@
 """Door rando: the rooms of a dungeon stay where they are, but which doorways are locked, bombable or open is random, and which rooms
-shut their doors until every enemy in them is beaten.
+shut their doors until every enemy in them is beaten. Crossed doors: the doorways of two dungeons lead to other rooms, of either (crossed.py).
 
 WorldSetup.doors holds what a seed picked (Doors). logic/doors*.py have each dungeon's doorways and its logic, and
 patches/doors.py puts it in the ROM (and reads it back, for the tracker).
 """
 
+import crossed
 import logic.doors0, logic.doors1, logic.doors2, logic.doors3, logic.doors4, logic.doors5, logic.doors6, logic.doors7, logic.doors8
 from locations.items import KEYRING_SIZE
 from logic.doorkinds import OPEN, KEY, KINDS
@@ -18,9 +19,12 @@ from logic.doorkinds import OPEN, KEY, KINDS
 # FLOOR: {doorway: ((room, x, y, tile), ...)}: floor to stand on in front of it, once it is another door than in the game
 # OTHER_LOCKS: how many small key locks no other door takes the place of (key blocks), MAX_LOCKS: the most locks, with them
 # cut(c, options, r): the logic (logic/doors.py)
-# MOVES, LAYOUT, BLOCKS, ENTRANCE: Crossed doors: the doorways that lead to other rooms, the game's map of the dungeon (its 8x8 rooms, their low
-#   bytes) and the rooms that stay together on it. The rooms are put on a new map where the doorways that join are next to each other,
-#   and the game does the rest
+# Crossed doors: MOVES: the doorways that lead to other rooms, LAYOUT: the game's map of the dungeon (its 8x8 rooms, their low bytes),
+#   BLOCKS: the rooms that stay together on it, ENTRANCE, BOSS: a room of each, TOGETHER: rooms that have to be in one dungeon (a
+#   switch and its blocks), LOCK_ROOMS: the rooms OTHER_LOCKS are in, WALLS: the doorways that are plain walls then (never in MOVES),
+#   STAIRS: [(its two side-view rooms, left and right, None: no passage between; an end of it, the other (the right one's))], an end:
+#   (room, DOWN or UP, its place in the logic),
+#   TO_ENTRANCE: the places in the logic with a way back to the entrance (a portal, a vacuum)
 # ENTRANCE_COLORS: if its entrance room has colours of its own (patches/doors.py)
 DUNGEONS = {n: module for n, module in enumerate((logic.doors0, logic.doors1, logic.doors2, logic.doors3, logic.doors4, logic.doors5, logic.doors6, logic.doors7, logic.doors8))
             if module.DOORWAYS}
@@ -30,15 +34,37 @@ ORIGINAL_KILL_ROOMS = {n: module.ORIGINAL_KILL_ROOMS for n, module in DUNGEONS.i
 OTHER_LOCKS = {n: module.OTHER_LOCKS for n, module in DUNGEONS.items()}
 MAX_LOCKS = {n: module.MAX_LOCKS for n, module in DUNGEONS.items()}
 MOVES = {n: module.MOVES for n, module in DUNGEONS.items() if hasattr(module, "MOVES")}
+WALLS = {n: module.WALLS for n, module in DUNGEONS.items() if hasattr(module, "MOVES")}
+CROSSED = (3, 8)  # Crossed doors: these two swap rooms
+MOST_LOCKS = 9    # (the counters of the small keys have one digit)
+HOME = {room: n for n, doorways in DOORWAYS.items() for doorway in doorways for room in doorway[:2]}  # {room: the dungeon it is from}
 ORIGINAL_LOCKS = {n: KEYRING_SIZE[n] for n in DUNGEONS}  # the small keys of the item pool
 
 
+def linked(dungeons):
+    """The doorways that lead elsewhere, of these dungeons together: Doors.links has their numbers in this list"""
+    return [move for dungeon in dungeons for move in MOVES[dungeon]]
+
+
+def stairways(dungeons):
+    """STAIRS of these dungeons together: [(the side-view rooms or None, end, end)], with the dungeon an end is from before each"""
+    return [(passage, (dungeon, *one), (dungeon, *other)) for dungeon in dungeons for passage, one, other in DUNGEONS[dungeon].STAIRS]
+
+
 class Doors:
-    def __init__(self, kinds, kill_rooms, links=None, layouts=None):
+    """Where it takes a dungeon, a room and the room behind its doorway in the game: they are of that dungeon in the game too"""
+    def __init__(self, kinds, kill_rooms, links=None, layouts=None, stairs=None):
         self.kinds = kinds            # {dungeon: a kind for each of DOORWAYS (what its first room has there: see links)}
         self.kill_rooms = kill_rooms  # {dungeon: [room]}
-        self.links = links or {}      # Crossed doors: {dungeon: [n]}: the first room of a doorway of MOVES leads to the second of MOVES[n]
-        self.layouts = layouts or {}  # and {dungeon: its map (LAYOUT)}
+        self.links = links or {}      # Crossed doors: {dungeon: [n]}: the first room of a doorway of MOVES leads to the second of linked(...)[n]
+        self.layouts = layouts or {}  # and {dungeon: its map, 64 rooms (0: none)}
+        self.rooms = {room: dungeon for dungeon, layout in self.layouts.items() for room in layout if room}  # and {room: the dungeon it is in}
+        self.stairs = stairs or {}    # and {dungeon: [n]}: which ends its STAIRS have now, two each: numbers in the list of all ends (stairways)
+        self.__to, self.__from = {}, {}
+        if self.links:
+            moves = linked(sorted(self.links))
+            for move, n in zip(moves, [n for dungeon in sorted(self.links) for n in self.links[dungeon]]):
+                self.__to[move], self.__from[moves[n]] = moves[n], move
 
     @staticmethod
     def original():
@@ -46,28 +72,33 @@ class Doors:
         return Doors({dungeon: [doorway[5] for doorway in doorways] for dungeon, doorways in DOORWAYS.items()},
                      {dungeon: list(ORIGINAL_KILL_ROOMS[dungeon]) for dungeon in DOORWAYS})
 
+    def now(self, dungeon, room):
+        """The dungeon a room of this one is in"""
+        return self.rooms.get(room, dungeon)
+
     def kind(self, dungeon, a, b):
+        dungeon = HOME[a]  # (the other end of a doorway can be of another)
         return next(kind for (first, second, *_), kind in zip(DOORWAYS[dungeon], self.kinds[dungeon]) if (first, second) == (a, b))
 
     def moves(self, dungeon, a, b):
         """Does this doorway lead elsewhere?"""
-        return dungeon in self.links and ((a, b) in MOVES[dungeon] or (b, a) in MOVES[dungeon])
+        return (a, b) in self.__to or (b, a) in self.__to
+
+    def walled(self, dungeon, a, b):
+        """Is this doorway a wall?"""
+        return dungeon in self.links and ((a, b) in WALLS[dungeon] or (b, a) in WALLS[dungeon])
 
     def joint(self, dungeon, room, other):
         """The doorway of DOORWAYS whose first room has this doorway of the room (to the other, in the game), or the one it leads to"""
-        moves = MOVES.get(dungeon, ())
-        if dungeon in self.links and (other, room) in moves:
-            return moves[self.links[dungeon].index(moves.index((other, room)))]
+        if (other, room) in self.__from:
+            return self.__from[other, room]
         return (room, other) if any(doorway[:2] == (room, other) for doorway in DOORWAYS[dungeon]) else (other, room)
 
     def across(self, dungeon, room, other):
         """Where this doorway of the room (to the other, in the game) leads: (room, what is behind its doorway in the game)"""
-        if not self.moves(dungeon, room, other):
-            return other, room
-        moves = MOVES[dungeon]
-        if (room, other) in moves:
-            return moves[self.links[dungeon][moves.index((room, other))]][::-1]
-        return self.joint(dungeon, room, other)
+        if (room, other) in self.__to:
+            return self.__to[room, other][::-1]
+        return self.__from.get((other, room), (other, room))
 
     def kindAt(self, dungeon, room, a, b):
         """What this doorway of the room, one of the two, is"""
@@ -75,101 +106,93 @@ class Doors:
 
     def shut(self, dungeon, room, a, b):
         """Does this open doorway shut behind Link in the room, one of its two, until it is cleared?"""
-        return room in self.kill_rooms[dungeon] and self.kindAt(dungeon, room, a, b) == OPEN
+        dungeon = HOME[room]
+        return room in self.kill_rooms[dungeon] and not self.walled(dungeon, a, b) and self.kindAt(dungeon, room, a, b) == OPEN
+
+    def stairways(self):
+        """Crossed doors: as the function stairways, with the ends each has now"""
+        ways = stairways(sorted(self.links))
+        ends = [end for _, *two in ways for end in two]
+        now = iter([ends[n] for dungeon in sorted(self.links) for n in self.stairs[dungeon]])
+        return [(passage, next(now), next(now)) for passage, _, _ in ways]
+
+    def lockRooms(self, dungeon):
+        """Crossed doors: the locked doorways in the dungeon now, [(the dungeon it is from, its number in DOORWAYS)], and how many other locks"""
+        doorways = [(home, n) for home in self.links for n, doorway in enumerate(DOORWAYS[home])
+                    if self.kinds[home][n] == KEY and self.now(home, doorway[0]) == dungeon]
+        return doorways, sum(self.now(home, room) == dungeon for home in self.links for room in DUNGEONS[home].LOCK_ROOMS)
 
     def locks(self, dungeon):
         """How many small keys the dungeon takes"""
+        if dungeon in self.links:
+            doorways, others = self.lockRooms(dungeon)
+            return len(doorways) + others
         return self.kinds[dungeon].count(KEY) + OTHER_LOCKS[dungeon]
 
 
-def pick(rnd, settings, dungeons=tuple(range(9)), fits=lambda dungeon, doors: True):
-    """fits: can these doors of the dungeon be used? (logic/doors.py keysFit)"""
-    kinds, kill_rooms, links, layouts = {}, {}, {}, {}
+def pick(rnd, settings, dungeons=tuple(range(9)), fits=lambda dungeon, doors, only_ways=False: True):
+    """fits: can these doors of the dungeon be used? (logic/doors.py keysFit; crossed dungeons: both at once, dungeon None)"""
+    kinds, kill_rooms, links, layouts, stairs = {}, {}, {}, {}, {}
+    if settings.crossdoors and all(dungeon in dungeons for dungeon in CROSSED):
+        doors = _pickCrossed(rnd, settings, fits)
+        kinds, kill_rooms, links, layouts, stairs = doors.kinds, doors.kill_rooms, doors.links, doors.layouts, doors.stairs
     for dungeon in DOORWAYS:
-        crossed = settings.crossdoors and dungeon in MOVES
-        if dungeon not in dungeons or not (settings.doorrando or crossed):
+        if dungeon not in dungeons or not settings.doorrando or dungeon in links:
             continue
-        for _ in range(1000 if crossed else 100):
-            if crossed:
-                links[dungeon], layouts[dungeon] = _pickLinks(rnd, dungeon)
+        for _ in range(100):
+            kinds[dungeon], kill_rooms[dungeon] = _pickDungeon(rnd, settings, dungeon)
+            if fits(dungeon, Doors({dungeon: kinds[dungeon]}, {dungeon: kill_rooms[dungeon]})):
+                break
+    return Doors(kinds, kill_rooms, links, layouts, stairs)
+
+
+def _pickCrossed(rnd, settings, fits):
+    most = {dungeon: min(MOST_LOCKS, ORIGINAL_LOCKS[dungeon]) if settings.keyrings else MOST_LOCKS for dungeon in CROSSED}
+    original = Doors.original()
+    for links, layouts, stairs in crossed.picks(rnd, CROSSED, settings.crossdoors == "contained"):
+        doors = Doors({dungeon: original.kinds[dungeon] for dungeon in CROSSED}, {dungeon: original.kill_rooms[dungeon] for dungeon in CROSSED}, links, layouts, stairs)
+        if not fits(None, doors, True):
+            continue
+        for _ in range(10 if settings.doorrando else 1):
             if settings.doorrando:
-                kinds[dungeon], kill_rooms[dungeon] = _pickDungeon(rnd, settings, dungeon, links)
-            else:
-                original = Doors.original()
-                kinds[dungeon], kill_rooms[dungeon] = original.kinds[dungeon], original.kill_rooms[dungeon]
-            if fits(dungeon, Doors({dungeon: kinds[dungeon]}, {dungeon: kill_rooms[dungeon]}, {dungeon: links[dungeon]} if crossed else None)):
-                break
-        else:
-            assert not crossed, "no crossed doors for dungeon %d" % dungeon
-    return Doors(kinds, kill_rooms, links, layouts)
+                _pickKinds(rnd, settings, doors, most)
+            if all(doors.locks(dungeon) <= most[dungeon] for dungeon in CROSSED) and fits(None, doors):
+                return doors
+    raise RuntimeError("no crossed doors")
 
 
-def _pickLinks(rnd, dungeon):
-    """Where the doorways of MOVES lead, and a map with room for it"""
-    module, page = DUNGEONS[dungeon], DOORWAYS[dungeon][0][0] & 0xF00
-    way = {doorway[:2]: doorway[2:5] for doorway in module.DOORWAYS}
-    assert all(way[move][1] == way[move][2] for move in module.MOVES)
-    cells = {page | int(low, 16): (n % 8, n // 8) for n, low in enumerate(module.LAYOUT.split()) if low != ".."}
-    while True:
-        links = list(range(len(module.MOVES)))
-        for same in dict.fromkeys(way[move] for move in module.MOVES):  # (the same side and the same place in it)
-            spots = [n for n, move in enumerate(module.MOVES) if way[move] == same]
-            for n, link in zip(spots, rnd.sample(spots, len(spots))):
-                links[n] = link
-        layout = _layout(rnd, cells, module.ENTRANCE, module.BLOCKS, [(module.MOVES[n][0], module.MOVES[link][1], (1, 0) if way[module.MOVES[n]][0] == "h" else (0, 1)) for n, link in enumerate(links)])
-        if layout and sum(n == link for n, link in enumerate(links)) <= len(links) // 3:  # (else much is as in the game)
-            return links, layout
+def _pickKinds(rnd, settings, doors, most):
+    """Door rando in crossed dungeons: the kinds of their doorways and the rooms that shut"""
+    odds = {dungeon: _odds(rnd) for dungeon in doors.links}
+    for dungeon in doors.links:
+        doors.kinds[dungeon] = [OPEN if doors.walled(dungeon, *doorway[:2]) else rnd.choices(KINDS, odds[dungeon][0])[0] for doorway in DOORWAYS[dungeon]]
+    for dungeon in doors.links:  # (the keys are of the dungeon the lock is in now)
+        locked, others = doors.lockRooms(dungeon)
+        rnd.shuffle(locked)
+        for home, n in locked[max(0, most[dungeon] - others):]:
+            doors.kinds[home][n] = OPEN
+    for dungeon in doors.links:
+        doors.kill_rooms[dungeon] = _canShut(doors, dungeon, [room for room in KILL_ROOMS[dungeon] if rnd.random() < odds[dungeon][1]])
 
 
-def _layout(rnd, cells, entrance, blocks, joints):
-    """The 8x8 map (low bytes of the rooms, 0: none) with these rooms next to each other: joints: (room, room, the step to it). None: impossible"""
-    part = {room: {room: (0, 0)} for room in cells}  # {room: the rooms it is joined to, and their places}: one dict for all of them
-
-    def join(a, b, step):
-        first, second = part[a], part[b]
-        dx, dy = (first[a][n] + step[n] - second[b][n] for n in (0, 1))
-        moved = {room: (x + dx, y + dy) for room, (x, y) in second.items()}
-        if first is second:
-            return dx == dy == 0
-        if set(moved.values()) & set(first.values()):
-            return False
-        first.update(moved)
-        for room in moved:
-            part[room] = first
-        return True
-
-    for block in blocks:
-        for room in block[1:]:
-            assert join(block[0], room, tuple(cells[room][n] - cells[block[0]][n] for n in (0, 1)))
-    if not all(join(*joint) for joint in joints):
-        return None
-    parts = sorted({id(rooms): rooms for rooms in part.values()}.values(), key=len, reverse=True)
-    for _ in range(20):
-        layout = {}
-        for rooms in parts:
-            spots = [(dx, dy) for dx in range(-8, 16) for dy in range(-8, 16) if all(0 <= x + dx < 8 and 0 <= y + dy < 8 and (x + dx, y + dy) not in layout for x, y in rooms.values())
-                     and (entrance not in rooms or rooms[entrance][1] + dy == 7)]
-            if not spots:
-                break
-            dx, dy = rnd.choice(spots)
-            layout.update({(x + dx, y + dy): room & 0xFF for room, (x, y) in rooms.items()})
-        else:
-            return [layout.get((n % 8, n // 8), 0) for n in range(64)]
-    return None
+def _odds(rnd):
+    """Each dungeon has odds of its own: one can be full of locks, the next wide open. (Of KINDS; that a room shuts)"""
+    return [1.0, rnd.uniform(0.1, 0.8), rnd.uniform(0.1, 0.6)], rnd.uniform(0.2, 0.8)
 
 
-def _pickDungeon(rnd, settings, dungeon, links):
-    doorways = DOORWAYS[dungeon]
-    # each dungeon has odds of its own: one can be full of locks, the next wide open
-    odds = [1.0, rnd.uniform(0.1, 0.8), rnd.uniform(0.1, 0.6)]
-    shut = rnd.uniform(0.2, 0.8)
+def _canShut(doors, dungeon, rooms):
+    """Those of the rooms with an open doorway (else there is none to shut)"""
+    return [room for room in rooms if any(room in doorway[:2] and not doors.walled(dungeon, *doorway[:2]) and doors.kindAt(dungeon, room, *doorway[:2]) == OPEN
+                                         for doorway in DOORWAYS[dungeon])]
+
+
+def _pickDungeon(rnd, settings, dungeon):
+    odds, shut = _odds(rnd)
     most = min(MAX_LOCKS[dungeon], ORIGINAL_LOCKS[dungeon]) if settings.keyrings else MAX_LOCKS[dungeon]  # (a key ring holds as many keys as the game has)
-    picked = [rnd.choices(KINDS, odds)[0] for _ in doorways]
+    picked = [rnd.choices(KINDS, odds)[0] for _ in DOORWAYS[dungeon]]
     locked = [n for n, kind in enumerate(picked) if kind == KEY]
     rnd.shuffle(locked)
     for n in locked[max(0, most - OTHER_LOCKS[dungeon]):]:
         picked[n] = OPEN
     rooms = [room for room in KILL_ROOMS[dungeon] if rnd.random() < shut]
-    # (a room without an open doorway has none to shut)
-    doors = Doors({dungeon: picked}, {}, links)
-    return picked, [room for room in rooms if any(room in doorway[:2] and doors.kindAt(dungeon, room, *doorway[:2]) == OPEN for doorway in doorways)]
+    return picked, _canShut(Doors({dungeon: picked}, {}), dungeon, rooms)

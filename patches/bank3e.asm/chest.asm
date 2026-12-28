@@ -624,7 +624,7 @@ ChestWithCurrentDungeonItem:
 #IF TRAPS
     ld   a, e
     cp   $04 ; a small key
-    ldh  a, [$FFF7]
+    ldh  a, [hDungeonNow] ; (patches/crossed.py: hMapId, or the dungeon the room is in now)
     call z, KeyFound
 #ENDIF
     call $2802  ; Sync current dungeon items with dungeon specific table
@@ -757,7 +757,7 @@ AddDungeonItem:
     pop  de
     inc  [hl]
     ; Check if we are in this specific dungeon, and then increase the copied counters as well.
-    ld   hl, $FFF7   ; is current map == target map
+    ld   hl, hDungeonNow   ; is current map == target map
     cp   [hl]
     ret  nz
     ld   a, [$DBA5] ; is indoor

@@ -1,6 +1,6 @@
 """Door rando in Key Cavern (doorrando.py)."""
 from logic.requirements import *
-from logic.doorkinds import OPEN, KEY, BOMBABLE
+from logic.doorkinds import OPEN, KEY, BOMBABLE, DOWN, UP
 
 DOORWAYS = [
     (0x141, 0x142, "h", 3, 3, BOMBABLE),
@@ -41,8 +41,18 @@ BLOCKS = [(0x140, 0x141, 0x142, 0x143, 0x144, 0x145, 0x146, 0x147, 0x148, 0x149,
           (0x1AA, 0x1AB)]
 # The entrance has colours of its own (its water): the room, the palettes for it, those for the others (21:51F6), the rooms that show them
 ENTRANCE_COLORS = (0x152, 0x83, 0x82, (0x14F, 0x15C))
-ENTRANCE = 0x152  # (on the map's last row, as in the game: an arrow below it shows its column)
-OTHER_LOCKS = 4  # the key blocks on the way to the boss
+WALLS = []
+ENTRANCE, BOSS = 0x152, 0x15A  # (the entrance is on the map's last row, as in the game: an arrow below it shows its column)
+STAIRS = [
+    (None, (0x14C, DOWN, "D3 Near 1st Staircase"), (0x156, UP, "D3 Key Door Crossroads")),
+    (None, (0x14D, DOWN, "D3 Five Zols Room"), (0x157, UP, "D3 East Key Room")),
+    ((0x1AA, 0x1AB), (0x14A, DOWN, "D3 Boss Path 4"), (0x15C, UP, "D3 Three Pairodd Room")),
+]
+TOGETHER = [(0x154, 0x14C, 0x150)]  # the switch and its blocks before the two chests
+SWITCHES = [(0x154, (0x14C, 0x150))]  # the switch, the rooms whose chests its blocks shut in
+TO_ENTRANCE = ("D3 Miniboss Room",)
+LOCK_ROOMS = (0x14A, 0x146, 0x145, 0x149)  # the key blocks on the way to the boss
+OTHER_LOCKS = 4  # LOCK_ROOMS
 MAX_LOCKS = 8
 
 

@@ -11,6 +11,7 @@ from . import dungeonColor
 from . import dungeonChain
 from . import pots
 from . import enemies
+from . import crossed
 from .requirements import AND, OR, COUNT, COUNTS, FOUND, RequirementsSettings
 from .location import Location
 from locations.items import *
@@ -72,9 +73,15 @@ class Logic:
                 dungeons[0] = dungeonColor.DungeonColor(configuration_options, world_setup, _dr(0))
             else:
                 dungeons[8] = dungeon8.Dungeon8(configuration_options, world_setup, _dr(8), back_entrance_heartpiece=0x0E0)
+            doors = getattr(world_setup, "doors", None)
+            if doors and doors.links:
+                crossed.join(dungeons, doors)  # Crossed doors: which dungeon each room is in now
             for n, d in dungeons.items():
-                pots.addDungeonPots(d, n, world_setup.pots, r)  # pot sanity (logic/pots.py)
-                enemies.addDungeonEnemies(d, n, world_setup.enemies, _dr(n))  # enemy sanity (logic/enemies.py)
+                if doors and n in doors.links:
+                    crossed.addSpots(d, n, world_setup, r, _dr)
+                else:
+                    pots.addDungeonPots(d, n, world_setup.pots, r)  # pot sanity (logic/pots.py)
+                    enemies.addDungeonEnemies(d, n, world_setup.enemies, _dr(n))  # enemy sanity (logic/enemies.py)
                 world.updateIndoorLocation("d%d" % n, d.entrance)
 
         if configuration_options.overworld in {"alttp"}:

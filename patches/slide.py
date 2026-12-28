@@ -1,0 +1,1075 @@
+"""Crossed doors: a slide between two rooms with other tiles and colours shows both as they are.
+
+The game has one set of tiles for the room (at $9000), one animated group ($96C0) and one set of colours: during a slide the room
+Link leaves shows the new one's. Here the old room moves out of the way first, before the slide starts:
+- its tiles that change go to VRAM bank 1, and the attributes of its cells to there (bit 3). Both show the same, so no moment of this
+  can be seen;
+- its colours that change go to palettes the new room does not use (joints: worked out here for each doorway that leads elsewhere),
+  in one VBlank;
+- then the new room's tiles go to their usual place, where nothing shows them yet. The slide, the doors, the chests, the animated
+  tiles... draw the new room as always.
+Nothing is left to do after the slide but the borrowed palettes (SlideEnd). A room of another dungeon also brings its floor, walls
+and items.
+
+The way in is the room change's own table (02:79CE): its first state (the new room gets loaded) notes the old map, room and animated
+group, its second (the tiles) is followed by SlideTiles. With the free camera on both run in one frame and most changes do not slide:
+patches/freecamera.py calls SlideTiles where one does (cameraHook).
+"""
+import binascii
+
+from assembler import ASM
+from patches import banks
+
+BANK = banks.SLIDES
+CODE, CLASSES, JOINTS = 0x4000, 0x4600, 0x4700  # in it: the code, what each tile is (1 the room's, 2 animated, 4 the dungeon's), the joints
+STUB_ADDR = 0x6258      # bank 2: free behind patches/doors.py's stub
+DMA_ADDR = 0x074C       # bank 0: free (patches/aesthetics.py allowColorDungeonSpritesEverywhere; the other overworlds' use of it is not for us)
+FADE_ADDR = 0x7FC0      # bank $21: its free end
+HUD_PALETTES = (1, 2)   # (patches/chestcolors.py)
+
+FLOORS, WALLS, ITEMS = (0x20, 0x0589), (0x20, 0x05A9), (0x20, 0x05CA)   # by map: the high byte of its tiles' address, in banks $2D and $32
+PALETTES, PALETTE_SETS = 0x03EF, 0x11F6      # bank $21: DungeonPalettesA by map, TilemapPaletteTable
+SPRITE_PALETTES = {0x254: 0x60D0}            # the room with sprite palettes of its own (21:523A: $CA)
+
+
+def crossedMaps(doors):
+    """{room: its map} of the dungeons whose doorways lead elsewhere"""
+    from doorrando import DOORWAYS
+    return {room: dungeon - 1 for dungeon in doors.links for doorway in DOORWAYS[dungeon] for room in doorway[:2]}
+
+
+def crossedJoints(doors):
+    """[(room, the room its doorway leads to)], both ways, of the doorways that lead elsewhere"""
+    from doorrando import DOORWAYS
+    joints = []
+    for dungeon in doors.links:
+        for a, b, *_ in DOORWAYS[dungeon]:
+            joints += [(room, doors.across(dungeon, room, other)[0]) for room, other in ((a, b), (b, a)) if doors.moves(dungeon, room, other)]
+    return list(dict.fromkeys(joints))
+
+
+def roomPalettes(rom, map_nr, room):
+    """The 8 background and the last 2 object palettes a room has"""
+    from doorrando import DUNGEONS
+    bank = rom.banks[0x21]
+    addr = bank[PALETTES + map_nr * 2] | bank[PALETTES + map_nr * 2 + 1] << 8
+    back = addr
+    entrance, own, *_ = getattr(DUNGEONS.get(map_nr + 1), "ENTRANCE_COLORS", (None, None))
+    if room == entrance:
+        table = PALETTE_SETS + (own & 0x3F) * 2
+        back = bank[table] | bank[table + 1] << 8
+    sprites = SPRITE_PALETTES.get(room, addr)
+    at = lambda addr, first, last: [bytes(bank[addr - 0x4000 + n * 8:addr - 0x4000 + n * 8 + 8]) for n in range(first, last)]
+    return at(back, 0, 8), at(sprites, 8, 10)
+
+
+def usedPalettes(rom, map_nr, room):
+    """[how many tiles of the room have each background palette], as it is at first and once its doors, chests... are open"""
+    from patches import freecamera
+    objects = freecamera.indoorObjects(rom, room, True)
+    under = freecamera.indoorObjects(rom, room, True, freecamera.INDOOR_STATUS_APPEAR)
+    looks = [freecamera.indoorTiles(rom, map_nr, freecamera.indoorStatusObjects(objects, under, status, True))[1] for status in (0x00, 0xFF)]
+    return [max(sum(attribute & 7 == n for attribute in look) for look in looks) for n in range(8)]
+
+
+def _distance(a, b):
+    colors = [[(p[n] | p[n + 1] << 8) >> shift & 31 for n in range(0, 8, 2) for shift in (0, 5, 10)] for p in (a, b)]
+    return sum((x - y) ** 2 for x, y in zip(*colors))
+
+
+def mixPalettes(old, old_used, new, new_used):
+    """The palettes while both rooms show: ([where each of the old room's is now: the nearest one if there is no place left], the 8 palettes).
+    A palette that only a few tiles of the new room have gives its place to one that much more of the old room has"""
+    mix = [new[n] if new_used[n] or n in HUD_PALETTES else None for n in range(8)]
+    where = [None] * 8
+    near = lambda palette: min((_distance(palette, other), n) for n, other in enumerate(mix) if other is not None)
+    for n in range(8):
+        if old[n] in mix:
+            where[n] = mix.index(old[n])
+    left = [n for n in range(8) if where[n] is None and old_used[n]]
+    while left:
+        lost, n = max((old_used[n] * near(old[n])[0], n) for n in left)
+        left.remove(n)
+        if old[n] in mix:
+            where[n] = mix.index(old[n])
+            continue
+        places = [(0 if mix[at] is None else new_used[at] * _distance(old[n], new[at]), at != n, at) for at in range(8) if at not in HUD_PALETTES and at not in where]
+        cost, _, at = min(places, default=(lost, False, 0))
+        if cost * 4 < lost:
+            where[n], mix[at] = at, old[n]
+    mix = [new[n] if palette is None else palette for n, palette in enumerate(mix)]
+    return [near(old[n])[1] if where[n] is None else where[n] for n in range(8)], mix
+
+
+SOURCE = """
+BANK_SELF := $%(bank)02X
+DMA       := $%(dma)04X
+CLASSES   := $%(classes)04X      ; by tile: 1 the room's ($00-$0F), 2 animated ($6C-$6F), 4 the dungeon's ($10-$3F, $F0-$FF)
+JOINTS    := $%(joints)04X       ; old map, room, new map, room, address of: where the 8 palettes go, the 8 now, which are borrowed, the
+                            ; address of the new room's; an old map of $FF ends it
+OLD_MAP   := $CE30          ; (WRAM the game wipes at every door: $CE2E-$CE3F are ours) what the room change started from
+OLD_ROOM  := $CE31
+OLD_ANIM  := $CE32          ; its animated tiles group
+MIX       := $CE33          ; not 0: palettes are borrowed: the joint's data is at
+MIX_AT    := $CE34          ; (2 bytes)
+CHANGES   := $CE36          ; bits 0-2 as in CLASSES, 3 the palettes
+BLANKED   := $CE2E          ; not 0: the last VBlank had its step of the music (Music)
+LINE      := $CE2F          ; and the line it was at then
+WHERE     := $CE38          ; 8 bytes: where the old room's palettes go
+TILES     := $CC00          ; the old room's tiles (320 bytes; only used within a call, as by others)
+IDS       := $CD40          ; a row of the map: its tiles,
+ATTRS     := $CD60          ; its attributes
+ROWS      := $D400          ; WRAM bank 3 (the game only has colours there): the attributes of the map's rows
+
+    jp   SlideTiles         ; +0
+    jp   SlideColors        ; +3
+    jp   SlideEnd           ; +6
+    jp   MixColors          ; +9: 21:5355 took the map's colours: the borrowed ones again
+
+; hl: the joint of this room change (z: none)
+FindJoint:
+    ld   hl, JOINTS
+.next:
+    ld   a, [hl]
+    inc  a
+    ret  z
+    ld   de, OLD_MAP
+    ld   a, [de]
+    cp   [hl]
+    inc  hl
+    jr   nz, .skip3
+    inc  de
+    ld   a, [de]
+    cp   [hl]
+    inc  hl
+    jr   nz, .skip2
+    ldh  a, [$FFF7]         ; hMapId
+    cp   [hl]
+    inc  hl
+    jr   nz, .skip1
+    ldh  a, [$FFF6]         ; hMapRoom
+    cp   [hl]
+    inc  hl
+    jr   nz, .skip
+    ld   a, [hl+]
+    ld   h, [hl]
+    ld   l, a
+    or   $01
+    ret
+.skip3:
+    inc  hl
+.skip2:
+    inc  hl
+.skip1:
+    inc  hl
+.skip:
+    inc  hl
+    inc  hl
+    jr   .next
+
+; The new room is loaded: its own colours come with the slide, not now
+SlideColors:
+    xor  a
+    ld   [MIX], a
+    ld   a, [$DBA5]         ; wIsIndoor
+    and  a
+    ret  z
+    call FindJoint
+    ret  z
+    xor  a
+    ld   [$DDD2], a         ; wPaletteToLoadForTileMap
+    ret
+
+; a: an animated tiles group -> the high byte of its tiles (0: none)
+AnimatedTiles:
+    cp   $11
+    jr   nc, .none
+    ld   hl, .pages
+    add  a, l
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   a, [hl]
+    ret
+.none:
+    xor  a
+    ret
+.pages:
+    db   0, 0, $6B, $6C, $6D, $6E, $6F, $6D, $70, $71, $72, $6A, $73, $75, $76, $74, $77
+
+SlideTiles:
+    xor  a
+    ld   [MIX], a
+    ld   a, [$DBA5]         ; wIsIndoor
+    and  a
+    ret  z
+    ldh  a, [$FFF7]
+%(maps)s
+    ret  nz
+    ; what changes
+    ld   c, $00
+    ldh  a, [$FF90]         ; hNeedsUpdatingBGTiles: the room's tiles
+    dec  a
+    jr   nz, .sameTiles
+    set  0, c
+.sameTiles:
+    ldh  a, [$FFA4]         ; hAnimatedTilesGroup
+    call AnimatedTiles
+    and  a
+    jr   z, .sameAnimation
+    ld   b, a
+    ld   a, [OLD_ANIM]
+    call AnimatedTiles
+    cp   b
+    jr   z, .sameAnimation
+    set  1, c
+.sameAnimation:
+    ld   a, [OLD_MAP]
+    ld   b, a
+    ldh  a, [$FFF7]
+    cp   b
+    jr   z, .sameMap
+    set  2, c
+.sameMap:
+    push bc
+    call FindJoint
+    pop  bc
+    jr   z, .samePalettes
+    set  3, c
+    ld   a, l
+    ld   [MIX_AT], a
+    ld   a, h
+    ld   [MIX_AT + 1], a
+    ld   de, WHERE
+    ld   b, 8
+.where:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    dec  b
+    jr   nz, .where
+.samePalettes:
+    ld   a, c
+    ld   [CHANGES], a
+    and  a
+    ret  z
+    ldh  a, [$FF44]         ; (still in the VBlank this frame began with: that one had its step)
+    ld   hl, LINE
+    ld   [hl], a
+    cp   $90
+    sbc  a
+    inc  a
+    dec  hl
+    ld   [hl], a
+    call RoomsOff
+    call OldTiles
+    call OldCells
+    ld   a, [CHANGES]
+    bit  3, a
+    call nz, Colors
+    call NewTiles
+    jp   Music
+
+; The LoZR core draws each room of the free camera's view with tiles and colours of its own: not from here on
+RoomsOff:
+    ld   a, [$DD46]         ; the free camera is on
+    and  a
+    ret  z
+    ld   a, [$DDA9]         ; HELPERS
+    and  a
+    ret  z
+    xor  a
+    ld   [$DDB0], a         ; PARAMS
+    ld   a, $08
+    ldh  [$FF7F], a
+    ret
+
+; Called again and again: for each VBlank that comes meanwhile, the step of the music and the sounds that its frame would have had
+Music:
+    push hl
+    ld   hl, BLANKED
+    ldh  a, [$FF44]         ; rLY
+    cp   $90
+    jr   nc, .blank
+    push af
+    inc  hl
+    cp   [hl]               ; LINE: less than last time: a new picture, the VBlank before it can have been missed
+    dec  hl
+    call c, .step
+    pop  af
+    ld   [hl], $00
+    inc  hl
+    ld   [hl], a
+    pop  hl
+    ret
+.blank:
+    ldh  a, [$FF41]         ; rSTAT: no VBlank yet, the LoZR core holds the picture there until the frame is done (patches/freecamera.py
+    and  $03                ; asks for it): none is missed
+    call nz, .blanked
+    pop  hl
+    ret
+.blanked:
+    call .step
+    ld   [hl], $01
+    ret
+.step:
+    ld   a, [hl]
+    and  a
+    ret  nz
+    push bc
+    push de
+    push hl
+    ld   hl, $08A4          ; PlayAudioStep
+    ld   a, BANK_SELF
+    call CallBank
+    pop  hl
+    pop  de
+    pop  bc
+    ret
+
+; Copies e * 16 bytes from hl in bank b to VRAM de (the VRAM bank is set)
+Copy:
+    ld   a, h
+    ldh  [$FF51], a
+    ld   a, l
+    ldh  [$FF52], a
+    ld   a, d
+    ldh  [$FF53], a
+    ld   a, c
+    ldh  [$FF54], a
+    push bc
+    ld   c, $41             ; rSTAT
+    call DMA
+    pop  bc
+    ret
+
+; Interrupts off, for two lines or so: not as the status bar starts (the layered hearts' interrupt)
+Quiet:
+    ei
+    nop
+    di
+    ldh  a, [$FF44]         ; rLY
+    sub  122
+    cp   7
+    jr   c, Quiet
+    ret
+
+; Reads b * 4 bytes from VRAM hl to de (4 a go: there is always time for them, in a line full of sprites too)
+Read:
+    ld   c, $41             ; rSTAT
+.next:
+    ei
+    nop
+    di
+    ldh  a, [$FF44]         ; (not as the status bar starts: the layered hearts' interrupt)
+    sub  124
+    cp   5
+    jr   c, .next
+.wait:
+    ldh  a, [c]
+    bit  1, a
+    jr   nz, .wait
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    dec  b
+    jr   nz, .next
+    ei
+    ret
+
+; The old room's tiles that change, as they are now, to VRAM bank 1
+OldTiles:
+    ld   a, [CHANGES]
+    ld   hl, $9000
+    ld   de, TILES
+    ld   b, 64
+    bit  0, a
+    call nz, Read
+    ld   a, [CHANGES]
+    ld   hl, $96C0
+    ld   de, TILES + $100
+    ld   b, 16
+    bit  1, a
+    call nz, Read
+    call Music
+    ld   a, $01
+    ldh  [$FF4F], a         ; rVBK
+    ld   a, [CHANGES]
+    bit  0, a
+    jr   z, .animated
+    ld   hl, TILES
+    ld   d, $90
+    ld   bc, BANK_SELF * $100
+    ld   e, 16
+    call Copy
+.animated:
+    ld   a, [CHANGES]
+    bit  1, a
+    jr   z, .map
+    ld   hl, TILES + $100
+    ld   d, $96
+    ld   bc, BANK_SELF * $100 + $C0
+    ld   e, 4
+    call Copy
+.map:
+    ld   a, [CHANGES]
+    bit  2, a
+    jr   z, .done
+    ld   a, [OLD_MAP]
+    ld   c, $94             ; (its items to tiles $40-$4F there: $F4-$F6 can be the wallet's digits)
+    call MapTiles
+.done:
+    xor  a
+    ldh  [$FF4F], a
+    ret
+
+; The floor, the walls and the items (to the page c of VRAM) of map a
+MapTiles:
+    push bc
+    ld   e, a
+    ld   d, $00
+    ld   hl, .floors
+    add  hl, de
+    ld   h, [hl]
+    ld   l, d
+    push de
+    ld   d, $91
+    ld   bc, $2D00
+    ld   e, 16
+    call Copy
+    call Music
+    pop  de
+    ld   hl, .walls
+    add  hl, de
+    ld   h, [hl]
+    ld   l, d
+    push de
+    ld   d, $92
+    ld   bc, $2D00
+    ld   e, 32
+    call Copy
+    call Music
+    pop  de
+    ld   hl, .items
+    add  hl, de
+    ld   h, [hl]
+    ld   l, d
+    pop  bc
+    ld   d, c
+    ld   bc, $3200
+    ld   e, 16
+    call Copy
+    jp   Music
+.floors:
+    db   %(floors)s
+.walls:
+    db   %(walls)s
+.items:
+    db   %(items)s
+
+; The cells of the old room: to VRAM bank 1 those whose tiles are there, and their palettes. With other palettes the attributes wait in
+; ROWS for the VBlank (Colors). FirstRow, RowCount: the rows that show
+FirstRow:
+    ldh  a, [$FF42]         ; rSCY
+    swap a
+    rlca
+    and  $1F
+    ret
+RowCount:
+    ld   a, [$DD46]         ; the free camera, looking a bit up or down: the view gets level as it slides, so all rows
+    and  a
+    jr   z, .screen
+    ld   a, [$DD41]         ; CAM_Y
+    and  a
+    ld   a, 32
+    ret  nz
+.screen:
+    ldh  a, [$FF42]
+    and  $07
+    ld   a, 16
+    ret  z
+    inc  a
+    ret
+
+OldCells:
+    call RowCount
+    ld   b, a
+    call FirstRow
+.row:
+    push bc
+    push af
+    ld   l, a               ; its place in the map
+    ld   h, $00
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    ld   a, h
+    add  a, $98
+    ld   h, a
+    push hl
+    ld   de, IDS
+    ld   b, 8
+    call Read
+    ; a tile of it that changes?
+    ld   a, [CHANGES]
+    and  $07
+    ld   c, a
+    ld   hl, IDS
+    ld   d, HIGH(CLASSES)
+    ld   b, 32
+.scan:
+    ld   a, [hl+]
+    ld   e, a
+    ld   a, [de]
+    and  c
+    jr   nz, .changes
+    dec  b
+    jr   nz, .scan
+    ld   a, [CHANGES]
+    bit  3, a
+    jr   nz, .changes
+    pop  hl
+    jp   .next
+.changes:
+    pop  hl
+    push hl
+    ld   a, $01
+    ldh  [$FF4F], a
+    ld   de, ATTRS
+    ld   b, 8
+    call Read
+    xor  a
+    ldh  [$FF4F], a
+    ld   a, [CHANGES]
+    and  $07
+    ld   c, a
+    ld   hl, IDS
+    ld   d, HIGH(CLASSES)
+    ld   b, 32
+.cell:
+    ld   a, [hl]
+    ld   e, a
+    ld   a, [de]
+    and  c
+    jr   z, .same
+    set  5, l               ; (ATTRS)
+    set  3, [hl]
+    ld   a, e
+    cp   $F0
+    jr   c, .same
+    pop  de                 ; an item: another tile there, now
+    push de
+    call Item
+    ld   d, HIGH(CLASSES)
+.same:
+    res  5, l
+    inc  l
+    dec  b
+    jr   nz, .cell
+    ld   a, [CHANGES]
+    bit  3, a
+    jr   nz, .palettes
+    pop  hl
+    ld   d, h
+    ld   c, l
+    ld   hl, ATTRS
+    ld   b, BANK_SELF
+    ld   e, 2
+    ld   a, $01
+    ldh  [$FF4F], a
+    call Copy
+    xor  a
+    ldh  [$FF4F], a
+    jr   .next
+.palettes:
+    ld   hl, ATTRS
+    ld   d, HIGH(WHERE)
+    ld   b, 32
+.palette:
+    ld   a, [hl]
+    and  $F8
+    ld   c, a
+    ld   a, [hl]
+    and  $07
+    or   LOW(WHERE)
+    ld   e, a
+    ld   a, [de]
+    or   c
+    ld   [hl+], a
+    dec  b
+    jr   nz, .palette
+    pop  hl
+    ld   a, h
+    add  a, HIGH(ROWS) - $98
+    ld   h, a
+    ld   de, ATTRS
+    ld   b, 32
+    call Quiet
+    ld   a, $03             ; (the stack is in WRAM bank 1)
+    ldh  [$FF70], a         ; rSVBK
+.keep:
+    ld   a, [de]
+    ld   [hl+], a
+    inc  e
+    dec  b
+    jr   nz, .keep
+    xor  a
+    ldh  [$FF70], a
+    ei
+.next:
+    call Music
+    pop  af
+    inc  a
+    and  $1F
+    pop  bc
+    dec  b
+    jp   nz, .row
+    ret
+
+; An item's cell (hl: its attribute in ATTRS, de: its row, a: its tile): tile and attribute in one go. Keeps bc, hl
+Item:
+    push bc
+    push hl
+    sub  $B0
+    ld   b, a
+    ld   c, [hl]
+    ld   a, l
+    and  $1F
+    add  a, e
+    ld   l, a
+    ld   h, d
+    di
+.wait:
+    ldh  a, [$FF41]
+    bit  1, a
+    jr   nz, .wait
+    ld   [hl], b
+    ld   a, $01
+    ldh  [$FF4F], a
+    ld   [hl], c
+    xor  a
+    ldh  [$FF4F], a
+    ei
+    pop  hl
+    pop  bc
+    ret
+
+; The palettes for both rooms, and the old room's attributes that go with them: in one VBlank
+Colors:
+    ld   a, $01
+    ld   [MIX], a
+    ; the game's clean copy (WRAM bank 2): the new room's, and the sprites' last two in both. (21:5355 takes a dark room's from the
+    ; map's)
+    call NewColors
+    ld   de, $DC10          ; wBGPal1
+    ld   bc, $4002
+    call CopyColors
+    ld   de, $DC80          ; wObjPal7
+    push hl
+    ld   bc, $1002
+    call CopyColors
+    pop  hl
+    ld   e, $80
+    ld   bc, $1001
+    call CopyColors
+    call MixColors
+    call Dark
+    call nz, FadeAgain
+.wait:                      ; the lines before the next VBlank, after the status bar started
+    ldh  a, [$FF44]         ; rLY
+    sub  130
+    cp   8
+    jr   c, .soon
+    cp   144 - 130
+    jr   nz, .music
+    ldh  a, [$FF41]         ; (or the LoZR core holds the picture: Music)
+    and  $03
+    jr   z, .soon
+.music:
+    call Music
+    jr   .wait
+.soon:
+    di                      ; from here on nothing in between
+    ld   hl, $4026          ; the end of CopyPalettesToVRAM: the layered hearts' interrupt puts these colours back after the bar
+    ld   a, $21             ; (patches/hearts.py), once it comes
+    call CallBank
+.line:
+    ldh  a, [$FF44]
+    cp   $90
+    jr   nz, .line
+    call FirstRow
+    ld   d, a
+    call RowCount
+    ld   e, a               ; e rows from d on: to the end of the map, and the rest from its top
+    ld   a, 32
+    sub  d
+    cp   e
+    jr   nc, .one
+    ld   c, a
+    ld   a, e
+    sub  c
+    ld   b, a
+    push bc
+    ld   e, c
+    call .rows
+    pop  bc
+    ld   e, b
+    ld   d, $00
+.one:
+    call .rows
+    ld   a, $80
+    ldh  [$FF68], a         ; rBCPS
+    ld   hl, $DC10          ; wBGPal1
+    ld   bc, $2069
+.color:
+    ld   a, [hl+]
+    ldh  [c], a
+    ld   a, [hl+]
+    ldh  [c], a
+    dec  b
+    jr   nz, .color
+    ei
+    ld   a, $02             ; the sprites' with the next frame (they hardly differ)
+    ld   [$DDD1], a         ; wPaletteDataFlags
+    jp   Music
+.rows:                      ; e rows from row d on
+    ld   a, d
+    swap a
+    rlca
+    ld   c, a
+    and  $03
+    ld   b, a
+    add  a, HIGH(ROWS)
+    ldh  [$FF51], a
+    ld   a, c
+    and  $E0
+    ldh  [$FF52], a
+    ldh  [$FF54], a
+    ld   a, b
+    add  a, $98
+    ldh  [$FF53], a
+    ld   a, e
+    add  a, a
+    dec  a
+    ld   e, a
+    ld   a, $01
+    ldh  [$FF4F], a
+    ld   a, $03
+    ldh  [$FF70], a
+    ld   a, e
+    ldh  [$FF55], a
+    xor  a
+    ldh  [$FF70], a
+    ldh  [$FF4F], a
+    ret
+
+; hl: the new room's own palettes (z: bit 0 of nothing)
+NewColors:
+    ld   hl, MIX_AT
+    ld   a, [hl+]
+    ld   h, [hl]
+    ld   l, a
+    ld   de, 8 + 64 + 1
+    add  hl, de
+    ld   a, [hl+]
+    ld   h, [hl]
+    ld   l, a
+    ret
+
+; The game's background colours: those for both rooms (they are after the joint's 8 bytes of WHERE)
+MixColors:
+    ld   hl, MIX_AT
+    ld   a, [hl+]
+    ld   h, [hl]
+    ld   l, a
+    ld   de, 8
+    add  hl, de
+    ld   de, $DC10          ; wBGPal1
+    ld   bc, $4001
+; b bytes of colours from hl to de in WRAM bank c
+CopyColors:
+    call Quiet
+    ld   a, c
+    ldh  [$FF70], a         ; rSVBK
+.byte:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  e
+    dec  b
+    jr   nz, .byte
+    xor  a
+    ldh  [$FF70], a
+    ei
+    ret
+
+; nz: the colours are darker now (a room with torches)
+Dark:
+    ld   a, [$C3CC]         ; wBGPaletteEffectAddress
+    and  $0E
+    ret
+
+; The game's fade as far as it is, from the map's colours (and ours: FADE_SOURCE)
+FadeAgain:
+    ld   hl, $5355
+    ld   a, $21
+; hl in bank a
+CallBank:
+    ld   b, a
+    ld   a, [$DBAF]         ; wCurrentBank
+    push af
+    call .far
+    pop  af
+    ld   [$DBAF], a
+    ret
+.far:
+    ld   a, BANK_SELF
+    push af
+    ld   a, b
+    jp   $3FF5
+
+; The new room's tiles, where the game has them
+NewTiles:
+    ld   a, [CHANGES]
+    bit  0, a
+    jr   z, .animated
+    ldh  a, [$FF94]         ; hWorldTileset (as 00:05EE)
+    add  a, $50
+    ld   h, a
+    ld   l, $00
+    ld   d, $90
+    ld   bc, $2D00
+    ld   e, 16
+    call Copy
+    ldh  a, [$FFA4]         ; the second dungeon group moves some of these too (00:1CA9)
+    cp   $07
+    jr   nz, .loaded
+    ld   hl, $DCC0          ; wAnimatedScrollingTilesStorage
+    ld   d, $90
+    ld   bc, BANK_SELF * $100 + $C0
+    ld   e, 4
+    call Copy
+.loaded:
+    xor  a
+    ldh  [$FF90], a         ; hNeedsUpdatingBGTiles
+    ldh  [$FF92], a         ; hBGTilesLoadingStage
+.animated:
+    call Music
+    ld   a, [CHANGES]
+    bit  1, a
+    jr   z, .map
+    ldh  a, [$FFA4]
+    call AnimatedTiles
+    ld   h, a
+    ld   l, $00
+    ld   d, $96
+    ld   bc, $2CC0
+    ld   e, 4
+    call Copy
+    xor  a
+    ldh  [$FFA7], a         ; hAnimatedTilesDataOffset
+.map:
+    ld   a, [CHANGES]
+    bit  2, a
+    ret  z
+    ldh  a, [$FFF7]
+    ld   c, $8F
+    jp   MapTiles
+
+; The slide is over: the borrowed palettes are the new room's again
+SlideEnd:
+    xor  a
+    ld   [MIX], a
+    call Dark
+    jp   nz, FadeAgain
+    ld   hl, MIX_AT
+    ld   a, [hl+]
+    ld   h, [hl]
+    ld   l, a
+    ld   de, 8 + 64
+    add  hl, de
+    ld   c, [hl]            ; (only those: a chest can have coloured one: patches/chestcolors.py)
+    call NewColors
+    ld   de, $DC10          ; wBGPal1
+.palette:
+    ld   b, 8
+.byte:
+    ld   a, [hl+]
+    bit  0, c
+    jr   z, .kept
+    ld   [de], a
+.kept:
+    inc  e
+    dec  b
+    jr   nz, .byte
+    srl  c
+    ld   a, e
+    cp   $50
+    jr   nz, .palette
+    ld   hl, $DDD1          ; wPaletteDataFlags
+    set  0, [hl]
+    ret
+"""
+
+# Bank 0: e blocks of 16 bytes from bank b, each in a moment VRAM is free (c: rSTAT)
+DMA_SOURCE = """
+next:
+    ei
+    nop
+    di
+    ldh  a, [$FF44]         ; (not as the status bar starts: the layered hearts' interrupt)
+    sub  124
+    cp   5
+    jr   c, next
+    ld   a, b
+    ld   [$2100], a
+wait:
+    ldh  a, [c]
+    bit  1, a
+    jr   nz, wait
+    xor  a
+    ldh  [$FF55], a
+    ld   a, $%02X
+    ld   [$2100], a
+    dec  e
+    jr   nz, next
+    ei
+    ret
+"""
+
+STUBS = """
+    ld   hl, $CE30          ; OLD_MAP, OLD_ROOM, OLD_ANIM (RoomTransitionPrepareHandler)
+    ldh  a, [$FFF7]
+    ld   [hl+], a
+    ldh  a, [$FFF6]
+    ld   [hl+], a
+    ldh  a, [$FFA4]
+    ld   [hl], a
+    call $79FA
+    ld   hl, $%(code)04X + 3
+    jr   far
+tiles:
+    call $7B3E              ; RoomTransitionLoadTiles
+    ld   a, [$DD46]         ; the free camera calls it itself
+    and  a
+    ret  nz
+    ld   hl, $%(code)04X
+    jr   far
+end:
+    ld   a, $FF             ; (what was at 02:7989)
+    ldh  [$FFA6], a
+    ld   a, [$CE33]         ; MIX
+    and  a
+    ret  z
+    ld   hl, $%(code)04X + 6
+far:
+    ld   a, [$DBAF]         ; wCurrentBank
+    push af
+    call call_it
+    pop  af
+    ld   [$DBAF], a
+    ret
+call_it:
+    ld   a, $02
+    push af
+    ld   a, $%(bank)02X
+    jp   $3FF5
+"""
+
+FADE_SOURCE = """
+    call $5366              ; (what was at 21:5355)
+    ld   a, [$CE33]         ; MIX
+    and  a
+    ret  z
+    ld   a, [$DBAF]
+    push af
+    call far
+    pop  af
+    ld   [$DBAF], a
+    ret
+far:
+    ld   a, $21
+    push af
+    ld   hl, $%04X + 9
+    ld   a, $%02X
+    jp   $3FF5
+"""
+
+
+def _put(rom, bank, addr, code):
+    start = addr - (0x4000 if bank else 0)
+    assert not any(rom.banks[bank][start:start + len(code)]), "%02X:%04X in use" % (bank, addr)
+    rom.banks[bank][start:start + len(code)] = code
+
+
+def addSlides(rom, maps, joints):
+    """maps: {room: its map} of the dungeons it is for; joints: [(room, the room a doorway of it leads to)]"""
+    pointers = lambda table: ", ".join("$%02X" % byte for byte in rom.banks[table[0]][table[1]:table[1] + 9])
+    dungeons = sorted(set(maps.values()))
+    sources = {"dma": DMA_ADDR, "classes": CLASSES, "joints": JOINTS, "bank": BANK, "code": CODE,
+               "floors": pointers(FLOORS), "walls": pointers(WALLS), "items": pointers(ITEMS),
+               "maps": "\n    jr   z, .ours\n".join("    cp   $%02X" % n for n in dungeons) + "\n.ours:"}
+    code = binascii.unhexlify(ASM(SOURCE % sources, CODE))
+    assert CODE + len(code) <= CLASSES, len(code)
+    _put(rom, BANK, CODE, code)
+    _put(rom, BANK, CLASSES, bytes(1 if n < 0x10 else 4 if n < 0x40 or n >= 0xF0 else 2 if 0x6C <= n < 0x70 else 0 for n in range(256)))
+    # The joints whose rooms have other colours
+    table, data, places = b"", b"", {}
+    entries = []
+    for old, new in joints:
+        if old not in maps or new not in maps:
+            continue
+        (old_back, old_sprites), (new_back, new_sprites) = (roomPalettes(rom, maps[room], room) for room in (old, new))
+        old_used, new_used = (usedPalettes(rom, maps[room], room) for room in (old, new))
+        if maps[old] == maps[new] and old_sprites == new_sprites and all(a == b for a, b in zip(old_back, new_back)):
+            continue
+        where, mix = mixPalettes(old_back, old_used, new_back, new_used)
+        borrowed = sum(1 << n for n in range(8) if mix[n] != new_back[n])
+        entries.append((bytes((maps[old], old & 0xFF, maps[new], new & 0xFF)), bytes(where) + b"".join(mix) + bytes((borrowed,)), b"".join(new_back + new_sprites)))
+    at = JOINTS + len(entries) * 6 + 1
+
+    def place(block):
+        nonlocal data
+        if block not in places:
+            places[block] = at + len(data)
+            data += block
+        return places[block].to_bytes(2, "little")
+    for key, block, own in entries:
+        table += key + place(block + place(own))
+    assert at + len(data) <= 0x8000, "too many joints"
+    _put(rom, BANK, JOINTS, table + b"\xFF" + data)
+    _put(rom, 0x00, DMA_ADDR, binascii.unhexlify(ASM(DMA_SOURCE % BANK, DMA_ADDR)))
+    labels = {}
+    _put(rom, 0x02, STUB_ADDR, binascii.unhexlify(ASM(STUBS % sources, STUB_ADDR, labels)))
+    labels = {name.lower(): addr for name, addr in labels.items()}
+    word = lambda addr: addr.to_bytes(2, "little").hex()
+    rom.patch(0x02, 0x39CF, "FA79", word(STUB_ADDR))
+    rom.patch(0x02, 0x39D1, "3E7B", word(labels["tiles"]))
+    rom.patch(0x02, 0x3989, "3EFFE0A6", ASM("call $%04X" % labels["end"]), fill_nop=True)
+    _put(rom, 0x21, FADE_ADDR, binascii.unhexlify(ASM(FADE_SOURCE % (CODE, BANK), FADE_ADDR)))
+    rom.patch(0x21, 0x1355, "CD6653", ASM("call $%04X" % FADE_ADDR))
+
+
+def cameraHook(rom):
+    """For patches/freecamera.py, where a room change slides with the camera on: the call of SlideTiles, and the code it needs"""
+    if len(rom.banks) <= BANK or not any(rom.banks[BANK]):
+        return {"slide_call": "", "slide_code": ""}
+    return {"slide_call": "    call SlideTiles\n", "slide_code": """SlideTiles:                 ; (patches/slide.py)
+    ld   a, BANK_SELF
+    push af
+    ld   hl, $%04X
+    ld   a, $%02X
+    jp   $3FF5
+
+""" % (CODE, BANK)}

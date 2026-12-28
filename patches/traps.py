@@ -844,7 +844,7 @@ TrapLooks:
     ld   a, [$DBA5]             ; wIsIndoor
     and  a
     jr   z, .dungeon
-    ldh  a, [$FFF7]             ; hMapId
+    ldh  a, [hDungeonNow]
     cp   $08
     jr   c, .this
     inc  a

@@ -8,7 +8,7 @@ DungeonNameOnce:
     ld   a, [$C17B]             ; wFreeMovementMode
     and  a
     ret  nz
-    ldh  a, [$FFF7]             ; the map
+    ldh  a, [hDungeonNow]       ; the map
     ld   hl, $D9DF
     cp   $08
     jr   c, .bit
@@ -29,6 +29,6 @@ DungeonNameOnce:
     ld   a, [hl]
     or   d
     ld   [hl], a
-    ldh  a, [$FFF7]
+    ldh  a, [hDungeonNow]
     add  $56
     jp   $2385                  ; OpenDialogInTable0

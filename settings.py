@@ -295,8 +295,10 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description='Random open caves are bombable walls, and bombable ones can be open. You can always walk out, but the wall stays shut behind you.'),
             Setting('doorrando', 'Entrances', '_z', 'Door rando (test)', default=False,
                 description='In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten.'),
-            Setting('crossdoors', 'Entrances', '_X', 'Crossed doors (test)', default=False,
-                description="Doorways in Key Cavern lead to other rooms of Key Cavern, with a map to match. The free camera stops at those doorways."),
+            Setting('crossdoors', 'Entrances', '_X', 'Crossed doors (test)', options=[('', '', 'Off'), ('contained', 'c', 'Self-contained'), ('stairs', 's', 'Stairs can lead to other dungeons')], default='',
+                description="""Key Cavern and Turtle Rock swap rooms. A room's keys and map belong to the dungeon it is in now. The free camera stops at doorways that lead elsewhere.
+[Self-contained] Each entrance is a dungeon of its own.
+[Stairs can lead to other dungeons] Stairs lead where they do in the game, even into the other dungeon."""),
             Setting('entranceshuffle', 'Entrances', 'E', 'Entrance randomizer', options=[("none", '', "Default"), ("simple", 's', "Simple"), ("split", 'S', "Split"), ("mixed", 'm', "Mixed"), ("wild", 'w', "Wild"), ("chaos", "c", "Chaos"), ("insane", 'i', "Insane"), ("madness", 'M', "Madness")], default='none',
                 description="""Randomizes where overworld entrances lead to.
 [Simple] Single entrance caves that contain items are randomized.
@@ -691,7 +693,7 @@ X, Y, L and R need the extra item buttons.''',
         if self.overworld not in ("normal", "dungeonchain"):
             req("doorrando", False, "Door rando needs the normal overworld or Dungeon chain")
         if self.overworld != "normal":
-            req("crossdoors", False, "Crossed doors need the normal overworld")
+            req("crossdoors", "", "Crossed doors need the normal overworld")
         if self.overworld == "nodungeons":
             dis("owlstatues", "dungeon", "", "No dungeons does not work with owl statues in dungeons")
             dis("owlstatues", "both", "overworld", "No dungeons does not work with owl statues in dungeons")

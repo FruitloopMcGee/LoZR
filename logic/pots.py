@@ -29,7 +29,7 @@ SPLIT_ROOMS = {0x122, 0x139, 0x171, 0x176, 0x188, 0x18E, 0x199, 0x1BE, 0x1CE, 0x
 
 def dungeonRooms(dungeon_obj, dungeon):
     # The dungeon's Locations, and per room the Location of a check there
-    locs = dungeonLocations(dungeon_obj.entrance, dungeon)
+    locs = getattr(dungeon_obj, "places", None) or dungeonLocations(dungeon_obj.entrance, dungeon)  # (places: logic/crossed.py)
     by_room = {}
     for loc in sorted(locs, key=lambda l: repr(l.items)):
         for ii in loc.items:
