@@ -175,7 +175,7 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('trapminus', 'Items', '-m', 'Minus drops', default=False,
                 visible_if=['traps', 'few', 'many'],
                 description='Bombs, arrows and powder (1 to 60) or hearts (1 to 3) that you lose instead of get.'),
-            Setting('nothing', 'Items', '-n', 'Only what you need', default=False,
+            Setting('nothing', 'Items', '-n', 'Minimal Items', default=False,
                 visible_if=['accessibility', 'goal'],
                 description='Only the items you need to win are left, plus all swords, the mails and a few heart containers. Every other check is empty, and some places never open. Very hard!'),
             Setting('nothingsound', 'Items', '-s', 'Empty checks', options=[('', '', 'Silent'), ('wrong', 'w', 'Wrong answer'), ('cucco', 'c', 'Cucco'), ('monkey', 'm', 'Monkey'), ('seagull', 'g', 'Seagull'), ('ocarina', 'o', 'Off-key ocarina'), ('poof', 'p', 'Poof'), ('fall', 'f', 'Falling Link'), ('secret', 's', 'Secret'), ('random', 'r', 'Random')], default='',
@@ -703,7 +703,7 @@ X, Y, L and R need the extra item buttons.''',
         if self.hpmode == '5hit':
             req("heartpiece", True, "5hit removes heart pieces")
         if self.nothing and (self.accessibility != "goal" or self.logic == "nologic"):
-            req("nothing", False, "Only what you need: needs Accessibility: Beatable and logic")
+            req("nothing", False, "Minimal Items: needs Accessibility: Beatable and logic")
 
     def set(self, value: str) -> None:
         if "=" in value:

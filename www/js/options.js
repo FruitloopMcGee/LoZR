@@ -561,7 +561,7 @@ var options =
   "key": "nothing",
   "category": "Items",
   "short_key": "-n",
-  "label": "Only what you need",
+  "label": "Minimal Items",
   "description": "Only the items you need to win are left, plus all swords, the mails and a few heart containers. Every other check is empty, and some places never open. Very hard!",
   "aesthetic": false,
   "default": false,
