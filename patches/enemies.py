@@ -322,6 +322,34 @@ def readBossMapping(rom):
     return mapping
 
 
+# These note in their room's status that they are beaten, and only find it in the dungeons they are from
+MARKS_ROOM = {"GRIM_CREEPER": range(8), "BLAINO": range(8), "AVALAUNCH": ("c1", "c2"), "GIANT_BUZZ_BLOB": ("c1", "c2")}
+
+
+def _fixRoomMarks(rom):
+    """The Grim Creeper and Blaino do not know the Color Dungeon (they came back there, and a room of Tail Cave was done), Avalaunch and the
+    Giant Buzz Blob nothing else (they wrote over other memory: a room of the Color Dungeon was done...)"""
+    status = """
+        ldh  a, [$FFF6]     ; hMapRoom
+        ld   l, a
+        ld   h, $D9         ; wIndoorARoomStatus
+        ldh  a, [$FFF7]     ; hMapId
+        cp   $06
+        jr   c, there
+        inc  h
+        inc  a
+        jr   nz, there
+        ld   h, $DD         ; wColorDungeonRoomStatus ($DDE0)
+        ld   a, l
+        add  a, $E0
+        ld   l, a
+    there:
+    """
+    rom.patch(0x18, 0x3FB9, "2100D8F0F65FFAA5DB57F0F7FE1A3005FE06380114197EF62077E0F8C9", ASM(status + "ld a, [hl]\nor $20\nld [hl], a\nldh [$FFF8], a\nret"), fill_nop=True)
+    rom.patch(0x36, 0x3FC0, "00" * 0x20, ASM(status + "set 5, [hl]\nldh a, [$FFF6]\nld e, a\nret"), fill_nop=True)
+    rom.patch(0x36, 0x1C80, "21E0DDF0F65F5019CBEEC9", ASM("jp $7FC0"), fill_nop=True)
+
+
 def changeMiniBosses(rom, mapping, doors=False, fights=False):
     """doors: the seed has other doors (doorrando.py). fights: Insane Mode"""
     # Fix avalaunch not working when entering a room from the left or right
@@ -383,6 +411,9 @@ def changeMiniBosses(rom, mapping, doors=False, fights=False):
 
     # Patch smasher to spawn the ball closer, so it doesn't spawn on the wall in the armos temple
     rom.patch(0x06, 0x0533, ASM("add a, $30"), ASM("add a, $20"))
+
+    if not fights and any(name in MARKS_ROOM and target not in MARKS_ROOM[name] for target, name in mapping.items()):
+        _fixRoomMarks(rom)  # (Insane Mode: patches/bossfights.py minibossFixes)
 
     if any(name == "MOBLIN_KING" and target != "moblin_cave" for target, name in mapping.items()):
         fixMoblinKingAsMiniboss(rom)

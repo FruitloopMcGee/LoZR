@@ -8,7 +8,8 @@ Link leaves shows the new one's. Here the old room moves out of the way first, b
   in one VBlank;
 - then the new room's tiles go to their usual place, where nothing shows them yet. The slide, the doors, the chests, the animated
   tiles... draw the new room as always.
-Nothing is left to do after the slide but the borrowed palettes (SlideEnd). A room of another dungeon also brings its floor, walls
+Nothing is left to do after the slide but the borrowed palettes (SlideEnd): the new room has its own back as the last strip of the old one leaves the
+screen (SOON: how many pixels before the end), while all of it still moves. A room of another dungeon also brings its floor, walls
 and items.
 
 The way in is the room change's own table (02:79CE): its first state (the new room gets loaded) notes the old map, room and animated
@@ -19,12 +20,15 @@ import binascii
 
 from assembler import ASM
 from patches import banks
+from patches.slidecolors import SHOWN
 
 BANK = banks.SLIDES
 CODE, CLASSES, JOINTS, OWN, COLORS = 0x4000, 0x4800, 0x4900, 0x7600, 0x7800  # in it: the code, what each tile is (1 the room's, 2 animated,
 #   4 the dungeon's), the joints, the palettes of the rooms (10 numbers each), all palettes there are (8 bytes each)
 STUB_ADDR = 0x6258      # bank 2: free behind patches/doors.py's stub
 DMA_ADDR = 0x074C       # bank 0: free (patches/aesthetics.py allowColorDungeonSpritesEverywhere; the other overworlds' use of it is not for us)
+SOON_ADDR = 0x7E00      # bank 2: free
+SOON = 16
 FADE_ADDR = 0x7FC0      # bank $21: its free end
 HUD_PALETTES = (1, 2)   # (patches/chestcolors.py)
 
@@ -80,33 +84,85 @@ def usedPalettes(rom, map_nr, room):
     return [max(sum(attribute & 7 == n for attribute in look) for look in looks) for n in range(8)]
 
 
+def _colors(palette):
+    return [palette[n] | palette[n + 1] << 8 for n in range(0, 8, 2)]
+
+
+_distances = {}
+
+
 def _distance(a, b):
-    colors = [[(p[n] | p[n + 1] << 8) >> shift & 31 for n in range(0, 8, 2) for shift in (0, 5, 10)] for p in (a, b)]
-    return sum((x - y) ** 2 for x, y in zip(*colors))
+    """How far two colours are from each other"""
+    if (a, b) not in _distances:
+        _distances[a, b] = sum(((a >> shift & 31) - (b >> shift & 31)) ** 2 for shift in (0, 5, 10))
+    return _distances[a, b]
 
 
-def mixPalettes(old, old_used, new, new_used):
-    """The palettes while both rooms show: ([where each of the old room's is now: the nearest one if there is no place left], the 8 palettes).
-    A palette that only a few tiles of the new room have gives its place to one that much more of the old room has"""
-    mix = [new[n] if new_used[n] or n in HUD_PALETTES else None for n in range(8)]
-    where = [None] * 8
-    near = lambda palette: min((_distance(palette, other), n) for n, other in enumerate(mix) if other is not None)
-    for n in range(8):
-        if old[n] in mix:
-            where[n] = mix.index(old[n])
-    left = [n for n in range(8) if where[n] is None and old_used[n]]
-    while left:
-        lost, n = max((old_used[n] * near(old[n])[0], n) for n in left)
-        left.remove(n)
-        if old[n] in mix:
-            where[n] = mix.index(old[n])
-            continue
-        places = [(0 if mix[at] is None else new_used[at] * _distance(old[n], new[at]), at != n, at) for at in range(8) if at not in HUD_PALETTES and at not in where]
-        cost, _, at = min(places, default=(lost, False, 0))
-        if cost * 4 < lost:
-            where[n], mix[at] = at, old[n]
-    mix = [new[n] if palette is None else palette for n, palette in enumerate(mix)]
-    return [near(old[n])[1] if where[n] is None else where[n] for n in range(8)], mix
+STAYS = 4  # a wrong colour in the room Link comes into is as bad as one this many times as far in the one he leaves
+
+
+def mixPalettes(old, old_used, old_shown, new, new_used, new_shown):
+    """The palettes while both rooms show: ([where each of the old room's is now], the 8 palettes). The new room has its own at their places (the
+    game draws it), and the old room's go where they fit: a palette's colours that the new room does not show are free, and one that only a few
+    of its tiles have can give way. used: how many tiles have each palette, shown: the bits of its colours that they show (slidecolors.py)"""
+    old, new = [_colors(palette) for palette in old], [_colors(palette) for palette in new]
+    shown = [15 if n in HUD_PALETTES else new_shown[n] if new_used[n] else 0 for n in range(8)]
+    left = [n for n in range(8) if old_used[n]]
+
+    def place(at, there):
+        """What it costs to have these palettes of the old room there, and the palette for that"""
+        cost, palette = 0, []
+        for n, color in enumerate(new[at]):
+            wants = [(old_used[one], old[one][n]) for one in there if old_shown[one] >> n & 1]
+            best = [(0, color)]
+            if wants:
+                stays = shown[at] >> n & 1
+                can = [color] if stays and at in HUD_PALETTES else dict.fromkeys([color, *(other for _, other in wants)])
+                best = [(sum(count * _distance(one, other) for count, other in wants) + (STAYS * new_used[at] * _distance(one, color) if stays else 0), one) for one in can]
+            cheap = min(best, key=lambda entry: entry[0])
+            cost += cheap[0]
+            palette.append(cheap[1])
+        return cost, palette
+
+    best = None
+    for order in (sorted(left, key=lambda n: -old_used[n]), left):
+        there, cost = [[] for _ in range(8)], [0] * 8
+        for one in order:
+            _, _, at = min((place(at, there[at] + [one])[0] - cost[at], at != one, at) for at in range(8))
+            there[at].append(one)
+            cost[at] = place(at, there[at])[0]
+        moved = True
+        while moved and any(cost):
+            moved = False
+            for one in left:
+                at = next(at for at in range(8) if one in there[at])
+                if not cost[at]:
+                    continue
+                without = [other for other in there[at] if other != one]
+                rest = place(at, without)[0]
+                # to another place, alone or for one that is there
+                for to in range(8):
+                    if to == at:
+                        continue
+                    for back in [None, *there[to]]:
+                        here = without if back is None else without + [back]
+                        stay = [other for other in there[to] if other != back] + [one]
+                        costs = rest if back is None else place(at, here)[0], place(to, stay)[0]
+                        if sum(costs) < cost[at] + cost[to]:
+                            there[at], there[to], (cost[at], cost[to]) = here, stay, costs
+                            moved = True
+                            break
+                    if moved:
+                        break
+                if moved:
+                    break
+        if best is None or sum(cost) < best[0]:
+            best = sum(cost), there
+        if not best[0]:
+            break
+    there = best[1]
+    where = [next((at for at in range(8) if n in there[at]), n) for n in range(8)]
+    return where, [b"".join(color.to_bytes(2, "little") for color in place(at, there[at])[1]) for at in range(8)]
 
 
 SOURCE = """
@@ -1109,6 +1165,30 @@ call_it:
     jp   $3FF5
 """
 
+# Each frame of the slide, with a: hBaseScrollY (02:7921)
+SOON_SOURCE = """
+    ld   a, [$CE33]         ; MIX
+    and  a
+    jr   z, go
+    ld   hl, $C12D          ; wRoomTransitionTargetScrollY
+    ldh  a, [$FF97]         ; hBaseScrollY
+    call soon
+    jr   nc, go
+    dec  hl                 ; wRoomTransitionTargetScrollX
+    ldh  a, [$FF96]
+    call soon
+    call c, $%04X           ; SlideEnd
+go:
+    ldh  a, [$FF97]
+    ld   hl, $C12D
+    ret
+soon:                       ; a: carry: it is as near as that to [hl], from any side
+    sub  [hl]
+    add  a, %d
+    cp   %d
+    ret
+"""
+
 FADE_SOURCE = """
     call $5366              ; (what was at 21:5355)
     ld   a, [$CE33]         ; MIX
@@ -1156,19 +1236,31 @@ def addSlides(rom, maps, joints):
             things.append(thing)
         return things.index(thing)
 
-    seen = {}
+    def mixed(palette):
+        """As number, for the palettes of two rooms: no more than there is room for, then the nearest one"""
+        if palette in colors or len(colors) < 0x100:
+            return number(colors, palette)
+        far = lambda other: sum(_distance(*pair) for pair in zip(_colors(palette), _colors(other)))
+        return min(range(len(colors)), key=lambda n: far(colors[n]))
+
+    seen, shown = {}, lambda room: [int(digit, 16) for digit in SHOWN[room]] if room in SHOWN else [15] * 8
     for old, new in joints:
         if old not in maps or new not in maps:
             continue
         for room in (old, new):
             if room not in seen:
                 seen[room] = (*roomPalettes(rom, maps[room], room), usedPalettes(rom, maps[room], room))
+                for palette in seen[room][0] + seen[room][1]:
+                    number(colors, palette)  # (the rooms' own come first)
+    for old, new in joints:
+        if old not in maps or new not in maps:
+            continue
         (old_back, old_sprites, old_used), (new_back, new_sprites, new_used) = seen[old], seen[new]
         if maps[old] == maps[new] and old_sprites == new_sprites and old_back == new_back:
             continue
-        where, mix = mixPalettes(old_back, old_used, new_back, new_used)
+        where, mix = mixPalettes(old_back, old_used, shown(old), new_back, new_used, shown(new))
         borrowed = sum(1 << n for n in range(8) if mix[n] != new_back[n])
-        lists[maps[old]] += bytes((maps[new], old & 0xFF, new & 0xFF, *where, *(number(colors, palette) for palette in mix), borrowed,
+        lists[maps[old]] += bytes((maps[new], old & 0xFF, new & 0xFF, *where, *(mixed(palette) for palette in mix), borrowed,
                                    number(owns, bytes(number(colors, palette) for palette in new_back + new_sprites))))
     table, data, at = b"", b"", JOINTS + len(lists) * 2
     for entries in lists.values():
@@ -1183,6 +1275,8 @@ def addSlides(rom, maps, joints):
     _put(rom, 0x02, STUB_ADDR, binascii.unhexlify(ASM(STUBS % sources, STUB_ADDR, labels)))
     labels = {name.lower(): addr for name, addr in labels.items()}
     word = lambda addr: addr.to_bytes(2, "little").hex()
+    _put(rom, 0x02, SOON_ADDR, binascii.unhexlify(ASM(SOON_SOURCE % (labels["end"], SOON, 2 * SOON + 1), SOON_ADDR)))
+    rom.patch(0x02, 0x3921, "212DC1", ASM("call $%04X" % SOON_ADDR))
     rom.patch(0x02, 0x39CF, "FA79", word(STUB_ADDR))
     rom.patch(0x02, 0x39D1, "3E7B", word(labels["tiles"]))
     rom.patch(0x02, 0x3989, "3EFFE0A6", ASM("call $%04X" % labels["end"]), fill_nop=True)

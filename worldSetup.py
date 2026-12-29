@@ -344,7 +344,6 @@ class WorldSetup:
         # Check if we randomly replace one of the dungeons with a cavegen
         if rnd.randrange(0, 100) < 80:
             random_dungeon = dungeongen.dungeongen.seededDungeon(rnd.getrandbits(32))
-            dungeongen.dungeongen.dump("cave.svg", random_dungeon)
             self.dungeon_chain[rnd.randint(0, len(self.dungeon_chain) - 2)] = random_dungeon
         # Check if we want a random extra insert.
         if rnd.randrange(0, 100) < 80:

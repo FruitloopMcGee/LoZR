@@ -213,7 +213,7 @@ def patchDungeonChain(rom, world_setup):
             re.objects = []
             re.store(rom)
         if dungeon.map_id < 8:
-            rom.banks[0x14][0x0DF3 + dungeon.map_id] = dungeon.start.room_id & 0xFF
+            rom.banks[0x14][0x0DF1 + dungeon.map_id * 5 + 2] = dungeon.start.room_id & 0xFF
             rom.banks[0x14][0x0E41 + dungeon.map_id] = dungeon.start.x + dungeon.start.y * 8
         for xy in range(8 * 8):
             rom.banks[0x14][0x0220 + dungeon.map_id * 8 * 8 + xy] = 0

@@ -86,10 +86,15 @@ def addChecksLeft(rom, iteminfo_list, camera, skip_fishing=False):
     lists = {}
 
     def put(at, flags, spots):
+        # The core reads up to 255 of each. A dungeon of 200 rooms (crossed.py) can have more spots: those are flags then, by their bits in the
+        # cartridge RAM (this session's or the saved ones). If even these are not enough, the rest is not counted here (the map's page has them)
+        flags, spots = sorted(flags.values()), sorted(spots)
+        flags += [(0xB300 + (index >> 3), 1 << (index & 7), 0xB400 + (index >> 3)) for index in spots[255:]]
+        flags, spots = flags[:255], spots[:255]
         body = bytes([len(flags), len(spots)])
-        for address, mask, alternate in sorted(flags.values()):
+        for address, mask, alternate in flags:
             body += address.to_bytes(2, "little") + bytes([mask]) + (alternate or 0).to_bytes(2, "little")
-        for index in sorted(spots):
+        for index in spots:
             body += index.to_bytes(2, "little")
         if body not in lists:
             lists[body] = len(data)

@@ -87,6 +87,9 @@ class Randomizer:
                     ii.OPTIONS = item
                 elif item is not None:
                     ii.forced_item = item
+            missing = sorted(set(self.plan.forced_items) - {ii.nameId.upper() for ii in self.__logic.iteminfo_list})
+            if missing:
+                print("Plandomizer: this seed has no such location: %s" % ", ".join(missing))
 
         if settings.shopsanity == 'mixed':
             # Each shop item is important-only with 25% chance

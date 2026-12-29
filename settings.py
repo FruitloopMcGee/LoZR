@@ -217,10 +217,10 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                                                                                    ('keysanity', 'k', 'Keysanity'),
                                                                                    ('removed', 'r', 'Removed')],
                     default='',
-                    description="""Sets if dungeon keys can only be in their respective dungeon, or everywhere.
+                    description="""Sets if nightmare keys can only be in their respective dungeon, or everywhere.
 [Standard] Nightmare keys are only in their dungeon.
 [Keysanity] Nightmare keys can be anywhere.
-[Removed] No nightmare keys, nightmare doors are already open. (also known as Keysy)"""),
+[Removed] No nightmare keys, nightmare doors are already open. (also known as Keysy) With Boss souls, the boss doors still need the soul."""),
             Setting('dungeon_beaks', 'Dungeon Items', 'Y', 'Dungeon beaks', options=[('', '', 'Standard'),
                                                                                    ('keysanity', 'k', 'Keysanity'),
                                                                                    ('removed', 'r', 'Removed')],
@@ -240,7 +240,7 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('keyrings', 'Dungeon Items', '_k', 'Key rings', default=False,
                 description="All of a dungeon's small keys are found as a single item."),
             Setting('bosssouls', 'Dungeon Items', '_o', 'Boss souls', default=False,
-                description="The door to a dungeon's boss shows who is inside, and only opens with that boss's soul."),
+                description="The door to a dungeon's boss shows who is inside, and only opens with that boss's soul. The Color Dungeon's door stays as it is."),
             Setting('potsanity', 'Dungeon Items', '_p', 'Dungeon pots', options=[('', '', 'Normal'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('insanity', 'i', 'Insanity')], default='',
                 description="""Pots in dungeons hold checks. Lift one to get its item (needs the Power Bracelet).
 [Rare] One pot in some rooms with pots.
@@ -294,7 +294,7 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('bombcaves', 'Entrances', '_n', 'Bombable caves (test)', default=False,
                 description='Random open caves are bombable walls, and bombable ones can be open. You can always walk out, but the wall stays shut behind you.'),
             Setting('doorrando', 'Entrances', '_z', 'Door rando (test)', default=False,
-                description='In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten. The nightmare door can be any doorway.'),
+                description='In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten. The nightmare door can be any doorway, but the Color Dungeon keeps its own.'),
             Setting('crossdoors', 'Entrances', '_X', 'Crossed doors (test)', options=[('', '', 'Off'), ('contained', 'c', 'Self-contained'), ('stairs', 's', 'Stairs can lead to other dungeons')], default='',
                 description="""Dungeons swap rooms, so one can be small and the next big. A room's keys, map and items belong to the dungeon it is in now. Each dungeon keeps its entrance, its boss and its instrument. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere. In Dungeon chain, the dungeons of the chain swap rooms.
 [Self-contained] Each entrance is a dungeon of its own.

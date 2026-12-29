@@ -790,7 +790,7 @@ var options =
   "category": "Dungeon Items",
   "short_key": "n",
   "label": "Nightmare keys",
-  "description": "Sets if dungeon keys can only be in their respective dungeon, or everywhere.\n[Standard] Nightmare keys are only in their dungeon.\n[Keysanity] Nightmare keys can be anywhere.\n[Removed] No nightmare keys, nightmare doors are already open. (also known as Keysy)",
+  "description": "Sets if nightmare keys can only be in their respective dungeon, or everywhere.\n[Standard] Nightmare keys are only in their dungeon.\n[Keysanity] Nightmare keys can be anywhere.\n[Removed] No nightmare keys, nightmare doors are already open. (also known as Keysy) With Boss souls, the boss doors still need the soul.",
   "aesthetic": false,
   "default": "",
   "options": [
@@ -877,7 +877,7 @@ var options =
   "category": "Dungeon Items",
   "short_key": "_o",
   "label": "Boss souls",
-  "description": "The door to a dungeon's boss shows who is inside, and only opens with that boss's soul.",
+  "description": "The door to a dungeon's boss shows who is inside, and only opens with that boss's soul. The Color Dungeon's door stays as it is.",
   "aesthetic": false,
   "default": false
  },
@@ -1347,7 +1347,7 @@ var options =
   "category": "Entrances",
   "short_key": "_z",
   "label": "Door rando (test)",
-  "description": "In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten. The nightmare door can be any doorway.",
+  "description": "In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten. The nightmare door can be any doorway, but the Color Dungeon keeps its own.",
   "aesthetic": false,
   "default": false
  },
