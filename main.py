@@ -51,6 +51,8 @@ def main(mainargs: Optional[List[str]] = None) -> None:
 
     parser.add_argument('--plan', dest="plan", metavar='plandomizer', type=str, required=False,
         help="Read an item placement plan")
+    parser.add_argument('--planforce', dest="planforce", action="store_true",
+        help="Make the plan's seed even if it can't be won: the other items go anywhere")
     parser.add_argument('--doubletrouble', dest="doubletrouble", action="store_true",
         help="Warning, bugged in various ways")
     parser.add_argument('--pymod', dest="pymod", action='append',
@@ -161,6 +163,9 @@ def main(mainargs: Optional[List[str]] = None) -> None:
             break
         except Error as e:
             retry_count += 1  # (a typed seed: each try's rolls come from it, so it always gives the same game)
+            if args.plan and retry_count > 15:
+                print("This plan can't be made with these settings: %s" % e)
+                sys.exit(1)
             if retry_count > 100:
                 print("Randomization keeps failing, abort!")
                 sys.exit(1)
