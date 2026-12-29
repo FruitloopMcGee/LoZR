@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 import dungeongen.dungeongen
 from roomEditor import RoomEditor, Object, ObjectHorizontal, ObjectWarp
 from assembler import ASM
@@ -196,17 +197,51 @@ def readChain(rom):
     return chain
 
 
+# Each step's first room, and its map
+CHAIN_ENTRANCES = {
+    1: 0x117, 2: 0x136, 3: 0x152, 4: 0x17A, 5: 0x1A1, 6: 0x1D4, 7: 0x20E, 8: 0x25D, 0: 0x312, "egg": 0x274,
+    "shop": 0x2A1, "mamu": 0x2FB, "trendy": 0x2A0, "dream": 0x2AA, "chestcave": 0x2CD,
+}
+CHAIN_MAPS = {
+    1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7, 0: 0xFF, "egg": 8,
+    "shop": 0x0E, "mamu": 0x11, "trendy": 0x0F, "dream": 0x13, "chestcave": 0x11,
+    "cavegen": 0x0A,
+}
+CHAIN_NAMES = {
+    1: "Tail Cave", 2: "Bottle Grotto", 3: "Key Cavern", 4: "Angler's Tunnel", 5: "Catfish's Maw", 6: "Face Shrine", 7: "Eagle's Tower",
+    8: "Turtle Rock", 0: "Color Dungeon", "egg": "Wind Fish's Egg", "shop": "Shop", "mamu": "Mamu", "trendy": "Trendy Game",
+    "dream": "Dream Shrine", "chestcave": "Chest Cave",
+}
+
+
+@dataclass
+class ChainStep:
+    name: str
+    status: int  # where the room status of its first room is
+    map: int
+    room: int    # the low byte of its room when another step has the same map, else 0
+
+
+def chainPage(chain):
+    """The steps of world_setup.dungeon_chain and the egg, for the chain's page on the map (patches/mapbar.py)"""
+    steps = []
+    for step in chain + ["egg"]:
+        generated = isinstance(step, dungeongen.dungeongen.Generator)
+        room = step.start.room_id if generated else CHAIN_ENTRANCES[step]
+        map_nr = step.map_id if generated else CHAIN_MAPS[step]
+        steps.append(ChainStep("Unknown Dungeon" if generated else CHAIN_NAMES[step], (0xDDE0 - 0x300 if room >= 0x300 else 0xD800) + room,
+                               map_nr, room & 0xFF if map_nr == 0x11 else 0))
+    return steps
+
+
+def madeUpNames(chain):
+    """{dungeon number: its name on the map's pages}: a made up dungeon uses the rooms of one that is not in the chain"""
+    return {step.map_id + 1: "Unknown Dungeon" for step in chain if isinstance(step, dungeongen.dungeongen.Generator) and step.map_id < 8}
+
+
 def patchDungeonChain(rom, world_setup):
     _writeChain(rom, world_setup.dungeon_chain)
-    entrance_rooms = {
-        1: 0x117, 2: 0x136, 3: 0x152, 4: 0x17A, 5: 0x1A1, 6: 0x1D4, 7: 0x20E, 8: 0x25D, 0: 0x312, "egg": 0x274,
-        "shop": 0x2A1, "mamu": 0x2FB, "trendy": 0x2A0, "dream": 0x2AA, "chestcave": 0x2CD,
-    }
-    maps = {
-        1: 0, 2: 1, 3: 2, 4: 3, 5: 4, 6: 5, 7: 6, 8: 7, 0: 0xFF, "egg": 8,
-        "shop": 0x0E, "mamu": 0x11, "trendy": 0x0F, "dream": 0x13, "chestcave": 0x11,
-        "cavegen": 0x0A,
-    }
+    entrance_rooms, maps = dict(CHAIN_ENTRANCES), dict(CHAIN_MAPS)
     exit_rooms = {
         1: 0x102, 2: 0x12A, 3: 0x159, 4: 0x162, 5: 0x182, 6: 0x1B5, 7: 0x22C, 8: 0x230, 0: 0x301, "egg": 0x272,
         "shop": 0x2A1, "mamu": 0x2FB, "trendy": 0x2A0, "dream": 0x2AA, "chestcave": 0x2CD,

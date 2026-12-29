@@ -109,7 +109,16 @@ def problems(logic, filename, rom, settings):
         bad += lockedDoors(rom, doors, settings)
     if doors and doors.links:
         bad += walkingProblems(made, doors, rom, settings)
+    if settings.freecamera and settings.overworld == "normal" and not (doors and doors.links):
+        bad += noCamera(rom)
     return bad
+
+
+def noCamera(rom):
+    """Every dungeon has rooms for the free camera"""
+    from patches.freecamera import DUNGEON_MAPS, INDOOR_MAPS, ROOMS_BANK
+    rooms = rom.banks[ROOMS_BANK]
+    return ["no free camera in dungeon map %02X" % map_id for n, map_id in enumerate(DUNGEON_MAPS, len(INDOOR_MAPS)) if not any(rooms[n * 0x100:n * 0x100 + 0x100])]
 
 
 def lockedDoors(rom, doors, settings):

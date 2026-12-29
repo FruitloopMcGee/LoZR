@@ -119,8 +119,10 @@ DUNGEON_ATTR_BANK = 0x23
 INDOOR_ATTR_SPECIAL = {(0x0A, 0xFD), (0x11, 0xC0), (0x11, 0xC1), (0x1F, 0xEB), (0x1F, 0xEC)}  # other tables
 INDOOR_TILESETS = (0x20, 0x6EB3)  # IndoorsTilesetsTable by room, +$100 for the indoors B rooms; $FF: keep
 INDOOR_PALETTE_MAPS = (0x21, 0x4413)  # IndoorPaletteMaps by map - $0A: a palette per room
+COLOR_PHYSICS = (0x08, 0x4AD4 + 0x200)  # (the Color Dungeon's)
 INDOOR_PHYSICS = (0x08, 0x4AD4 + 0x100)  # Indoors1ObjectPhysicFlags
 OBJECT_VOID = 0xDF  # caves: the black outside the walls
+COLOR_DUNGEON = 0xFF  # its map. Rooms 0x300 on
 LAYOUTS = (0x14, 0x0220)  # MapLayout0..: per map below $0B, its 8x8 room ids (00:1909)
 INTERIOR_PALETTES = (0x21, 0x443F)  # InteriorPalettes: per palette index (IndoorPaletteMaps), its 8 BG palettes
 INDOOR_TILES = (0x2D, 0x5000)  # IndoorTiles (CGB bank): per tileset $100 bytes, to VRAM $9000 (00:062F)
@@ -129,7 +131,13 @@ ROOM_TEMPLATES = (0x14, 0x4881)  # LoadRoomTemplate's handlers: ld bc, offsets /
 
 
 def indoorRoom(map_id, low):
-    return (0x200 if 0x06 <= map_id < 0x1A else 0x100) + low
+    return (0x300 if map_id == COLOR_DUNGEON else 0x200 if 0x06 <= map_id < 0x1A else 0x100) + low
+
+
+def mapLayout(rom, map_id):
+    """A dungeon's 8x8 map (low bytes of the rooms, 0: none)"""
+    at = LAYOUTS[1] + (11 if map_id == COLOR_DUNGEON else map_id) * 64
+    return [low if low != 0xFF else 0 for low in rom.banks[LAYOUTS[0]][at:at + 64]]  # (patches/enemies.py: $FF)
 
 
 def roomTemplate(rom, template):
@@ -214,15 +222,16 @@ def indoorStatusMask(objects, dungeon=False):
 
 
 def indoorAttrAddress(rom, map_id):
+    if map_id == COLOR_DUNGEON:
+        return COLOR_ATTRS[1]
     pointers = DUNGEON_ATTR_POINTERS if map_id <= 8 else INDOOR_ATTR_POINTERS
     return int.from_bytes(_read(rom, pointers[0], pointers[1] + map_id * 2, 2), "little")
 
 
 def indoorAttrBank(map_id):
-    return DUNGEON_ATTR_BANK if map_id <= 8 else INDOOR_ATTR_BANK
+    return DUNGEON_ATTR_BANK if map_id <= 8 or map_id == COLOR_DUNGEON else INDOOR_ATTR_BANK
 
 
-COLOR_DUNGEON = 0xFF
 COLOR_TILEMAP, COLOR_ATTRS = (0x08, 0x4760), (0x23, 0x6000)  # the Color Dungeon's own (00:3037, 1A:65A6)
 
 
@@ -455,7 +464,7 @@ def indoorWorlds(rom):
 # bomb wall or boss door, and no dark rooms, bosses, minibosses, Master Stalfos or three of a kind.
 # VTAB, per world: the virtual number of each room ((row + 1) * 16 + column + 1), then the room at each virtual number; 0: none
 TOWER, TOWER_DOWN = 0x06, 0x0C  # Eagle's Tower; once its top fell on the floor below (no map of the game's: its layout, 14:5838)
-DUNGEON_MAPS = (0x00, 0x01, 0x02, 0x03, 0x04, 0x05, TOWER, 0x07, TOWER_DOWN)  # WORLD DUNGEON_WORLD on
+DUNGEON_MAPS = (0x00, 0x01, 0x02, 0x03, 0x04, 0x05, TOWER, 0x07, TOWER_DOWN, COLOR_DUNGEON)  # WORLD DUNGEON_WORLD on
 DUNGEON_WORLD = len(INDOOR_MAPS) + 1
 _TOWER_JOINS = """201R 201D 202R 202D 203R 204D 205R 205D 206R 206D 207R 207D 208D 209R 209D 20AR 20BR 20BD 20CD 20DR 20ER 20FR
     212D 213R 214R 215R 215D 216D 217R 219R 219D 21AD 21DR 21FR 21FD 221R 221D 225R 229R 22BD 22DR"""
@@ -472,6 +481,7 @@ DUNGEON_JOINS = {m: tuple((int(j[:3], 16), j[3]) for j in joins.split()) for m, 
     TOWER_DOWN: _TOWER_JOINS + " 22DD 22ED",
     0x07: """231D 235D 239R 23AR 23AD 23BR 23ED 240R 241D 247R 248R 249R 249D 24AD 24DD 24FR 24FD 250R 250D 251D 256R 257R
              257D 258R 258D 259R""",  # Turtle Rock
+    COLOR_DUNGEON: "305D 306R 306D 308R 308D 30AR 30DD 30ED 30ER 30FR 310R 311D",  # (not 0x314: its door shuts and nothing in there opens it)
 }.items()}
 # Side-view rooms (hIsSideScrolling): the left ones of two side by side (in side view only those edges lead to a room; up and
 # down lead out). Not the bosses' (1EF/1FF, 2E8/2F8), nor single ones
@@ -482,9 +492,11 @@ SIDE_JOINS = {
 # A cave's side-view rooms, a WORLD of their own after the dungeons' (map, the left room, the map whose attributes they take:
 # 1A:65D9): under Kanalet Castle. (The game exits them by Link's height, 02:6C92, not by the room's edge)
 SIDE_CAVES = ((0x1F, 0x1EB, 0x14),)
-DUNGEON_LAYOUTS = {0x00: 0x30A2C801, 0x01: 0xF8801C9B, 0x02: 0xFC6B86BD, 0x03: 0x8907821E, 0x04: 0xBD9743AA, 0x05: 0x8BEC34D4,
-                   TOWER: 0xCAD80C03, TOWER_DOWN: 0xAA0A4CB9, 0x07: 0xC5203D38}  # crc32 of each one's 8x8 layout in the game: when a setting changes it (no
+DUNGEON_LAYOUTS = {0x00: 0x30A2C801, 0x01: 0xF8801C9B, 0x02: 0xFC6B86BD, 0x03: 0x6AC3DB08, 0x04: 0xBD9743AA, 0x05: 0x8BEC34D4,
+                   TOWER: 0xCAD80C03, TOWER_DOWN: 0xAA0A4CB9, 0x07: 0xC5203D38, COLOR_DUNGEON: 0xCCCDA64A}  # crc32 of each one's 8x8 layout in the game: when a setting changes it (no
 # dungeons, dungeon chain), the camera leaves that dungeon alone. Crossed doors: it goes on in the blocks of rooms that stay together
+# With other bosses two boss rooms of the tower are elsewhere (patches/enemies.py): the camera has neither
+MOVED_BOSSES = {TOWER: 0x1B6EA8E8, TOWER_DOWN: 0x56639F89}
 DUNGEON_PALETTES = (0x21, 0x43EF)  # DungeonPalettesA, by map * 2: a dungeon's BG palettes
 SIDE_PALETTES = (0x21, 0x4401)  # DungeonPalettesB: its side-view rooms'
 SIDE_PALETTES_SPECIAL = {r: 0x6750 for r in (0x264, 0x265, 0x266, 0x267, 0x26A, 0x26B)}  # (21:4143: Turtle Rock's with lava)
@@ -504,8 +516,46 @@ def gameMap(m):
 
 def dungeonLayout(rom, m, layout=None):
     """{room: its virtual number} of the rooms of a dungeon's 8x8 layout."""
-    layout = layout or rom.banks[LAYOUTS[0]][LAYOUTS[1] + m * 64:LAYOUTS[1] + m * 64 + 64]
+    layout = layout or mapLayout(rom, m)
     return {indoorRoom(m, low): (i // 8 + 1) * 16 + i % 8 + 1 for i, low in enumerate(layout) if low}
+
+
+COLOR_ROOM_TILES = (0x20, 0x45EA)  # by room of the Color Dungeon: the high byte of its $100 bytes for $9000, their bank (20:4616)
+COLOR_PALETTES = 0x67D0  # bank $21: its BG palettes. The last one can be the room's own (36:6D4D)
+COLOR_PALETTES_ROM = 0x7000  # WORLDS_BANK: the full sets for that, 64 bytes each
+CAMO_ROOMS = (0x308, 0x309, 0x30D, 0x30E, 0x30F, 0x310, 0x311, 0x312, 0x315)  # where the view can show the hidden ghouls' floor
+CAMO_TILES, RUPEE_TILES = 0x47E1, 0x47CB  # bank $20, by room: which animated tiles go to $8FC0 (0: none, 5: that floor. 20:47F7)
+HOPPER_STUB = 0x7F40  # bank $36, free
+
+
+def colorDungeon(rom):
+    """What the game does in one room of the Color Dungeon at a time"""
+    for room in CAMO_ROOMS:  # the floor's tiles in the rooms around, too
+        rom.banks[0x20][CAMO_TILES - 0x4000 + (room & 0xFF)] = 5
+        rom.banks[0x20][RUPEE_TILES - 0x4000 + (room & 0xFF)] = 0
+    # A hopper's steps change the floor as Link's do (36:6049), at that place of the current room: only in his room
+    rom.patch(0x36, 0x2049, "3E36CDE909", ASM("call $%04X" % HOPPER_STUB), fill_nop=True)
+    rom.patch(0x36, HOPPER_STUB - 0x4000, "00" * 10, ASM("""
+        ld   a, [$DD6E]     ; CTX_CODE: the entities of another room run
+        and  a
+        ret  nz
+        ld   a, $36
+        jp   $09E9
+    """), fill_nop=True)
+
+
+def colorBgRow(rom, room):
+    """As bgRow, for the Color Dungeon: every room has its own floor tiles and last palette"""
+    from patches import crossed
+    low, bank = room & 0xFF, rom.banks[WORLDS_BANK]
+    tiles = _read(rom, COLOR_ROOM_TILES[0], COLOR_ROOM_TILES[1] + low * 2, 2)
+    number = rom.banks[0x36][crossed.COLOR_ROOM_SETS + low]
+    colors = _read(rom, 0x21, COLOR_PALETTES, 64)
+    if number:
+        colors = colors[:-8] + crossed._colorSet(rom, number)
+    at = COLOR_PALETTES_ROM + number * 64
+    bank[at - 0x4000:at - 0x4000 + 64] = colors
+    return bytes([WORLDS_BANK, at & 0xFF, at >> 8, tiles[1], tiles[0], ANIMATED_TILES[0], (ANIMATED_TILES[1] >> 8) + ANIMATED_PAGES[4], 1])
 
 
 def dungeonWorlds(rom):
@@ -522,8 +572,8 @@ def dungeonWorlds(rom):
     worlds = []
     for m, cave, attrs_of in [(m, None, gameMap(m)) for m in DUNGEON_MAPS] + list(SIDE_CAVES):
         own, beside = gameMap(m), besides[m == TOWER_DOWN]
-        layout = crossed.gameLayout(rom, m) if own in mixed else rom.banks[LAYOUTS[0]][LAYOUTS[1] + m * 64:LAYOUTS[1] + m * 64 + 64]
-        if cave is None and own not in moved and binascii.crc32(bytes(layout)) != DUNGEON_LAYOUTS[m]:
+        layout = [low if low != 0xFF else 0 for low in crossed.gameLayout(rom, crossed.layoutOf(m))] if own in mixed else mapLayout(rom, m)
+        if cave is None and own not in moved and binascii.crc32(bytes(layout)) not in (DUNGEON_LAYOUTS[m], MOVED_BOSSES.get(m)):
             worlds.append((m, {}, {}, {}, {}, bytes(0x200)))  # no rooms: the camera stays off in it
             continue
         place = dungeonLayout(rom, m, layout) if cave is None else {cave: 0x22, cave + 1: 0x23}
@@ -562,8 +612,8 @@ def dungeonWorlds(rom):
         low, group = areaMasks({place[r]: mask for r, mask in masks.items()}, groups_of, merge=True, walls=True)
         assert not any((a in side) != (room_at[place[a] + step] in side) for a, step in joined)
         if cave is None:
-            pointer = _read(rom, DUNGEON_PALETTES[0], DUNGEON_PALETTES[1] + gameMap(m) * 2, 2)
-            side_pointer = _read(rom, SIDE_PALETTES[0], SIDE_PALETTES[1] + gameMap(m) * 2, 2)
+            pointer = _read(rom, DUNGEON_PALETTES[0], DUNGEON_PALETTES[1] + gameMap(m) % COLOR_DUNGEON * 2, 2)  # (the Color Dungeon's: colorBgRow)
+            side_pointer = _read(rom, SIDE_PALETTES[0], SIDE_PALETTES[1] + gameMap(m) % COLOR_DUNGEON * 2, 2)
         else:  # (as indoorWorlds')
             palette_map = int.from_bytes(_read(rom, INDOOR_PALETTE_MAPS[0], INDOOR_PALETTE_MAPS[1] + (m - 0x0A) * 2, 2), "little")
             of = [_read(rom, INDOOR_PALETTE_MAPS[0], palette_map + (r & 0xFF))[0] for r in rooms]
@@ -572,6 +622,8 @@ def dungeonWorlds(rom):
         def tileset(r):
             return _read(rom, INDOOR_TILESETS[0], INDOOR_TILESETS[1] + (0x100 if r >= 0x200 else 0) + (r & 0xFF))[0]
         def bgRow(r):  # (as indoorWorlds')
+            if m == COLOR_DUNGEON:
+                return colorBgRow(rom, r)
             t = tileset(r)
             if t == 0xFF:  # the tiles of the room Link comes from: the same from every side, or none
                 seen = set(tileset(n) for n in rooms if (r, place[n] - place[r]) in joined and tileset(n) != 0xFF)
@@ -1256,7 +1308,6 @@ SEG_N     := $DD51
 SEG_MODE  := $DD52
 BG_X      := $DD53
 BG_Y      := $DD54
-STEP      := $DD55 ; camera speed (pixels a frame)
 ADVANCED  := $DDCD          ; AdvanceTransition ran the room change's first states: no scroll step moved the entities
 DASH_RUN  := $DE0D          ; wIsRunningWithPegasusBoots and wPegasusBootsChargeMeter in the last frame before a room
 DASH_CHARGE := $DE0E        ; change (the game clears them for it; a quick room change gives them back: the run goes on)
@@ -3715,9 +3766,9 @@ QuickTileset:
     ld   a, [$DBA5]
     and  a
     jr   z, .tileset
-    ldh  a, [$FFF7]         ; indoors (00:05EE) bank $2D, ($50 + it) * $100, $100 bytes: not the colour dungeon's
+    ldh  a, [$FFF7]         ; indoors (00:05EE) bank $2D, ($50 + it) * $100, $100 bytes
     inc  a
-    ret  z
+    jr   z, .color
     ld   bc, $2D01
     ld   e, $50
 .tileset:
@@ -3725,6 +3776,7 @@ QuickTileset:
     cp   $0F
     ret  z
     add  a, e
+.source:
     ld   [PARAMS + 1], a
     ld   a, b
     ld   [PARAMS + 2], a
@@ -3742,6 +3794,30 @@ QuickTileset:
     ld   a, $09
     ldh  [$FF7F], a
     ret
+.color:                     ; the Color Dungeon: by room (20:4616: the high byte, the bank)
+    ldh  a, [$FFF6]
+    cp   $05
+    jr   nz, .byRoom
+    ld   a, [$D6FB]         ; wSwitchBlocksState: 0x305 has others then (the game's way)
+    and  a
+    ret  nz
+    ld   a, $05
+.byRoom:
+    add  a, a
+    ld   l, a
+    ld   h, $00
+    ld   de, $45EA          ; COLOR_ROOM_TILES
+    add  hl, de
+    push hl
+    inc  hl
+    ld   a, $20
+    call FarByte
+    ld   b, a
+    ld   c, $01
+    pop  hl
+    ld   a, $20
+    call FarByte
+    jr   .source
 
 ; The Y Link is drawn at (wC145 = hLinkPositionY - hLinkPositionZ): the game set it earlier in the frame, before
 ; the camera moved him (a room change up or down: else he shows where he was, or not at all)
@@ -4124,7 +4200,7 @@ ViewSpan:
     ld   d, a
     ret
 
-; Move the camera towards Link (4 pixels a frame at most), and draw the column/row of the neighbouring rooms
+; Move the camera towards Link (Glide), and draw the column/row of the neighbouring rooms
 ; that comes into view (one a frame). With a text box open the camera goes back to the room (the game draws
 ; the box in the room's place), fast: the room itself is always drawn.
 MoveCamera:
@@ -4133,32 +4209,8 @@ MoveCamera:
     ld   a, [CAM_Y]
     ld   [OLD_Y], a
     call LookTo
-    ; on each axis the camera keeps up with Link and closes a gap 1 pixel a frame faster (more on a wide one, 4 at
-    ; most: StepTowards): when the target moves at once (turning towards a doorway, out of its rows, a kill room's
-    ; lock), the view glides there
-    ld   a, [MOVE_X]
-    call .step
-    ld   a, [TX]
-    ld   b, a
-    ld   hl, CAM_X
-    call StepTowards
-    ld   a, [MOVE_Y]
-    call .step
-    ld   a, [TY]
-    ld   b, a
-    ld   hl, CAM_Y
-    call StepTowards
-    jr   .moved
-.step:
-    bit  7, a
-    jr   z, .stepAbs
-    cpl
-    inc  a
-.stepAbs:
-    inc  a
-    ld   [STEP], a
-    ret
-.moved:
+    ld   a, $24             ; Glide: CAM_X, CAM_Y go towards TX, TY
+    call ActorCall
     call CornerClamp
 
     call ViewColumns        ; d the new left, e the new right
@@ -5260,50 +5312,6 @@ BoxClamp:
 IndexBit:                   ; window index 1, 3, 5, 7 -> its OpenMask bit
     db   $00, $02, $00, $08, $00, $10, $00, $40, $00
 
-; [hl] moves towards b (signed) by STEP and a pixel more for each 16 of the distance, 4 at most (a wide gap closes
-; faster, then eases in)
-StepTowards:
-    ld   a, b
-    sub  [hl]               ; the difference
-    ret  z
-    ld   c, a
-    ld   a, b               ; the way: by comparing them signed (they can be 128 or more apart: -32 to 96)
-    xor  $80
-    ld   e, a
-    ld   a, [hl]
-    xor  $80
-    cp   e
-    sbc  a, a               ; $FF: up to b, 0: down
-    ld   e, a
-    ld   a, c
-    jr   nz, .distance
-    cpl
-    inc  a
-.distance:
-    ld   d, a
-    swap a
-    and  $0F
-    ld   c, a
-    ld   a, [STEP]
-    add  a, c
-    cp   4
-    jr   c, .step
-    ld   a, 4
-.step:
-    cp   d
-    jr   c, .partway
-    ld   [hl], b            ; there
-    ret
-.partway:
-    bit  0, e
-    jr   nz, .add
-    cpl
-    inc  a
-.add:
-    add  a, [hl]
-    ld   [hl], a
-    ret
-
 ; Draw block column a, rows DRAWN_T..DRAWN_B (the current room too: after a quick room change the game does
 ; not draw it). Carry set when done.
 DrawColumn:
@@ -5682,7 +5690,7 @@ MarkGo:
     ld   [$DE04], a
     jp   $0BD7              ; (Farcall)
 
-; ACTOR_SRC's routine a (ACTOR_BANK), with bc and de: 0 RoomyPage, 3 Victim, 6 NeedsSlot, 9 KeepSprites, C PageLook, F RestStart, 12 RestRoom, 15 RoomPage, 18 BlockTable, 1B CameraRomSprites, 1E MenuDrawn
+; ACTOR_SRC's routine a (ACTOR_BANK), with bc and de: 0 RoomyPage, 3 Victim, 6 NeedsSlot, 9 KeepSprites, C PageLook, F RestStart, 12 RestRoom, 15 RoomPage, 18 BlockTable, 1B CameraRomSprites, 1E MenuDrawn, 21 ResetFloors, 24 Glide
 ActorCall:
     ld   [$DE03], a
     ld   a, ACTOR_BANK
@@ -5805,8 +5813,12 @@ EmitLive:
     call WorldZ         ; IndoorObjectsTilemapCGB
     ld   a, $%(ow_tiles_bank)02X
     jr   z, .tiles
-    ld   de, $%(in_tiles)04X
+    ldh  a, [$FFF7]
+    inc  a
+    ld   de, $%(color_tiles)04X   ; (the Color Dungeon's own)
     ld   a, $%(in_tiles_bank)02X
+    jr   z, .tiles
+    ld   de, $%(in_tiles)04X
 .tiles:
     add  hl, de
     ld   de, LOC_X          ; (EmitLive took it: free)
@@ -6814,8 +6826,7 @@ LoadRoom:
     ld   a, [SH_ROOM]
     ldh  [$FFF6], a
     ld   e, a
-    call StatusHi           ; wOverworldRoomStatus (indoors wIndoorA/BRoomStatus) + room
-    ld   d, a
+    call StatusOf
     ld   a, [de]
     ldh  [$FFF8], a
     ld   a, [$C125]         ; wRoomTransitionDirection: the game moves new entities a room that way (for a room
@@ -9188,7 +9199,11 @@ FarCopyCodeEnd:
 CellSync:
     ld   a, CELL_HOOKS
     and  a
-    ret  z
+    jr   nz, .on
+    ldh  a, [$FFF7]         ; (the Color Dungeon's floors: ResetFloors)
+    inc  a
+    ret  nz
+.on:
     ld   a, [$C19F]         ; not under a text box
     and  a
     ret  nz
@@ -9735,8 +9750,7 @@ EnterRoom:
     ld   [CTX_ROOM], a
     ldh  [$FFF6], a
     ld   e, a
-    call StatusHi           ; wOverworldRoomStatus (indoors wIndoorA/BRoomStatus) + room
-    ld   d, a
+    call StatusOf
     ld   a, [de]
     ldh  [$FFF8], a
     ldh  a, [$FF98]         ; Link: -160 per room to the right (ContextShift)
@@ -9851,8 +9865,7 @@ RestoreContext:
     ld   a, [CTX_ROOM]
     push bc
     ld   e, a
-    call StatusHi
-    ld   d, a
+    call StatusOf
     ldh  a, [$FFF8]
     ld   [de], a
     ld   a, [SAVE_ROOM]
@@ -10742,6 +10755,13 @@ RecordToObjects:
 ; Link leaves the current room (first frame of a room transition, the room still loaded): if something was done
 ; to it (its objects are not those of its map), keep it as it is now
 RecordRoom:
+    ldh  a, [$FFF7]
+    inc  a
+    jr   nz, .keep
+    call StaticObjects      ; (the Color Dungeon)
+    ld   a, $21             ; ResetFloors
+    call ActorCall
+.keep:
     ldh  a, [$FFF6]
     call FindRecord
     jr   c, .slot
@@ -10792,23 +10812,7 @@ RecordRoom:
     ld   a, $0F             ; DoorSave
     call MarkCall
     jr   c, .changed
-    ; the objects of its map (REC_STATIC, bank 7): any difference?
-    ldh  a, [$FFF6]
-    call RoomMap
-    ldh  [$FFD9], a
-    ld   hl, ROOM_W * ROOM_H * 2
-    add  hl, de
-    ld   de, REC_STATIC
-    xor  a
-    ldh  [$FFD7], a
-    ldh  [$FFD8], a
-    ld   bc, $5001          ; 80 bytes, 1 row
-    ld   a, $07
-    ldh  [$FF70], a
-    ldh  a, [$FFD9]
-    call FARCOPY            ; (it is in WRAM banks 1 and 7)
-    ld   a, $01
-    ldh  [$FF70], a
+    call StaticObjects      ; any difference?
     ld   a, [REC_INDEX]
     call RecordAddr
     ld   hl, REC_STATIC
@@ -10908,6 +10912,26 @@ RecordRoom:
     ldh  [$FF70], a
     ret
 
+; The objects of the current room's map: REC_STATIC (bank 7)
+StaticObjects:
+    ldh  a, [$FFF6]
+    call RoomMap
+    ldh  [$FFD9], a
+    ld   hl, ROOM_W * ROOM_H * 2
+    add  hl, de
+    ld   de, REC_STATIC
+    xor  a
+    ldh  [$FFD7], a
+    ldh  [$FFD8], a
+    ld   bc, $5001          ; 80 bytes, 1 row
+    ld   a, $07
+    ldh  [$FF70], a
+    ldh  a, [$FFD9]
+    call FARCOPY            ; (it is in WRAM banks 1 and 7)
+    ld   a, $01
+    ldh  [$FF70], a
+    ret
+
 ; The room Link came into was recorded: what was done to it back (the game loaded it as it was), and the record
 ; is no longer needed. Then records of rooms out of the window (or that do not fit in the view) go.
 RestoreRecords:
@@ -10978,22 +11002,28 @@ RestoreRecords:
     jr   nz, .drop
     ret
 
-; a = the high byte of the room status table of the current map: wOverworldRoomStatus ($D8), indoors
-; wIndoorARoomStatus ($D9) or, for the maps of the indoors B rooms, wIndoorBRoomStatus ($DA). Only a.
-StatusHi:
+; e = a room of the current map -> de = its status: wOverworldRoomStatus ($D800), indoors wIndoorARoomStatus ($D900),
+; wIndoorBRoomStatus ($DA00) or wColorDungeonRoomStatus ($DDE0). Only a, de.
+StatusOf:
+    ld   d, $D8
     ld   a, [$DBA5]         ; wIsIndoor
     and  a
-    ld   a, $D8
     ret  z
+    inc  d
     ldh  a, [$FFF7]         ; hMapId
-    cp   $1A
-    jr   nc, .indoorA
     cp   $06
-    jr   c, .indoorA
-    ld   a, $DA
+    ret  c
+    cp   $1A
+    jr   nc, .high
+    inc  d
     ret
-.indoorA:
-    ld   a, $D9
+.high:
+    inc  a
+    ret  nz
+    ld   d, $DD
+    ld   a, e
+    add  a, $E0
+    ld   e, a
     ret
 
 ; For CUT_SRC: the map of the room whose entities run: de, its bank in CUT_BANK ($CC52). And bc bytes from CUT_FROM there to de
@@ -11024,10 +11054,12 @@ RoomMap:
     ld   d, a
     and  a
     jr   z, .which
-    call StatusHi           ; wIndoorA/BRoomStatus (WRAM bank 1)
-    ld   h, a
-    ld   l, c
-    ld   e, [hl]
+    push de
+    ld   e, c
+    call StatusOf           ; (WRAM bank 1)
+    ld   a, [de]
+    pop  de
+    ld   e, a
     ld   l, $01             ; (b: how many on)
 .statusBit:
     srl  d
@@ -12575,6 +12607,8 @@ CAM_Y     := $DD41
 ROOMCODE  := $DD80
 VTAB      := $D000          ; (WRAM bank 7)
 DUNGEON_WORLD := %(dungeon_world)d
+REC_STATIC := $DC00         ; (WRAM bank 7)
+CELL_DIFF := $DA00          ; (WRAM bank 7)
 OPENB     := $DD24
 CENTER_COL := $DD2E
 CENTER_ROW := $DD2F
@@ -12595,6 +12629,9 @@ LINK_DY   := $CE5F
 DREW      := $CE7E
 HELPERS   := $DDA9
 PARAMS    := $DDB0
+TX        := $DD31
+MOVE_X    := $DDBE
+GLIDE     := $CDF0          ; per axis 2 bytes: the glide's speed (1/16 pixels a frame), its bit 7: down/right; what is left of a pixel
 
     jp   RoomyPage          ; ActorCall
     jp   Victim             ; +3
@@ -12607,6 +12644,8 @@ PARAMS    := $DDB0
     jp   BlockTable         ; +18
     jp   CameraRomSprites   ; +1B
     jp   MenuDrawn          ; +1E
+    jp   ResetFloors        ; +21
+    jp   Glide              ; +24
 
 ; The menu, the map or the save screen opens (MenuOpens): the view stays as it was while the room fades out
 MenuDrawn:
@@ -13378,6 +13417,192 @@ TypeIn:
     dec  b
     jr   nz, .bit
     pop  bc
+    ret
+
+; The view goes towards where it should be (TX, TY). It keeps up with Link's own steps. When there is more to go (a room's lock,
+; a doorway, a turn) it glides: slow at first, then faster, and slower again as it gets there. When Link runs (the boots) or is
+; that fast, it may go faster to catch up. 4 pixels a frame at most
+Glide:
+    ld   bc, GLIDE
+    ld   de, CAM_X
+    ld   hl, TX
+    call .axis
+    ld   bc, GLIDE + 2
+    ld   de, CAM_Y
+    ld   hl, TX + 1
+.axis:
+    push hl
+    ld   a, l               ; MOVE_X/Y: his step
+    add  a, LOW(MOVE_X) - LOW(TX)
+    ld   l, a
+    ld   a, [hl]
+    ld   [PARAMS], a
+    pop  hl
+    ld   a, [de]            ; which way, and how far: compared signed (they can be 128 or more apart)
+    xor  $80
+    ld   [PARAMS + 1], a
+    ld   a, [hl]
+    xor  $80
+    ld   hl, PARAMS + 1
+    sub  [hl]
+    jp   z, .there
+    ld   h, $80             ; h = the way, l = how far
+    ld   l, a
+    jr   nc, .way
+    cpl
+    inc  a
+    ld   l, a
+    ld   h, $00
+.way:
+    ld   a, [bc]            ; another way than before: it starts anew
+    xor  h
+    bit  7, a
+    jr   z, .same
+    ld   a, h
+    ld   [bc], a
+.same:
+    push de
+    ; d = the pixels he went that way, e = how fast it can get (1/16 pixels), PARAMS + 2 how soon
+    ld   a, [PARAMS]
+    ld   d, a
+    xor  h                  ; (bit 7: the other way than his, as a step down/right is positive)
+    bit  7, a
+    ld   a, d
+    ld   d, $00
+    jr   z, .against
+    bit  7, a
+    jr   z, .his
+    cpl
+    inc  a
+.his:
+    ld   d, a
+.against:
+    ld   a, 2
+    ld   [PARAMS + 2], a
+    ld   e, 36
+    ld   a, [$C14A]         ; wIsRunningWithPegasusBoots
+    and  a
+    jr   nz, .fast
+    ld   a, d
+    cp   2
+    jr   c, .walks
+.fast:
+    ld   a, 6
+    ld   [PARAMS + 2], a
+    ld   e, 64
+.walks:
+    ld   a, l               ; near the end: 6 + 3/4 of the pixels left
+    srl  a
+    srl  a
+    cpl
+    inc  a
+    add  a, l
+    add  a, 6
+    jr   c, .far
+    cp   e
+    jr   nc, .far
+    ld   e, a
+.far:
+    ld   a, [bc]
+    and  $7F
+    push hl
+    ld   hl, PARAMS + 2
+    add  a, [hl]
+    pop  hl
+    cp   e
+    jr   c, .speed
+    ld   a, e
+.speed:
+    ld   e, a               ; the speed, with the way
+    or   h
+    ld   [bc], a
+    inc  bc
+    ld   a, [bc]            ; and what was left of a pixel
+    add  a, e
+    ld   e, a
+    and  $0F
+    ld   [bc], a
+    ld   a, e
+    swap a
+    and  $0F
+    add  a, d
+    cp   5
+    jr   c, .steps
+    ld   a, 4
+.steps:
+    pop  de
+    cp   l
+    jr   nc, .arrives
+    bit  7, h
+    jr   nz, .add
+    cpl
+    inc  a
+.add:
+    ld   l, a
+    ld   a, [de]
+    add  a, l
+    ld   [de], a
+    ret
+.arrives:                   ; a = the way left, as signed
+    ld   a, l
+    bit  7, h
+    jr   nz, .last
+    cpl
+    inc  a
+.last:
+    ld   l, a
+    ld   a, [de]
+    add  a, l
+    ld   [de], a
+    dec  bc
+.there:
+    xor  a
+    ld   [bc], a
+    inc  bc
+    ld   [bc], a
+    ret
+
+; (The Color Dungeon.) A step turns a floor tile from green to yellow, red, then into a pit. They are whole again as Link leaves the
+; room, as in the game (else he could cut off his own way back). CellSync redraws them (CELL_DIFF). Its map's objects are in
+; REC_STATIC
+ResetFloors:
+    ld   bc, REC_STATIC
+    ld   de, CELL_DIFF
+    ld   hl, $D711          ; wRoomObjects, rows 16 apart
+.cell:
+    ld   a, $07
+    ldh  [$FF70], a
+    ld   a, [bc]
+    inc  bc
+    cp   $53                ; COLOR_FLOORS
+    jr   c, .next
+    cp   $56
+    jr   nc, .next
+    ldh  [$FFD9], a
+    ld   a, $01
+    ldh  [$FF70], a
+    ldh  a, [$FFD9]
+    cp   [hl]
+    ld   [hl], a
+    jr   z, .next
+    ld   a, $07
+    ldh  [$FF70], a
+    ld   a, $01
+    ld   [de], a
+.next:
+    inc  e
+    inc  l
+    ld   a, l
+    and  $0F
+    cp   $0B
+    jr   nz, .cell
+    ld   a, l
+    add  a, $06
+    ld   l, a
+    cp   $91
+    jr   nz, .cell
+    ld   a, $01
+    ldh  [$FF70], a
     ret
 
 MovingRooms:                ; world, room of the rooms with conveyor belts (movingRooms), $FF
@@ -14700,7 +14925,11 @@ EntrySafe:
     ld   a, [$DBA5]
     and  a
     jr   z, .half
+    ldh  a, [$FFF7]         ; (the Color Dungeon's objects are the third part)
+    inc  a
     ld   a, 32
+    jr   nz, .half
+    ld   a, 64
 .half:
     add  a, e
     ld   e, a
@@ -14766,17 +14995,25 @@ CurRoom:
     ret
 
 ; c = a room: nz: its event was done on an earlier visit (its status bit 4: wIndoorARoomStatus, indoors B the next page,
-; as 00:36C4). No carry.
+; as 00:36C4, the Color Dungeon wColorDungeonRoomStatus). No carry.
 EventDone:
     ldh  a, [$FFF7]
     ld   h, $D9
+    ld   l, c
     cp   $06
     jr   c, .page
     cp   $1A
-    jr   nc, .page
+    jr   nc, .high
     inc  h
+    jr   .page
+.high:
+    inc  a
+    jr   nz, .page
+    ld   h, $DD
+    ld   a, c
+    add  a, $E0
+    ld   l, a
 .page:
-    ld   l, c
     ld   a, [hl]
     and  $10
     ret
@@ -14873,8 +15110,8 @@ def checkMarks(rom, check_colors, overworld_maps, worlds, indoor_maps):
                 obj = objs[cell]
                 if obj in plan[3] and shows(room, cell, obj):
                     marks.append((cell, index, 15))
-        if chest is not None and room < 0x300:
-            status = (0xD800, 0xD900, 0xDA00)[room >> 8] + (room & 0xFF)
+        if chest is not None:
+            status = (0xD800, 0xD900, 0xDA00, 0xDDE0)[room >> 8] + (room & 0xFF)
             cells = [cell for cell in range(80) if objs[cell] == chestcolors.OBJECT_CHEST_CLOSED]
             if len(cells) == 1 and shows(room, cells[0], chestcolors.OBJECT_CHEST_CLOSED, chest=True):
                 marks.append((cells[0], status, 8 | chest[7]))
@@ -15114,7 +15351,7 @@ def addFreeCamera(rom, check_colors=None):
     kill_rooms = []
     for w, world in enumerate(worlds):
         for r in sorted(world[1]):
-            event = rom.banks[0x14][(r & 0xFF) + (0x100 if r >= 0x200 else 0)]
+            event = rom.banks[0x14][(r & 0xFF) + ((r >> 8) - 1) * 0x100]
             if event & 0x1F not in (0x01, 0x06, 0x08):
                 # a trap without a fight: every side the camera joins to another room has a shutter (a room with one
                 # only ahead, a puzzle's, is none: Link can walk out; one without an event is none: its shutters stay open)
@@ -15176,7 +15413,8 @@ def addFreeCamera(rom, check_colors=None):
         "index_hi": "$%02X" % (MARK_INDEX >> 8), "rec_shown": "$%04X" % (0xD000 + 0x50),
         "kill_rooms": killTable(kill_rooms, len(worlds)),
         "solid_ground": ", ".join("$%02X" % v for v in edgePass(rom, OVERWORLD_PHYSICS[1] - 0x4000, SOLID_GROUND) +
-                                  edgePass(rom, INDOOR_PHYSICS[1] - 0x4000, SOLID_GROUND, without=(OBJECT_VOID,))),
+                                  edgePass(rom, INDOOR_PHYSICS[1] - 0x4000, SOLID_GROUND, without=(OBJECT_VOID,)) +
+                                  edgePass(rom, COLOR_PHYSICS[1] - 0x4000, SOLID_GROUND, without=(OBJECT_VOID,))),
         "edge_pass": ", ".join("$%02X" % v for v in edgePass(rom, OVERWORLD_PHYSICS[1] - 0x4000) + edgePass(rom, INDOOR_PHYSICS[1] - 0x4000))},
         MARK_CODE))
     if len(mark) > MARK_LISTS - MARK_CODE:  # (KillRooms: crossed dungeons whose rooms nearly all meet as in the game, and shut) another roll
@@ -15206,12 +15444,14 @@ def addFreeCamera(rom, check_colors=None):
                                          "cell_types": cell_types, "cell_state": "$%04X" % spotcolors.STATE if spots else "NoState", "chest_state": "$%04X" % chestcolors.STATE_ADDR if chests else "NoState", "hostile": hostileTypes(), "shots": typeBits(SHOTS),
                                          "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK, "long_rooms": int(long_rooms), "var_at": 256 % ROOMS_PER_BANK, "var_bank": 256 // ROOMS_PER_BANK,
                                          "ow_tiles": OVERWORLD_TILEMAP[1], "ow_tiles_bank": OVERWORLD_TILEMAP[0],
-                                         "in_tiles": INDOOR_TILEMAP[1], "in_tiles_bank": INDOOR_TILEMAP[0], "worlds_end": len(world_maps) + 1,
+                                         "in_tiles": INDOOR_TILEMAP[1], "color_tiles": COLOR_TILEMAP[1], "in_tiles_bank": INDOOR_TILEMAP[0], "worlds_end": len(world_maps) + 1,
                                          "dungeon_world": DUNGEON_WORLD, "vtab_bank": WORLDS_BANK, "vtab_rom": VTAB_ROM,
                                          "indoor_sheets_bank": INDOOR_SHEETS_BANK,
                                          "advance": hookLabel("ADVANCETRANSITION")} + data, CODE_ADDR,
                                   labels_result=code_labels))
     code_labels = {k.upper(): v for k, v in code_labels.items()}
+    if worlds[world_maps.index(COLOR_DUNGEON)][1]:
+        colorDungeon(rom)
     trees.setCamera(rom, code_labels)
     bank = rom.banks[BANK]
     end = CODE_ADDR - 0x4000 + len(code)
@@ -15451,6 +15691,17 @@ def addFreeCamera(rom, check_colors=None):
         pop  af             ; (back to the caller's caller)
         ret
     """, 0x3D57))
+    # A few big sprites have their data in bank $20 (00:0A5F), which the game switches to without noting it: the check above
+    # came back to another bank, and they were drawn from garbage. Note it
+    rom.patch(0x00, 0x0A5F, "F53E20EA0021CDE63CC37309", ASM("jp $%04X" % (0x3D57 + len(skip))), fill_nop=True)
+    skip += binascii.unhexlify(ASM("""
+        push af
+        ld   a, $20
+        call $080C          ; switch bank
+        call $3CE6          ; RenderActiveEntitySpritesRect
+        pop  af
+        jp   $080C
+    """))
     assert len(skip) <= 40
     rom.patch(0x00, 0x3D57, "E5FA24C1A7281FF0EE3DFEC03017F0EC3DFE8830102120C2097EA720082130C2097EA72801F1E1C9", skip.hex(), fill_nop=True)
     quick = binascii.unhexlify(ASM("""
