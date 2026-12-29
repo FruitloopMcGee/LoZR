@@ -9,7 +9,7 @@ import crossed
 import fights
 import logic.doors0, logic.doors1, logic.doors2, logic.doors3, logic.doors4, logic.doors5, logic.doors6, logic.doors7, logic.doors8
 from locations.items import KEYRING_SIZE
-from logic.doorkinds import OPEN, KEY, KINDS, NIGHTMARE
+from logic.doorkinds import OPEN, KEY, BOMBABLE, KINDS, NIGHTMARE
 from utils import Error
 
 # Each dungeon's own file has these:
@@ -32,7 +32,7 @@ from utils import Error
 #   SPOTS: {room: [(x, y, the place in the logic there)]}: where new stairs can be, STAIRS_AT: {a room of STAIRS: (x, y) of them},
 #   and, if a dungeon needs them: STAYS: other rooms that stay in their own dungeon, SHADOWS: {room: another that takes its place (its cell,
 #   its doorways) later on}: only one of the two is in LAYOUT, both are in the same dungeon, EVENTS: {room: what its event is then (14:4000)},
-#   PITS: rooms whose pits lead to no other room then (patches/doors.py)
+#   PITS: rooms whose pits lead to no other room then (patches/doors.py), NO_BOMB_WALL: doorways that are never bomb walls
 DUNGEONS = {n: module for n, module in enumerate((logic.doors0, logic.doors1, logic.doors2, logic.doors3, logic.doors4, logic.doors5, logic.doors6, logic.doors7, logic.doors8))
             if module.DOORWAYS}
 DOORWAYS = {n: module.DOORWAYS for n, module in DUNGEONS.items()}
@@ -274,6 +274,9 @@ def _pickPlan(rnd, settings, plan, most):
     if settings.doorrando:
         odds, shut = _odds(rnd)
         plan.kinds = {where: rnd.choices(KINDS, odds)[0] for where in plan.doorways}
+        for home, n in plan.doorways:
+            if plan.kinds[home, n] == BOMBABLE and DOORWAYS[home][n][:2] in getattr(DUNGEONS[home], "NO_BOMB_WALL", ()):
+                plan.kinds[home, n] = OPEN
     else:
         plan.kinds = {(home, n): DOORWAYS[home][n][5] for home, n in plan.doorways}
     locked = [where for where, kind in plan.kinds.items() if kind == KEY]

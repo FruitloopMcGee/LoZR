@@ -1,6 +1,6 @@
 """Door rando in Catfish's Maw (doorrando.py)."""
 from logic.requirements import *
-from logic.doorkinds import OPEN, KEY, BOMBABLE, DOWN
+from logic.doorkinds import OPEN, KEY, DOWN
 
 DOORWAYS = [
     (0x187, 0x188, "h", 3, 3, OPEN),
@@ -34,6 +34,7 @@ DOORWAYS = [
     (0x1A0, 0x1A1, "h", 3, 3, OPEN),
 ]
 ONLY_CROSSED = 15
+NO_BOMB_WALL = ((0x188, 0x18E),)  # (a hole in the wall is one tile wide, right behind a pot, which Link cannot lift from there)
 KILL_ROOMS = (0x189, 0x18A, 0x18D, 0x190, 0x19B, 0x19C, 0x19E, 0x19F)  # (0x19C and 0x19F shut in the game too, but for their open side)
 # (not 0x196: the floor inside its doorway cracks: Link would come back over that hole again and again while it is shut)
 ORIGINAL_KILL_ROOMS = (0x18A, 0x19C, 0x19E, 0x19F)
@@ -228,7 +229,7 @@ def _cutCrossed(c, r):
     # inside the rooms
     before_ledge.connect(c["D5 Entrance Ledge"], HOOKSHOT)
     below_ledge.connect(c[east_ledge], HOOKSHOT)
-    by_ledge.connect(pots_door, r.pot if c.doors.kind(5, 0x188, 0x18E) == BOMBABLE else None)  # (a hole in the wall is one tile wide, right behind a pot)
+    by_ledge.connect(pots_door)  # (NO_BOMB_WALL)
     c[north].connect(ledge_door, FEATHER, back=south_pits)
     c[north].connect(c[middle_ledge], OR(FEATHER, HOOKSHOT))
     c[crystal_room].connect(c["D5 Crystal Room Entrance"], SWORD)

@@ -18,10 +18,12 @@ from patches import banks
 from roomEditor import RoomEditor
 
 STAIRS_BANK = banks.STAIRS_NEW
-PAIRS, ROOMS, LISTS, LISTS_END, CODE, TILES = 0x4000, 0x4400, 0x4A00, 0x6000, 0x6000, 0x6400
+PAIRS, SIDES, ROOMS, LISTS, LISTS_END, CODE, TILES = 0x4000, 0x4300, 0x4400, 0x4A00, 0x6000, 0x6000, 0x6400
 # PAIRS: SIGN, how many, then for each end: the room (2 bytes), its cell. ROOMS: by room (0x100 on), the address of its list, 0: none.
 # LISTS, 8 bytes each: the cell (bit 7: the last one), the object (0: the room's own stairs), where Link stands on it (x, y), the warp's
 # map, room, x, y. TILES: what 2D:4000 has, for the dungeons and for the rest
+# SIDES: the stairs of fights in side view (patches/sidefights.py), how many, then the room (2 bytes), the cell, the object. They go one way: into
+# side view (a warp of type 2), and have $40 + the map in the list
 SIGN = b"STAIRS1"
 STUB_1, STUB_2 = 0x7FB0, 0x62A0      # banks 1 and 2, free (behind patches/crossed.py's, patches/slide.py's)
 OWN_STAIRS = (0xBE, 0xBF, 0xCB)      # the game's: down, down once something reveals them, up
@@ -244,6 +246,48 @@ TakeStairs:
     jr   .next
 """
 
+# With stairs into side view. hl: the warp's map in the list -> a: the warp's type; its map
+SIDE_ASM = """
+WarpType:
+    ld   a, [hl]
+    and  $F8
+    cp   $40
+    ld   a, $01
+    ret  nz
+    inc  a
+    ret
+WarpMap:
+    ld   a, [hl+]
+    cp   $48
+    ret  nc
+    and  $07
+    ret
+"""
+
+
+def _sideCode(code):
+    for old, new in (("""    ld   a, $01
+    ld   [de], a
+    inc  e
+    ld   a, [hl+]
+""", """    call WarpType
+    ld   [de], a
+    inc  e
+    call WarpMap
+"""), ("""    ld   a, $01
+    ld   [de], a
+    ld   b, $04
+""", """    call WarpType
+    ld   [de], a
+    inc  de
+    call WarpMap
+    ld   [de], a
+    ld   b, $03
+""")):
+        assert code.count(old) == 1
+        code = code.replace(old, new)
+    return code + SIDE_ASM
+
 
 def _put(rom, bank_nr, addr, code):
     bank, at = rom.banks[bank_nr], addr & 0x3FFF
@@ -262,9 +306,10 @@ def _homes(rom):
     return homes
 
 
-def addStairs(rom, new_stairs):
-    """new_stairs: [((room, x, y), (room, x, y))]: the first end goes down, the second up. x, y: the cell. After patches/crossed.py"""
-    if not new_stairs:
+def addStairs(rom, new_stairs, side=()):
+    """new_stairs: [((room, x, y), (room, x, y))]: the first end goes down, the second up. x, y: the cell. After patches/crossed.py
+    side: patches/sidefights.py sideStairs"""
+    if not new_stairs and not side:
         return
     import patches.controls
     import patches.freecamera
@@ -273,13 +318,15 @@ def addStairs(rom, new_stairs):
     bank = rom.banks[STAIRS_BANK]
     assert not any(bank), "bank $%02X in use" % STAIRS_BANK
     pairs = SIGN + bytes([len(new_stairs)]) + b"".join(bytes([room & 0xFF, room >> 8, y << 4 | x]) for pair in new_stairs for room, x, y in pair)
-    assert len(pairs) <= ROOMS - PAIRS
+    assert len(pairs) <= SIDES - PAIRS
 
-    homes, lists = _homes(rom), {}
+    maps, lists = _homes(rom), {}
     for one, other in new_stairs:
         for down, (room, x, y), (to, to_x, to_y) in ((True, one, other), (False, other, one)):
-            assert 0 <= x < 10 and 0 <= y < 8 and room in homes and to in homes, "new stairs in %03X" % room
-            lists.setdefault(room, []).append((y << 4 | x, STAIRS_DOWN if down else STAIRS_UP, homes[to], to & 0xFF, to_x * 16 + 8, to_y * 16 + 16))
+            assert 0 <= x < 10 and 0 <= y < 8 and room in maps and to in maps, "new stairs in %03X" % room
+            lists.setdefault(room, []).append((y << 4 | x, STAIRS_DOWN if down else STAIRS_UP, maps[to], to & 0xFF, to_x * 16 + 8, to_y * 16 + 16))
+    for room, x, y, obj, *warp in side:
+        lists.setdefault(room, []).append((y << 4 | x, obj, *warp))
     at = LISTS
     for room, stairs in sorted(lists.items()):
         own = [obj.y << 4 | obj.x for obj in RoomEditor(rom, room).objects if obj.type_id in OWN_STAIRS]
@@ -292,9 +339,12 @@ def addStairs(rom, new_stairs):
             at += 8
     assert at <= LISTS_END
     _put(rom, STAIRS_BANK, PAIRS, pairs)
+    sides = bytes([len(side)]) + b"".join(bytes([room & 0xFF, room >> 8, y << 4 | x, obj]) for room, x, y, obj, *_ in side)
+    assert len(sides) <= ROOMS - SIDES
+    _put(rom, STAIRS_BANK, SIDES, sides)
 
     asm = Assembler()
-    asm.process(CODE_ASM, base_address=CODE, bank=STAIRS_BANK)
+    asm.process(_sideCode(CODE_ASM) if side else CODE_ASM, base_address=CODE, bank=STAIRS_BANK)
     asm.link()
     code = list(asm.getSections())[0].data
     assert CODE + len(code) <= TILES
@@ -386,11 +436,14 @@ def readStairs(rom):
     """new_stairs of a ROM"""
     if len(rom.banks) <= STAIRS_BANK or bytes(rom.banks[STAIRS_BANK][:len(SIGN)]) != SIGN:
         return []
-    data = rom.banks[STAIRS_BANK][len(SIGN):ROOMS - 0x4000]
+    data = rom.banks[STAIRS_BANK][len(SIGN):SIDES - 0x4000]
     ends = [(data[at] | data[at + 1] << 8, data[at + 2] & 0x0F, data[at + 2] >> 4) for at in range(1, 1 + data[0] * 6, 3)]
     return list(zip(ends[::2], ends[1::2]))
 
 
 def roomStairs(rom, room):
     """[(x, y, object)] of the new stairs in a room"""
-    return [(x, y, STAIRS_DOWN if down else STAIRS_UP) for pair in readStairs(rom) for down, (there, x, y) in zip((True, False), pair) if there == room]
+    side, at = [], SIDES - 0x4000
+    if len(rom.banks) > STAIRS_BANK and bytes(rom.banks[STAIRS_BANK][:len(SIGN)]) == SIGN:
+        side = [rom.banks[STAIRS_BANK][n:n + 4] for n in range(at + 1, at + 1 + rom.banks[STAIRS_BANK][at] * 4, 4)]
+    return [(cell & 0x0F, cell >> 4, obj) for low, high, cell, obj in side if low | high << 8 == room] + [(x, y, STAIRS_DOWN if down else STAIRS_UP) for pair in readStairs(rom) for down, (there, x, y) in zip((True, False), pair) if there == room]

@@ -104,7 +104,17 @@ Main:
     jr   nz, .event
     xor  a
     ld   [$C18E], a
-.event:
+    inc  a
+    ld   [$C18F], a             ; wRoomEventEffectExecuted: done (else the free camera waits for them to shut, and stays in the room)
+.event:                         ; beat them all: a chest, a key, stairs. The fight was that: they are there if Link left without them, not only once
+    ld   a, [$C18E]             ; the room's enemies are beaten too (the logic asks for the fight alone)
+    and  $1F
+    dec  a
+    jr   nz, .item
+    ldh  a, [$FFF8]             ; hRoomStatus: he had them
+    and  $10
+    call z, $0C60               ; MarkTriggerAsResolved
+.item:
     call ItemWaits
     ret  z
     ld   a, F_SPOT              ; not taken then: it lies there
@@ -182,6 +192,7 @@ Wait:
     ld   a, [$C18A]             ; wShutterDoorsMask
     and  a
     jr   z, .noDoors
+    ld   [$C18B], a             ; wShutterDoorsMask2: all of them (patches/freecamera.py DoorBack: he left in the middle of the fight)
     ld   a, $01
     ld   [$C18D], a             ; wEnqueueDoorsClosing
     ld   a, $04
@@ -350,6 +361,12 @@ Fight:
     ld   a, b
     cp   $BE                    ; ENTITY_BLAINO
     call z, Punch
+    ld   a, b
+    cp   $60                    ; ENTITY_DODONGO_SNAKE
+    call z, Bombs
+    ld   a, b
+    cp   $5A                    ; ENTITY_FACADE
+    call z, Bombs
     ld   c, $00                 ; c: is one there?
     ld   de, $000F
 .next:
@@ -534,6 +551,52 @@ Punch:
     ld   [de], a
     ret
 
+; Only bombs hurt him, and the room is shut: when Link has run out of them, one lies where he came in. Keeps b
+Bombs:
+    ldh  a, [$FFE7]             ; hFrameCounter
+    and  a
+    ret  nz
+    ld   a, [$DB4D]             ; wBombCount
+    and  a
+    ret  nz
+    ld   de, $000F
+.next:
+    ld   hl, $C280
+    add  hl, de
+    ld   a, [hl]
+    and  a
+    jr   z, .not
+    ld   hl, $C3A0
+    add  hl, de
+    ld   a, [hl]
+    cp   $38                    ; ENTITY_DROPPABLE_BOMBS
+    ret  z
+.not:
+    dec  e
+    bit  7, e
+    jr   z, .next
+    push bc
+    ld   bc, $0000
+    ld   a, $38
+    call $3B86                  ; SpawnNewEntity_trampoline
+    pop  bc
+    ret  c
+    ld   a, F_BOSS + 1
+    call Field
+    ld   c, a
+    inc  hl
+    ld   a, [hl]
+    ld   hl, $C210
+    add  hl, de
+    ld   [hl], a
+    ld   hl, $C200
+    add  hl, de
+    ld   [hl], c
+    ld   hl, $C450              ; wEntitiesSlowTransitionCountdownTable: how long they lie there (0: they are gone at once)
+    add  hl, de
+    ld   [hl], $80
+    ret
+
 ; The room is done (its status, bit 5): what some minibosses have for this only knows the maps they are on in the game (minibossFixes)
 MarkRoom:
     call RoomStatus
@@ -611,6 +674,9 @@ Clear:
     ld   hl, $C3A0
     add  hl, de
     ld   b, [hl]
+    ld   a, b
+    cp   $6D                    ; ENTITY_BOW_WOW: he counts as one that hurts, but he is Link's sword (setting bowwow)
+    jr   z, .keep
     ld   a, F_BOSS
     call Field
     cp   b
@@ -1064,9 +1130,9 @@ def minibossFixes(rom, names, mark_room):
 def addBossFights(rom, world_setup, first_flag=LAST):
     """After patches/doors.py and patches/pots.py; the room's enemies have to be in it"""
     from patches import bank3e
-    fights = sorted(world_setup.doors.fights.items())
-    if not fights:
+    if not world_setup.doors.fights:
         return
+    fights = [(room, boss) for room, boss in sorted(world_setup.doors.fights.items()) if BOSS_ENTITIES.get(boss, True)]  # (3 and 6: patches/sidefights.py)
     code = CODE
     for name, value in (("POT_SESSION_", bank3e.POT_SESSION), ("FIGHTS_", FIGHTS), ("ROOMS_", ROOMS), ("PALETTES_", PALETTES)):
         code = code.replace(name, "$%04X" % value)
@@ -1144,9 +1210,13 @@ def addBossFights(rom, world_setup, first_flag=LAST):
         rom.patch(0x03, 0x08BE, init.hex(), ASM("call $%04X" % LOAD_STUB) + bytes.fromhex("2804C38D3F00").hex().encode())
 
 
+def hasFights(rom):
+    return len(rom.banks) > BANK and bytes(rom.banks[BANK][SIGN_ADDR - 0x4000:SIGN_ADDR - 0x4000 + len(SIGN)]) == SIGN
+
+
 def readBossFights(rom):
     """{room: the boss}, from a ROM"""
-    if len(rom.banks) <= BANK or bytes(rom.banks[BANK][SIGN_ADDR - 0x4000:SIGN_ADDR - 0x4000 + len(SIGN)]) != SIGN:
+    if not hasFights(rom):
         return {}
     bank, numbers = rom.banks[BANK], {place[2]: boss for boss, place in BOSS_ENTITIES.items() if isinstance(boss, int) and place}
     numbers.update({places[0][2]: name for name, places in MINIBOSS_ENTITIES.items() if not name.startswith("NIGHTMARE")})

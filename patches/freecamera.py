@@ -12,6 +12,7 @@ How it works:
 """
 from assembler import ASM
 from patches import banks, tilecolors
+from utils import Error
 import binascii
 
 ROOM_W, ROOM_H = 20, 16  # in tiles
@@ -11107,10 +11108,24 @@ RoomMap:
     ld   h, ROOM_AT
     call RoomByte
     add  a, b
+#IF %(long_rooms)d
+    ld   b, $00             ; (only a seed with such a room has this: its 32 maps go on in the next bank)
+    cp   %(rooms_per_bank)d
+    jr   c, .inBank
+    sub  %(rooms_per_bank)d
+    inc  b
+.inBank:
+#ENDIF
     call RoomAddr
     ld   l, c
     ld   h, ROOM_IN_BANK
+#IF %(long_rooms)d
+    call RoomByte
+    add  a, b
+    ret
+#ELSE
     jp   RoomByte
+#ENDIF
 .overworld:
     ld   hl, VarList        ; the room's other layout: (room, 2 bytes)..., $FF. The n-th is map 256 + n
 .var:
@@ -15029,20 +15044,22 @@ def addFreeCamera(rom, check_colors=None):
     attr_banks = [_read(rom, ATTR_BANKS[0], ATTR_BANKS[1] + room)[0] for room in range(256)]
     attr_addrs = [int.from_bytes(_read(rom, ATTR_POINTERS[0], ATTR_POINTERS[1] + room * 2, 2), "little") for room in range(256)]
     # indoors: the rooms of the caves and dungeons, after the overworld's (roomPlace: ROOMS_PER_BANK a bank, a room's maps
-    # for its statuses in one bank)
+    # for its statuses in one bank; 32 are more than one holds: those start at a bank's first place and go on in the next, RoomMap)
     next_map = [MAPS_BANK + (slot[0] + ROOMS_PER_BANK - 1) // ROOMS_PER_BANK, 0]
     def roomPlace(count):
-        if next_map[1] + count > ROOMS_PER_BANK:
+        if next_map[1] + count > ROOMS_PER_BANK and next_map[1]:
             next_map[:] = [next_map[0] + 1, 0]
-        place = tuple(next_map)
-        next_map[1] += count
-        assert place[0] < MAPS_END, "the camera's maps run into the next feature's bank"
-        return place
+        bank, index = next_map
+        last = index + count - 1
+        if bank + last // ROOMS_PER_BANK >= MAPS_END:  # (door rando with nearly all doorways locked or bombable) another roll
+            raise Error("The rooms have too many doors for the free camera")
+        next_map[:] = [bank + last // ROOMS_PER_BANK, last % ROOMS_PER_BANK + 1]
+        return bank, index
     world_maps = INDOOR_MAPS + DUNGEON_MAPS + tuple(m for m, _, _ in SIDE_CAVES)  # WORLD 1 on
     attr_maps = INDOOR_MAPS + tuple(gameMap(m) for m in DUNGEON_MAPS) + tuple(a for _, _, a in SIDE_CAVES)  # the maps whose attributes they take
     assert len(world_maps) <= WORLDS_MAX
     room_tables = {table: bytearray(0x100 * len(world_maps)) for table in (ROOM_IN_BANK, ROOM_AT, ROOM_STATUS, ROOM_OPEN)}
-    slots = 0
+    slots, long_rooms = 0, False
     indoor_anim = [0xFF] * (256 * len(world_maps))
     indoor_type_slots, needs_bank = bytearray(256), rom.banks[INDOOR_NEEDS_BANK]
     indoor_placed = set()
@@ -15076,7 +15093,8 @@ def addFreeCamera(rom, check_colors=None):
             # the order of those bits taken together (RoomMap)
             mask = indoorStatusMask(objs, dungeon=vtab is not None)
             bits = [1 << b for b in range(8) if mask >> b & 1]
-            assert len(bits) <= 4, "room %03X: too many status objects" % r
+            assert len(bits) <= 5, "room %03X: too many status objects" % r  # (its four sides and a chest or stairs)
+            long_rooms |= len(bits) == 5
             under = indoorObjects(rom, r, dungeon=vtab is not None, without=INDOOR_STATUS_APPEAR)
             at = w * 0x400 + (r & 0xFF) * 4
             needs_bank[at:at + 4] = spriteNeeds(rom, r, indoor_type_slots, indoor_placed)
@@ -15090,11 +15108,12 @@ def addFreeCamera(rom, check_colors=None):
                 shown_maps.append((status, list(shown)))
                 tiles, attrs = indoorTiles(rom, attr_maps[w], shown)
                 data = bytes(tiles) + bytes(attrs) + bytes(shown)
-                at = (index + v) * ROOM_DATA
-                assert all(b == 0 for b in rom.banks[bank][at:at + ROOM_DATA])
-                rom.banks[bank][at:at + ROOM_DATA] = data
-                at = (index + v) * IMAGE_SIZE
-                rom.banks[bank - MAPS_BANK + IMAGES_BANK][at:at + IMAGE_SIZE] = roomImage(shown, shown, attrs)
+                map_bank, n = bank + (index + v) // ROOMS_PER_BANK, (index + v) % ROOMS_PER_BANK
+                at = n * ROOM_DATA
+                assert all(b == 0 for b in rom.banks[map_bank][at:at + ROOM_DATA])
+                rom.banks[map_bank][at:at + ROOM_DATA] = data
+                at = n * IMAGE_SIZE
+                rom.banks[map_bank - MAPS_BANK + IMAGES_BANK][at:at + IMAGE_SIZE] = roomImage(shown, shown, attrs)
                 slots += 1
     open_mask, need_ts, tileset, area_group, keep_edge, glide_edge, keep_anim = roomKeys(rom, variants, [k or b for b, k in zip(ts_base, ts_keep)])
     # such a room loads the tileset of the rooms of its area next to it, when they have one (after a warp too)
@@ -15225,7 +15244,8 @@ def addFreeCamera(rom, check_colors=None):
                                   edgePass(rom, INDOOR_PHYSICS[1] - 0x4000, SOLID_GROUND, without=(OBJECT_VOID,))),
         "edge_pass": ", ".join("$%02X" % v for v in edgePass(rom, OVERWORLD_PHYSICS[1] - 0x4000) + edgePass(rom, INDOOR_PHYSICS[1] - 0x4000))},
         MARK_CODE))
-    assert len(mark) <= MARK_LISTS - MARK_CODE, hex(len(mark))
+    if len(mark) > MARK_LISTS - MARK_CODE:  # (KillRooms: crossed dungeons whose rooms nearly all meet as in the game, and shut) another roll
+        raise Error("Too many rooms shut for the free camera")
     moving = movingRooms(rom, [(0, room, maps) for room, maps in enumerate(overworld_maps)] + [(w + 1, r, indoor_maps[r]) for w, world in enumerate(worlds) for r in sorted(world[1])])
     sheet_base = sheetBase(rom, worlds)
     from patches import enemydrops
@@ -15249,7 +15269,7 @@ def addFreeCamera(rom, check_colors=None):
     code = binascii.unhexlify(ASM(addr_consts + src % {**slide.cameraHook(rom), "sheet_base": sheet_base, "map_w": MAP_W, "map_h": MAP_H, "room_data": ROOM_DATA, "bank": BANK, "rooms_bank": ROOMS_BANK, "room_in_bank": (ROOM_IN_BANK >> 8) - 1, "room_at": (ROOM_AT >> 8) - 1, "room_status": (ROOM_STATUS >> 8) - 1, "room_open": (ROOM_OPEN >> 8) - 1, "needs_bank": INDOOR_NEEDS_BANK, "zone_bank": ZONE_BANK, "zones": int(ZONES), "edges_bank": EDGES_BANK, "sprite_need": SPRITE_NEED, "sprites_bank": SPRITES_BANK, "type_slots": TYPE_SLOTS, "room_bg_bank": ROOM_BG_BANK, "room_bg_bank2": ROOM_BG_BANK2, "room_bg_bank3": ROOM_BG_BANK3, "moving_tiles": MOVING_TILES, "blends_bank": BLENDS_BANK, "tables_bank": TABLES_BANK,
                                          "cell_hooks": int(cell_hooks), "cell_shim": CELL_SHIM, "mark_code": MARK_CODE, "mark_bank": MARK_BANK, "actor_bank": ACTOR_BANK,
                                          "cell_types": cell_types, "cell_state": "$%04X" % spotcolors.STATE if spots else "NoState", "chest_state": "$%04X" % chestcolors.STATE_ADDR if chests else "NoState", "hostile": hostileTypes(), "shots": typeBits(SHOTS),
-                                         "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK, "var_at": 256 % ROOMS_PER_BANK, "var_bank": 256 // ROOMS_PER_BANK,
+                                         "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK, "long_rooms": int(long_rooms), "var_at": 256 % ROOMS_PER_BANK, "var_bank": 256 // ROOMS_PER_BANK,
                                          "ow_tiles": OVERWORLD_TILEMAP[1], "ow_tiles_bank": OVERWORLD_TILEMAP[0],
                                          "in_tiles": INDOOR_TILEMAP[1], "in_tiles_bank": INDOOR_TILEMAP[0], "worlds_end": len(world_maps) + 1,
                                          "dungeon_world": DUNGEON_WORLD, "vtab_bank": WORLDS_BANK, "vtab_rom": VTAB_ROM,

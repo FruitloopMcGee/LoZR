@@ -34,6 +34,7 @@ import patches.pausescreen
 import patches.bosssouls
 import patches.bossfights
 import patches.fights
+import patches.sidefights
 import patches.bossdoors
 import patches.swords
 import patches.dungeon
@@ -478,7 +479,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     for spot in logic.no_checks:  # (patches/nothing.py)
         spot.patch(rom, spot.item)
     patches.enemies.changeBosses(rom, world_setup.boss_mapping, bool(crossed_layouts))
-    patches.enemies.changeMiniBosses(rom, world_setup.miniboss_mapping)
+    patches.enemies.changeMiniBosses(rom, world_setup.miniboss_mapping, bool(world_setup.doors), bool(world_setup.doors and world_setup.doors.fights))
     if settings.bosssouls:
         patches.bosssouls.addBossSouls(rom)
     if settings.enemies != "default":
@@ -531,8 +532,9 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.enemydrops.addEnemyDrops(rom, patches.doors.movedEnemies(logic.world_setup.doors, logic.world_setup.enemies), settings.enemycolor, marker, bool(settings.traps))
     if logic.world_setup.pots or logic.world_setup.enemies or fights:
         patches.lostchecks.addLostChecks(rom, bool(logic.world_setup.enemies), settings.freecamera)
+    side_fights, side_spots = {}, {}
     if fights:  # (after the enemies are placed)
-        patches.fights.addFights(rom, world_setup)
+        side_fights, side_spots = patches.sidefights.sideFights(world_setup.doors), patches.fights.addFights(rom, world_setup)
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
     if settings.music == 'msu':  # after the enemies are placed: the caves without enemies
@@ -540,8 +542,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if crossed_layouts:
         patches.crossed.addCrossed(rom, crossed_layouts)
     if logic.world_setup.doors and logic.world_setup.doors.links:
-        patches.stairs.addStairs(rom, logic.world_setup.doors.new_stairs)
+        patches.stairs.addStairs(rom, logic.world_setup.doors.new_stairs, patches.sidefights.sideStairs(side_fights, side_spots))
     patches.bossdoors.addBossDoors(rom, world_setup.boss_mapping, settings.bosssouls, world_setup.doors, settings.nightmare_keys != 'removed')
+    if side_fights:
+        patches.sidefights.sideFightCode(rom, crossed_layouts, side_fights, side_spots, {room: item for room, _, item in patches.bossfights.bossItems(world_setup)})
     if logic.world_setup.doors and logic.world_setup.doors.links:
         patches.slide.addSlides(rom, patches.slide.crossedMaps(logic.world_setup.doors), patches.slide.crossedJoints(logic.world_setup.doors))
     if settings.freecamera:  # last: it copies the final overworld rooms

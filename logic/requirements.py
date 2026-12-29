@@ -374,7 +374,8 @@ class RequirementsSettings:
             5: BOMB,  # D6 boss
             6: AND(OR(MAGIC_ROD, SWORD, HOOKSHOT), COUNT(SHIELD, 2)),  # D7 boss
             7: MAGIC_ROD,  # D8 boss
-            8: self.attack_hookshot_no_bomb,  # D9 boss
+            8: self.attack_hookshot_no_bomb if options.bowwow == "normal" else  # D9 boss (it heals faster than BowWow alone hurts it)
+                OR(COUNT(SWORD, 2), BOW, MAGIC_ROD, BOOMERANG, HOOKSHOT),
             "NIGHTMARE_GEL":     MAGIC_POWDER,
             "NIGHTMARE_AGAHNIM": OR(SWORD, SHOVEL),
             "NIGHTMARE_MOLDORM": SWORD,

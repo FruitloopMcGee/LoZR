@@ -55,11 +55,12 @@ SLIDES = 0xC9           # patches/slide.py: slides between rooms with other tile
 STAIRS_NEW = 0xCA       # patches/stairs.py: stairs the game does not have (Crossed doors)
 BOSS_DOORS = 0xCB       # patches/bossdoors.py: the doors that ask for a boss soul or a nightmare key
 BOSSES = 0xCC           # patches/bossfights.py: big bosses in ordinary rooms (Insane Mode)
-# ($CD-$FF are free: a new feature takes the next one)
+SIDE_FIGHTS = 0xCE      # patches/sidefights.py: the fish and the eagle as extra bosses (Insane Mode)
+# ($CD, $CF-$FF are free: a new feature takes the next one)
 
 _owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_ROOM_BG3, CAMERA_ROOMS, CAMERA_SHEETS, CAMERA_NEEDS, CAMERA_TABLES, TILE_COLORS, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
           GOAL_MIX, BOSS_SOULS, SOLVED_JINGLE,
           BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN, CAMERA_SPRITES, CAMERA_ROOM_BG2, CAMERA_WORLDS,
-          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES, STALFOS, SPRITES, MONKEY, ITEM_BAR, CHECK_COUNT, SWORD_POTS, NOTHING, RUN_STATS, STATS_ROLL, STATS_COUNT, DOORS, CROSSED, SLIDES, STAIRS_NEW, BOSS_DOORS, BOSSES,
+          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES, STALFOS, SPRITES, MONKEY, ITEM_BAR, CHECK_COUNT, SWORD_POTS, NOTHING, RUN_STATS, STATS_ROLL, STATS_COUNT, DOORS, CROSSED, SLIDES, STAIRS_NEW, BOSS_DOORS, BOSSES, SIDE_FIGHTS,
           *range(CAMERA_IMAGES, CAMERA_IMAGES_END)]
 assert len(_owned) == len(set(_owned)) and all(0x40 <= b <= 0xFF for b in _owned), "two features share a bank"

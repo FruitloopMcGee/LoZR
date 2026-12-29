@@ -322,7 +322,8 @@ def readBossMapping(rom):
     return mapping
 
 
-def changeMiniBosses(rom, mapping):
+def changeMiniBosses(rom, mapping, doors=False, fights=False):
+    """doors: the seed has other doors (doorrando.py). fights: Insane Mode"""
     # Fix avalaunch not working when entering a room from the left or right
     rom.patch(0x03, 0x0BE0, ASM("""
         ld  [hl], $50
@@ -354,13 +355,31 @@ def changeMiniBosses(rom, mapping):
         ld  hl, $C17B
         or  [hl]
         ret nz
+    """ + ("""
         ldh a, [hMapRoom] ; room
         cp  $45 ; check for D3 dodogo room
         ret z
         cp  $7F ; check for armos temple room
         ret z
         jp  $54B5
-    """), fill_nop=True)
+    """ if not doors else """
+    #IF %(fights)d
+        ld  a, [$C190] ; patches/bossfights.py STATE: a fight
+        cp  $30
+        ret z
+    #ENDIF
+        ; Half of the minibosses push Link back from the room's edge (all bosses do, and the Master Stalfos). Then he could not leave by
+        ; a locked or bombed doorway, which does not shut and for which the logic asks no fight: shut doors hold him, nothing else
+        ldh a, [$FFEB] ; hActiveEntityType
+        cp  $5F ; ENTITY_MASTER_STALFOS
+        ret z
+        cp  $F9 ; ENTITY_HARDHIT_BEETLE
+        jr  z, holds
+        rla     ; $80 and up: the minibosses
+        ret c
+    holds:
+        jp  $54B5
+    """ % {"fights": fights})), fill_nop=True)
 
     # Patch smasher to spawn the ball closer, so it doesn't spawn on the wall in the armos temple
     rom.patch(0x06, 0x0533, ASM("add a, $30"), ASM("add a, $20"))

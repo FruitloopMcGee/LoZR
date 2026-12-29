@@ -1,6 +1,7 @@
 """Insane Mode (fights.py) in the ROM: doorrando.Doors.fights: {room: a boss's number or a miniboss's name}"""
 import fights
 import patches.bossfights
+import patches.sidefights
 from patches.doors import KILL_ALL, NOTHING, OPENS, _event, _setEvent, _shorten
 from roomEditor import RoomEditor, Object, ObjectWarp
 
@@ -26,10 +27,13 @@ def fightRoom(rom, room):
 
 
 def addFights(rom, world_setup):
+    """-> where the stairs to the fish and the eagle go (patches/sidefights.py sideFightRooms), for patches/stairs.py"""
     for room in sorted(world_setup.doors.fights):
         fightRoom(rom, room)
+    spots = patches.sidefights.sideFightRooms(rom, world_setup.doors, patches.sidefights.sideFights(world_setup.doors))
     patches.bossfights.addBossFights(rom, world_setup)
+    return spots
 
 
 def readFights(rom):
-    return patches.bossfights.readBossFights(rom)
+    return {**patches.bossfights.readBossFights(rom), **patches.sidefights.readSideFights(rom)}
