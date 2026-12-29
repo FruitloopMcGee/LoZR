@@ -34,6 +34,9 @@ MOUNTAIN = {(0x23A, 5): (0x23D, 5), (0x23D, 5): (0x23A, 5)}
 # {tile: where the hookshot takes Link in that room}, where he can't walk to it over a gap
 HOOKSHOT = {(0x243, 14): 54, (0x243, 54): 14, (0x23A, 12): 17, (0x1C6, 28): 23}
 
+# Two pit tiles that are only half pits: the feather alone gets over them
+FEATHER = {(0x147, 68): 38, (0x147, 38): 68}
+
 # The pit in the crossroads of Angler's Tunnel: casual and normal logic only cross it straight, and not over its middle
 CROSSROADS = 0x170
 STRAIGHT = {(0x170, 33): 37, (0x170, 37): 33, (0x170, 15): 55, (0x170, 55): 15}

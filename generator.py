@@ -286,7 +286,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if logic.world_setup.doors:
         patches.doors.addDoors(rom, logic.world_setup.doors)
     if settings.dungeon_keys == 'removed':
-        patches.dungeon.removeKeyDoors(rom)
+        patches.dungeon.removeKeyDoors(rom, logic.world_setup.doors)
     if settings.nightmare_keys == 'removed':
         patches.dungeon.removeNightmareKeyDoors(rom, settings.bosssouls)
     # patches.reduceRNG.slowdownThreeOfAKind(rom)

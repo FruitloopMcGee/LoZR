@@ -75,7 +75,7 @@ class SpoilerLog:
         remainingItems = set(self.logic.iteminfo_list)
 
         currentSphere = 0
-        lastAccessibleLocations = set()
+        accessible = set()
         itemContents = {}
         for ii in self.logic.iteminfo_list:
             itemContents[ii] = ii.read(rom)
@@ -85,7 +85,8 @@ class SpoilerLog:
             e = explorer.Explorer()
             e.visit(self.logic.start)
 
-            newLocations = e.getAccessableLocations() - lastAccessibleLocations
+            # (what an earlier sphere reached stays reached: this one can spend the rupees on something else)
+            newLocations = e.getAccessableLocations() - accessible
 
             if not newLocations:
                 # Some locations must be inaccessible, stop counting spheres
@@ -98,17 +99,24 @@ class SpoilerLog:
                     if ii in remainingItems:
                         remainingItems.remove(ii)
             
-            lastAccessibleLocations = e.getAccessableLocations()
+            accessible |= newLocations
             currentSphere += 1
 
         for ii in remainingItems:
             ii.item = itemContents[ii]
 
-        for location in e.getAccessableLocations():
+        # The spheres can stop early when another purchase took the rupees first. The randomizer looks with all items in place: so here, too
+        e = explorer.Explorer()
+        e.visit(self.logic.start)
+        for location in e.getAccessableLocations() - accessible:
+            for ii in location.items:
+                ii.sphere = currentSphere
+        accessible |= e.getAccessableLocations()
+
+        for location in accessible:
             for ii in location.items:
                 self.accessibleItems.append(SpoilerItemInfo(ii, rom))
 
-        accessible = set(e.getAccessableLocations())
         if any(loc not in accessible for loc in self.logic.check_locations):  # (events nothing reaches: not checks)
             self.inaccessibleItems = []
             for loc in self.logic.check_locations:

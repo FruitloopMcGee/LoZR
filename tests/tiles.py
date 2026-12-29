@@ -9,7 +9,7 @@ import doorrando
 import patches.crossed
 import patches.doors
 import patches.stairs
-from places import BLOCKED, CROSSROADS, HOOKSHOT, MOUNTAIN, PORTALS, SOLID, START, STEPS, STRAIGHT, TOWER_AFTER
+from places import BLOCKED, CROSSROADS, FEATHER, HOOKSHOT, LAST_ROOM, MOUNTAIN, PORTALS, SOLID, START, STEPS, STRAIGHT, TOWER_AFTER
 from roomEditor import ObjectWarp, RoomEditor
 
 # Objects that can be lifted, pushed, opened or broken, and doors of all kinds
@@ -24,17 +24,23 @@ UP, DOWN, LEFT, RIGHT = (0, -1), (0, 1), (-1, 0), (1, 0)
 LEDGE = {UP: 0x22, DOWN: 0x21, RIGHT: 0x23, LEFT: 0x24}  # Link jumps off these that way
 RAIL = {0x10: (RIGHT,), 0x11: (LEFT,), 0x12: (UP,), 0x13: (DOWN,), 0x14: (DOWN, RIGHT), 0x15: (DOWN, LEFT), 0x16: (UP, RIGHT), 0x17: (UP, LEFT),
         0x93: (), 0x94: (), 0x95: (), 0x96: ()}  # a rail on these sides of the tile
-SIDES = {RIGHT: patches.doors.RIGHT, LEFT: patches.doors.LEFT, DOWN: patches.doors.BOTTOM, UP: patches.doors.TOP}
 # How Link walks on a tile (bank 8, by object)
 PHYSICS, PHYSICS_COLOR = 0x0BD4, 0x0CD4
 DEEP_WATER, GAPS, BOMB_WALLS, BOSS_DOOR = 0x07, (0x07, 0x0B, 0x50, 0x51), (0x99, 0x9A, 0x9B, 0x9C), 0x98
 HITS_A_SWITCH = tuple(frozenset((item,)) for item in ("SWORD", "BOMB", "BOW", "MAGIC_ROD", "BOOMERANG", "HOOKSHOT", "MAGIC_POWDER", "POWER_BRACELET"))
+ENTRANCE_ROOMS = {room for room, _ in START.values()}
+ROOF, TOWER_TOP = 0x2F8, 0x222
 FISH_ROOMS = (0x1EF, 0x1FF)
 BOSS_VIEWS = {0x1EF, 0x1FF, 0x2E8, 0x2F8, 0x11A, 0x11B}  # side-view rooms of bosses, only in use with that boss
 
 # What a step takes: any one of the sets of items (None: no items), a lock, the dungeon whose nightmare key it takes, the one whose
 # boss door it is
 Need = collections.namedtuple("Need", "items lock nightmare boss", defaults=(None, None, None, None))
+
+
+# (Dungeon chain) back out of a dungeon's entrance, into the last room of the one before: takes nothing. The logic does not count the
+# locks Link could get to from there (keysFor)
+BACK_OUT = Need((frozenset(),))
 
 
 def _items(*ways):
@@ -66,6 +72,11 @@ class Rooms:
             self.tiles[room][tile], self.free[room][tile] = 0x43, True
         self.side = {room for room in self.at if room not in (0x2E8, 0x2F8) and any(warp and warp.warp_type == 2 and warp.room == room for warp in self.warp.values())}
         self.side |= {0x1FF} & set(self.at)
+        # With shuffled bosses the Evil Eagle's roof can be on another dungeon: then no steps join it and the tower
+        roof = self.warp.get(ROOF)
+        away = roof is None or roof.room != TOWER_AFTER[0x227]
+        self.steps = {place: [other for other in others if not (away and (ROOF, TOWER_TOP) in ((place[0], other[0]), (other[0], place[0])))]
+                      for place, others in STEPS.items()}
 
     def physics(self, room, obj):
         return self.rom.banks[0x08][(PHYSICS_COLOR if room >= 0x300 else PHYSICS) + obj]
@@ -113,7 +124,9 @@ class Graph:
         self.rooms = Rooms(rom, doors)
         self.home = doors.rooms  # {room: its dungeon now}
         self.fights, self.careful = fights or {}, careful
-        self.shutters = {(room, side) for room in self.fights for side in range(4) if patches.doors._hasShutter(rom, room, side)}
+        self.shutters = {(room, obj.x + step + obj.y * 10) if side in (patches.doors.TOP, patches.doors.BOTTOM) else (room, obj.x + (obj.y + step) * 10)
+                         for room in self.fights for obj in RoomEditor(rom, room).objects for side in range(4) for step in (0, 1)
+                         if obj.type_id == patches.doors.OBJECTS["shutter"] + side}  # their tiles
         self.unshut = set()  # tiles of open doorways that don't shut, in rooms with a fight
         self._ways()
         self._simplify(self._switches())
@@ -171,13 +184,13 @@ class Graph:
                 continue
             other = (there, tile - 9 * dx - 70 * dy)
             if rooms.free[there][other[1]] and back not in rail(*other):
-                result.append((other, self._doorway(place, other, SIDES[way])))
+                result.append((other, self._doorway(place, other)))
         return result
 
-    def _doorway(self, place, other, side):
+    def _doorway(self, place, other):
         """What it takes to go from one room into the next"""
         room, there = place[0], other[0]
-        fight = self.fights.get(room) if (room, side) in self.shutters else None
+        fight = self.fights.get(room) if place in self.shutters else None
         if any(self.rooms.tiles[a][b] in KEY_DOORS for a, b in (place, other)):
             return Need(fight, lock=frozenset((room, there)))
         if place in self.rooms.nightmare:
@@ -202,7 +215,7 @@ class Graph:
     def _from(self, place):
         rooms = self.rooms
         room, tile = place
-        for other in STEPS.get((room, 0) if room in rooms.side else place, ()):
+        for other in rooms.steps.get((room, 0) if room in rooms.side else place, ()):
             if other[0] in rooms.tiles:
                 yield other, None
         if room in rooms.side:
@@ -211,12 +224,15 @@ class Graph:
         if room in PORTALS and self.home[room] in START:
             yield START[self.home[room]], None
         if rooms.tiles[room][tile] in STAIRS or self._moldormsPit(place):
-            yield from ((other, None) for other in rooms.warpTo(room))
+            for other in rooms.warpTo(room):
+                yield other, BACK_OUT if room in ENTRANCE_ROOMS and other[0] in LAST_ROOM.values() else None
         for ways in (rooms.stairs, MOUNTAIN):
             if place in ways:
                 yield ways[place], None
         if place in HOOKSHOT:
             yield (room, HOOKSHOT[place]), Need(_items(("HOOKSHOT",)))
+        if place in FEATHER:
+            yield (room, FEATHER[place]), Need(_items(("FEATHER",)))
         around = self._walk(place)
         if self.careful and room == CROSSROADS:
             if place in STRAIGHT:
@@ -224,7 +240,7 @@ class Graph:
             around = [step for step in around if not self.isGap(step[0])]
         for other, need in around:
             if self.isGap(other):  # he can fall in, too
-                yield from ((below, None) for below in STEPS.get(other, ()))
+                yield from ((below, None) for below in rooms.steps.get(other, ()))
                 if self._moldormsPit(other):
                     yield from ((below, None) for below in rooms.warpTo(other[0]))
                 if other in HOOKSHOT:
@@ -336,7 +352,7 @@ class Graph:
         """{lock: the small keys it takes to be sure}: 1 more than the dungeon's other locks Link can use one on before it"""
         result = {}
         for lock, dungeon in self.locks.items():
-            areas = self.flood(dungeons, lambda need: need.lock != lock)
+            areas = self.flood(dungeons, lambda need: need.lock != lock and need != BACK_OUT)
             before = set().union(*(self.near[area] for area in areas)) - {lock}
             result[lock] = 1 + sum(self.locks[other] == dungeon for other in before)
         return result

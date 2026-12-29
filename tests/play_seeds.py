@@ -19,7 +19,7 @@ def settingsFor(number, args):
     r = random.Random(number)
     settings = {
         "seed": "play%d" % number, "crossdoors": r.choice(["contained", "contained", "stairs"]), "doorrando": r.random() < .7,
-        "dungeon_keys": r.choice(["", "", "keysanity"]), "nightmare_keys": r.choice(["", "keysanity"]), "logic": r.choice(["casual", "", ""]),
+        "dungeon_keys": r.choice(["", "", "keysanity", "removed"]), "nightmare_keys": r.choice(["", "keysanity"]), "logic": r.choice(["casual", "", ""]),
         "bosssouls": r.random() < .3, "entranceshuffle": r.choice(["none", "none", "simple", "split"]),
         "insane": r.choice(["", "rare", "common", "many", "random"]), "dungeonfloors": r.choice(["", "2", "4"]),
     }

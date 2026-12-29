@@ -157,8 +157,8 @@ class Cut:
             return
         kind = self.doors.kindAt(self.number, a, *doorway)
         shut = self.doors.shut(self.number, a, *doorway)
-        if a in self.doors.fights:  # (what its enemies kept shut, too: the fight does)
-            shut = shut or repr(requirement) != repr(unmarked(requirement, True)) or kind == OPEN and repr(puzzle) != repr(unmarked(puzzle, True))
+        if a in self.doors.fights:  # (what its enemies kept shut, too: the fight does. And a doorway whose lock is removed: patches/dungeon.py)
+            shut = shut or kind == KEY and self.options.dungeon_keys == "removed" or repr(requirement) != repr(unmarked(requirement, True)) or kind == OPEN and repr(puzzle) != repr(unmarked(puzzle, True))
             requirement, puzzle = (None if rest is True else rest for rest in (unmarked(requirement, True), unmarked(puzzle, True)))
         requirement = need(requirement, self.r.bomb_wall if kind == BOMBABLE else None, puzzle if kind == OPEN else None,
                            None if not shut else self.fight(a) if a in self.doors.fights else self.kills[a])

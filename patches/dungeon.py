@@ -9,19 +9,29 @@ KEY_DOORS = {
     0xEE: 0xF6,
     0xEF: 0xF7,
 }
+SHUTTERS = {
+    0xEC: 0xF0,
+    0xED: 0xF1,
+    0xEE: 0xF2,
+    0xEF: 0xF3,
+}
 NIGHTMARE_DOORS = {
     0xF8: 0xF4,
 }
 
-def removeKeyDoors(rom):
+def removeKeyDoors(rom, doors=None):
+    """doors: doorrando.Doors or None. In a room with a fight (Insane Mode) a doorway without its lock shuts, as the open ones do"""
+    from patches.bossdoors import nightmareSides
+    fights = doors.fights if doors else ()
+    nightmare = {(room, 0xEC + side) for room, side in nightmareSides(doors)}  # (these stay)
     for n in range(0x100, 0x316):
         if n == 0x2FF:
             continue
         update = False
         re = RoomEditor(rom, n)
         for obj in re.objects:
-            if obj.type_id in KEY_DOORS:
-                obj.type_id = KEY_DOORS[obj.type_id]
+            if obj.type_id in KEY_DOORS and (n, obj.type_id) not in nightmare:
+                obj.type_id = SHUTTERS[obj.type_id] if n in fights else KEY_DOORS[obj.type_id]
                 update = True
             if obj.type_id == 0xDE: # Keyblocks
                 obj.type_id = re.floor_object & 0x0F

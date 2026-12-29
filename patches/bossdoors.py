@@ -424,6 +424,19 @@ def _openBossDoor(rom, dungeon):
     re.store(rom)
 
 
+def nightmareSides(doors):
+    """{(room, side)}: the nightmare doors that are not before the boss, both sides. Their object is a locked door's (see above)"""
+    import doorrando
+    result = set()
+    for number in doors.kinds if doors else ():
+        if doors.nightmare(number):
+            home, a, b = doors.nightmareDoorway(number)
+            for room, other in ((a, b), doors.across(home, a, b)):
+                shadow = getattr(doorrando.DUNGEONS[doorrando.HOME[room]], "SHADOWS", {}).get(room)
+                result |= {(place, _place(room, other)[0]) for place in (room, shadow) if place}
+    return result
+
+
 def addBossDoors(rom, boss_mapping, souls, doors, keys=True):
     """boss_mapping: by dungeon, its boss. souls: Boss souls. doors: doorrando.Doors or None. keys: there are nightmare keys. After patches/stairs.py"""
     import doorrando

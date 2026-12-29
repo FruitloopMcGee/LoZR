@@ -105,8 +105,25 @@ def problems(logic, filename, rom, settings):
             setting = {"MAP": "dungeon_maps", "COMPASS": "dungeon_maps", "NIGHTMARE_KEY": "nightmare_keys"}.get(item[1], "dungeon_keys")
             if getattr(settings, setting) == "" and dungeon_of[name] != int(item[2]):
                 bad.append("%s is outside of its dungeon: %s" % (item[0], name))
+    if doors and not settings.race:
+        bad += lockedDoors(rom, doors, settings)
     if doors and doors.links:
         bad += walkingProblems(made, doors, rom, settings)
+    return bad
+
+
+def lockedDoors(rom, doors, settings):
+    """The locked doors in the ROM's rooms (a nightmare door is one, too): are they where the seed has them?"""
+    from patches.bossdoors import nightmareSides
+    from patches.doors import OBJECTS
+    from doorrando import KEY
+    from roomEditor import RoomEditor
+    there = {(room, obj.type_id - OBJECTS[KEY]) for room in set(doors.rooms) for obj in RoomEditor(rom, room).objects
+             if obj.type_id in range(OBJECTS[KEY], OBJECTS[KEY] + 4)}
+    nightmare = {place for place in nightmareSides(doors) if place[0] in doors.rooms}
+    bad = ["the nightmare door in %03X is no door" % room for room, _ in sorted(nightmare - there)]
+    if settings.dungeon_keys == "removed":
+        bad += ["%03X still has a small key door" % room for room, _ in sorted(there - nightmare)]
     return bad
 
 
@@ -146,7 +163,8 @@ def outOfKeys(graph, dungeon, key_rooms, nightmare_rooms, most=60):
             if nightmare or not rooms & set(nightmare_rooms):
                 break
             nightmare = True
-        closed = set().union(*(graph.near[area] for area in areas)) - opened
+        # (only its own doors: in a Dungeon chain its entrance leads back into the dungeon before)
+        closed = {lock for area in areas for lock in graph.near[area] if graph.locks[lock] == dungeon} - opened
         keys = sum(room in rooms for room in key_rooms)
         if closed and keys <= len(opened):
             return "no key left after %d doors" % len(opened)
