@@ -55,18 +55,20 @@ function opened(world, message) {
     changed();
 }
 // The world is another one: the plan keeps what still has its place and its item
-function keepItems() {
+const fitsThere = (place) => placeOf[place] && D.fits[placeOf[place].fits].includes(plan.items[place]);
+function keepItems(fitted) {  // fitted: the places whose item could be there before
     items = {}; placeOf = {};
     for (const item of D.items) items[item.id] = item;
     for (const c of D.checks) placeOf[c.id] = c;
     const all = Object.keys(plan.items), kept = {};
     for (const place of all) {
         const c = placeOf[place] || D.checks.find((x) => x.id.toUpperCase() === place.toUpperCase());
-        if (c && items[plan.items[place]]) kept[c.id] = plan.items[place];
+        if (c && items[plan.items[place]] && (!fitted || !fitted.includes(place) || fitsThere(place))) kept[c.id] = plan.items[place];
     }
     const lost = all.length - Object.keys(kept).length;
     note("");
-    if (lost) note(lost === 1 ? "1 thing you placed is not in the game with these settings. It was taken off your plan." : lost + " things you placed are not in the game with these settings. They were taken off your plan.");
+    const why = fitted ? "no longer fit" : "not in the game with these settings";
+    if (lost) note(lost === 1 ? `1 thing you placed ${fitted ? "no longer fits" : "is " + why}. It was taken off your plan.` : `${lost} things you placed ${fitted ? why : "are " + why}. They were taken off your plan.`);
     plan.items = kept;
 }
 function picture(data) {
@@ -163,8 +165,9 @@ function itemList() {
 // The sheet: the items for a place, or the places for an item
 function sheet() {
     const box = $("#sheet"), c = placeOf[S.place], item = items[S.item];
-    box.hidden = !c && !item && !W.pick;
+    box.hidden = !c && !item && !W.pick && !W.ask;
     if (box.hidden) { box.innerHTML = ""; return; }
+    if (W.ask) { box.innerHTML = askSheet(); return; }
     const title = W.pick ? worldTitle() : c ? [c.name, c.area] : [item.name, item.dungeon !== null ? D.dungeons[item.dungeon] : "Pick a place for it"];
     if (!box.firstChild) {
         box.innerHTML = `<div role="dialog" aria-label="${W.pick ? "Choose" : c ? "Pick an item" : "Pick a place"}"><div class="head"><div><h2>${esc(title[0])}</h2><p>${esc(title[1])}</p></div><button data-close="1">Close</button></div>
@@ -215,7 +218,7 @@ function draw() {
 // ---- Taps
 document.addEventListener("click", (e) => {
     const b = e.target.closest("button"), d = b ? b.dataset : {};
-    if (e.target.id === "sheet" || d.close) { S.place = S.item = W.pick = null; S.find = ""; return sheet(); }
+    if (e.target.id === "sheet" || d.close) { S.place = S.item = W.pick = W.ask = null; S.find = ""; return sheet(); }
     if (!b || !D || W.busy) return;
     W.refused = "";
     if (worldTap(d)) { if (!W.busy) draw(); return; }
@@ -243,7 +246,7 @@ document.addEventListener("input", (e) => {
     else if (e.target.id === "sheetfind") { S.find = e.target.value; sheet(); }
 });
 document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && (S.place || S.item || W.pick)) { S.place = S.item = W.pick = null; S.find = ""; sheet(); }
+    if (e.key === "Escape" && (S.place || S.item || W.pick || W.ask)) { S.place = S.item = W.pick = W.ask = null; S.find = ""; sheet(); }
     if ((e.key === "Enter" || e.key === " ") && e.target.htmlFor === "planfile") { e.preventDefault(); $("#planfile").click(); }
 });
 

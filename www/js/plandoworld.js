@@ -2,7 +2,7 @@
 // The World tab of the plando maker (js/plando.js): bosses, minibosses, entrances, and the dungeons' doors on their maps.
 // Every choice goes to the worker first (plandoMaker.py changeWorld), which refuses what does not work.
 
-const W = {page: null, open: new Set(["bosses"]), dungeon: null, door: null, maps: {}, busy: false, refused: "", chosenOnly: false};
+const W = {page: null, open: new Set(["bosses"]), dungeon: null, door: null, maps: {}, busy: false, refused: "", ask: null, chosenOnly: false};
 const KINDS = [["OPEN", "Open", null], ["KEY", "Small key", "smallkey"], ["BOMB", "Bomb wall", "bomb"], ["NIGHTMARE", "Boss door", "nightmarekey"]];
 const world = () => plan.world, some = (name) => world()[name] || {}, howMany = (name) => Object.keys(some(name)).length;
 const named = (list, id) => (list.find((x) => x.id === id) || {name: id}).name;
@@ -37,10 +37,11 @@ function worldChanged(d) {
     const r = d.result || {error: "Something went wrong: " + d.message};
     if (r.error) { W.refused = r.error; return draw(); }
     plan.world = W.next;
+    const fitted = Object.keys(plan.items).filter(fitsThere);
     Object.assign(D, r);
     if (W.then) W.then();
     W.maps = {};
-    keepItems();
+    keepItems(fitted);
     changed();
 }
 function dungeonMapped(d) {
@@ -139,7 +140,8 @@ function choose(value) {
 
 // ---- Taps. true: it was for this tab
 function worldTap(d) {
-    if (d.section) {
+    if (d.answer) { const go = W.ask.go; W.ask = null; if (d.answer === "yes") go(); }
+    else if (d.section) {
         if (d.section === "entrances" || d.section === "doors") {
             W.page = d.section; W.door = null; S.search = $("#find").value = ""; W.chosenOnly = false; window.scrollTo(0, 0);
             if (d.section === "doors" && !D.choices.doorDungeons.includes(W.dungeon)) W.dungeon = D.choices.doorDungeons[0];
@@ -159,19 +161,35 @@ function worldTap(d) {
     }
     else if (d.vanilla) {
         if ((d.vanilla === "YES") === !D.choices.changing.includes(W.dungeon)) return true;
-        const next = withChoice("vanilla", "D" + W.dungeon, d.vanilla);
-        takeDoors(next, D.choices.crossedOn);
+        const next = withChoice("vanilla", "D" + W.dungeon, d.vanilla), name = D.dungeons[W.dungeon];
         if (D.choices.crossedOn) next.mix = next.mix && next.mix.ALL ? {ALL: next.mix.ALL} : {};
-        change(next, () => { W.door = null; });
+        careful(next, D.choices.crossedOn, d.vanilla === "YES" ? `Make ${name} vanilla?` : D.choices.crossedOn ? `Mix ${name} too?` : `Random doors in ${name}?`,
+            D.choices.crossedOn ? "All mixed dungeons get new maps." : "", d.vanilla === "YES" ? "Make it vanilla" : "Change it");
     }
     else if (d.mix) {
         const next = withChoice("mix", d.mix, (some("mix")[d.mix] || 0) + 1);
         if (d.mix === "ALL") next.mix = {ALL: next.mix.ALL};
-        takeDoors(next, d.mix === "ALL");
-        change(next, () => { W.door = null; });
+        const all = d.mix === "ALL";
+        careful(next, all, all ? "Mix all dungeons again?" : `Mix ${D.dungeons[W.dungeon]} again?`, all ? "All mixed dungeons get new maps." : "Its rooms get new places.", "Mix again");
     }
     else return false;
     return true;
+}
+// A change that takes edits off the plan: asks first, if there are any. all: of every dungeon, not only of this one
+function careful(next, all, title, text, yes) {
+    const doors = howMany("doors"), alone = Object.keys(some("mix")).filter((name) => name !== "ALL" && !(next.mix || {})[name]).length;
+    takeDoors(next, all);
+    const gone = doors - Object.keys(next.doors || {}).length, own = all ? Object.values(plan.items).filter((id) => items[id] && items[id].dungeon !== null).length : 0;
+    const go = () => change(next, () => { W.door = null; }), lost = [], many = (n, one, more) => n === 1 ? one : n + " " + more;
+    if (gone) lost.push(many(gone, "The door you chose", "doors you chose") + (all ? "" : " here") + (gone === 1 ? " comes off." : " come off."));
+    if (alone) lost.push("The dungeons you mixed on their own are mixed anew.");
+    if (own) lost.push(many(own, "The dungeon item you placed (like a key or map) comes", "dungeon items you placed (like keys and maps) come") + " off if " + (own === 1 ? "its" : "their") + " room moves to another dungeon.");
+    if (!lost.length) return go();
+    W.ask = {title: title, text: text, lost: lost, yes: yes, go: go};
+}
+function askSheet() {
+    return `<div role="alertdialog" aria-label="${esc(W.ask.title)}"><div class="head"><div><h2>${esc(W.ask.title)}</h2><p>${esc(W.ask.text)}</p></div></div>
+        <div class="pick"><h3>You will lose edits</h3><ul>${W.ask.lost.map((line) => `<li>${esc(line)}</li>`).join("")}</ul><div class="answers"><button data-answer="no">Keep my edits</button><button data-answer="yes" class="go">${esc(W.ask.yes)}</button></div></div></div>`;
 }
 function takeDoors(next, all) {
     const here = W.maps[W.dungeon] ? W.maps[W.dungeon].floors.flatMap((f) => f.doors.map((x) => x.id)) : [];

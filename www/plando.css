@@ -111,3 +111,8 @@ html.dark .go { color: #0b1b2a; }
 .mix button { flex: 1; text-align: center; padding: 12px 6px; border: 1px solid var(--lozr-select-border); border-radius: 6px; font-size: 15px; }
 .hint { margin: 0 16px 14px; font-size: 13px; color: var(--lozr-muted); }
 .busy #body { opacity: .5; pointer-events: none; }
+#sheet ul { margin: 0; padding-left: 20px; }
+#sheet li { margin: 4px 0; }
+.answers { display: flex; gap: 8px; margin-top: 18px; }
+.answers button { flex: 1; text-align: center; padding: 13px 8px; border: 1px solid var(--lozr-select-border); border-radius: 4px; }
+.answers .go { border-color: transparent; }
