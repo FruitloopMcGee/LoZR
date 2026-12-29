@@ -64,6 +64,8 @@ picked          bosses, pots...     which item    there are       where they fit
 | Extra buttons | `patches/controls.py`, `controls.asm` |
 | Items on the status bar, checks left | `patches/itembar.py`, `checksleft.py` |
 | Map: areas, dungeon pages, warps, notes | `patches/mapbar.py`, `checkcount.py`, `mapnotes.py`, `mapnotes.asm` |
+| `patches/worldmap.py` | The world map's picture for worlds that are not Koholint |
+| `patches/zoommap.py` | Zoom map: the real rooms on the map (drawn by the LoZR core) |
 | Layered hearts | `patches/hearts.py`, `hearts.asm`, `heartsstat.asm` |
 | Wallets and rupees | `patches/wallets.py`, `wallets.asm`, `rupees.py` |
 | Traps, mystery items | `patches/traps.py`, `mystery.py` |

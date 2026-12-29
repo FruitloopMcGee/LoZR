@@ -254,9 +254,10 @@ def warpDestinations(rom, logic, dungeons):
     return result
 
 
-def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fishing=False, world=None, chain=None):
+def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fishing=False, world=None, chain=None, zoom=False, page_names=None):
     """show_checks: show the bar. warps: None, "holes" or "dungeons": Manbo's Mambo opens the map to warp. notes: map notes are on
     world: patches/worldmap.py World, when it is not Koholint: always with the bar (the checks: only the dungeons')
+    zoom: with patches/zoommap.py. The names are in the bar then, as A zooms in. page_names: other names of dungeons
     chain: Dungeon chain's steps (patches/dungeon.py chainPage), whose page takes the world map's place"""
     if world:
         group_names = sorted(set(world.names))
@@ -300,7 +301,8 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     # Work in dialog codepoints: the font has ' at ^ and the arrows at $F0-$F3
     def codepoints(text):
         return "".join({"'": "^", "<": "\xf2", ">": "\xf3"}.get(c, c) for c in text)
-    door_names = [DUNGEON_NAMES["d%d" % n] for n in COLUMN_DUNGEONS]  # (the dungeon pages' names: DoorNames)
+    dungeon_names = {n: (page_names or {}).get(n, DUNGEON_NAMES["d%d" % n]) for n in COLUMN_DUNGEONS}
+    door_names = list(dungeon_names.values())  # (the dungeon pages' names: DoorNames)
     layouts = getattr(getattr(logic.world_setup, "doors", None), "layouts", None) or {}
     floors = [len(layouts.get(n, ())) // 64 or 1 for n in COLUMN_DUNGEONS]
     used = set(codepoints("".join(group_names + line2_texts + warp_names + door_names)) + "0123456789/")
@@ -354,7 +356,7 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     data.append("DungeonDoors:\n" + _db(doors + [0xFF]))
     data.append("DoorNames:\n" + "\n".join("    dw   DoorName%d" % n for n in COLUMN_DUNGEONS))
     for n in COLUMN_DUNGEONS:
-        name = DUNGEON_NAMES["d%d" % n]
+        name = dungeon_names[n]
         data.append("DoorName%d:\n" % n + _db([len(name)] + tiles(name)))
     if show_checks:
         addCompassCount(rom)
@@ -373,7 +375,8 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     constants = "".join("%s := %d\n" % item for item in [
         ("SLASH", tile_of["/"]), ("CHECK_COUNT", banks.CHECK_COUNT), ("MAP_BANK", BANK),
         ("DIGIT0", tile_of["0"]), ("GLYPH_BYTES", len(glyphs)), ("BAR_ATTR", BAR_ATTR), ("WIDTH", WIDTH),
-        ("CHECKS_ON", 1 if show_checks or world else 0), ("WORLD_BUTTONS", 0x6F if show_checks or world else 0x7F), ("WARP_COUNT", max(1, len(destinations))), ("PAGE_BUTTONS", 0xA0 if notes else 0xE0), ("NOTES_ON", 1 if notes else 0), ("NOTE_LINE", 15),
+        ("CHECKS_ON", 1 if show_checks or world or zoom else 0), ("WORLD_BUTTONS", 0x6F if show_checks or world or zoom else 0x7F),
+        ("ZOOM_BANK", banks.ZOOM_MAP), ("ZOOM_CODE", 0x70), ("WARP_COUNT", max(1, len(destinations))), ("PAGE_BUTTONS", 0xA0 if notes else 0xE0), ("NOTES_ON", 1 if notes else 0), ("NOTE_LINE", 15),
         ("MINI_TILE0", 0x60), ("FARCALL_RAM", FARCALL_RAM), ("FARCALL_RAM_SIZE", len(farcall)), ("PAGES_BANK", PAGES_BANK), ("PAGES_ADDR", PAGES_ADDR), ("COLUMN_COUNT", len(COLUMN_DUNGEONS)),
         ("SCROLL_X", 0), ("SHIFT_X", 0), ("SHIFT_X_UNDO", 0), ("BAR_ROW1", 0x9BE0), ("BAR_ROW2", 0x9800)])
 
@@ -381,6 +384,7 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     assembler.const("CHECKS_COUNTED", 1 if show_checks else 0)
     assembler.const("FLOORS", 1 if max(floors) > 1 else 0)
     assembler.const("CHAIN", 1 if chain else 0)
+    assembler.const("ZOOM", 1 if zoom else 0)
     asm = Assembler()
     asm.process(constants + CODE + "\n".join(data) + "\n", base_address=ADDR, bank=BANK)
     asm.link()
@@ -397,7 +401,7 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     pages_data.append("FloorName:\n" + _db(tiles("Floor ") if max(floors) > 1 else [0]))
     pages_data.append("PageNames:\n" + "\n".join("    dw   PageName%d" % n for n in COLUMN_DUNGEONS))
     for n in COLUMN_DUNGEONS:
-        name = DUNGEON_NAMES["d%d" % n]
+        name = dungeon_names[n]
         pages_data.append("PageName%d:\n" % n + _db([len(name)] + tiles(name)))
     # the pause screen minimap tiles the game uses: $D0-$DF (rooms by their doorways), $ED-$EF (chest, boss, room)
     pages_data.append("MinimapTiles:\n" + _db(rom.banks[0x32][0x3E00:0x3F00] + rom.banks[0x32][0x3FD0:0x4000]))
@@ -673,6 +677,8 @@ wMapPage        := $DEF2    ; 0: the world map, 1-9: the map of D1-D8, D0
 wMapFloor       := $DEF1    ; the floor of it that is shown, from 0
 wPageDirty      := $DEF3    ; 1: draw the page. PAGE_BACK: Start brought the world map back
 PAGE_BACK       := $80
+wZoomLevel      := $DEF7    ; (patches/zoommap.py)
+wZoomCell       := $DEF8
 hIsSideScrolling := $FFF9
 wDialogState    := $C19F
 hJoypad         := $FFCC
@@ -789,6 +795,10 @@ MapBarStart:
 
 ; The map fades in: in a dungeon whose map you have, its page comes first. No carry.
 FirstPage:
+#IF ZOOM
+    xor  a
+    ld   [wZoomLevel], a
+#ENDIF
     ld   a, [wPageDirty]
     cp   PAGE_BACK
     jr   z, .done
@@ -809,13 +819,7 @@ FirstPage:
 #ELSE
     jr   c, .done
 #ENDIF
-    push bc
-    ld   a, c
-    dec  a
-    call PageFlags
-    pop  bc
-    ld   a, [hl]
-    and  a
+    call PageThere
 #IF CHAIN
     jr   nz, .page
 .chain:
@@ -943,6 +947,10 @@ MapPages:
     ld   a, [wDialogState]
     and  a
     jr   nz, .done          ; (without the bar: a name or a note is shown)
+#IF ZOOM
+    xor  a                  ; ZoomButtons
+    call ZoomCall
+#ENDIF
     ldh  a, [hJoypad]
     ld   b, a
     ld   a, [wMapPage]
@@ -1042,10 +1050,7 @@ NextPage:
     ld   a, c
     cp   COLUMN_COUNT + 1
     jr   nc, PageToWorld
-    dec  a
-    call PageFlags
-    ld   a, [hl]
-    and  a
+    call PageThere
     jr   z, .loop
 ShowPage:
     ld   a, c
@@ -1097,15 +1102,47 @@ OtherDungeonPage:
 .inRange:
     ld   c, a
     push de
-    dec  a
-    call PageFlags
+    call PageThere
     pop  de
-    ld   a, [hl]
-    and  a
     jr   nz, ShowPage
     dec  b
     jr   nz, .loop
     ret
+
+; c: a page (1-9) -> nz: it can be opened: Link has the map (with the zoom map: or was in the dungeon). Keeps bc
+PageThere:
+#IF ZOOM
+    ld   a, $03             ; PageOpen
+    call ZoomCall
+    ld   a, [wZoomCell]
+#ELSE
+    push bc
+    ld   a, c
+    dec  a
+    call PageFlags
+    pop  bc
+    ld   a, [hl]
+#ENDIF
+    and  a
+    ret
+
+#IF ZOOM
+; a: a routine of patches/zoommap.py
+ZoomCall:
+    ld   [$DE03], a
+    ld   a, [$DE04]         ; wFarcallReturnBank
+    push af
+    ld   a, ZOOM_BANK
+    ld   [$DE01], a
+    ld   a, ZOOM_CODE
+    ld   [$DE02], a
+    ld   a, MAP_BANK
+    ld   [$DE04], a
+    call $0BD7              ; Farcall
+    pop  af
+    ld   [$DE04], a
+    ret
+#ENDIF
 
 ; a: page - 1 (D1-D8, D0) -> hl: its dungeon item flags (map, then compass)
 PageFlags:
@@ -1381,20 +1418,16 @@ MapBarEnd:
 
     call SetUpBar
 
+#IF ZOOM
+    ld   a, [wZoomLevel]
+    and  a
+    call nz, HideSprites
+#ENDIF
     ; A dungeon page: no sprites, drawn once
     ld   a, [wMapPage]
     and  a
     jr   z, .worldPage
-    ld   hl, $C000
-    ld   b, 40
-.hide:
-    xor  a
-    ld   [hl], a
-    ld   a, l
-    add  a, 4
-    ld   l, a
-    dec  b
-    jr   nz, .hide
+    call HideSprites
     call DrawPlace
     ld   a, [wPageDirty]
     and  a
@@ -1765,6 +1798,19 @@ CountLine:
     dec  c
     jr   nz, .move
 #ENDIF
+    ret
+
+HideSprites:
+    ld   hl, $C000
+    ld   b, 40
+.hide:
+    xor  a
+    ld   [hl], a
+    ld   a, l
+    add  a, 4
+    ld   l, a
+    dec  b
+    jr   nz, .hide
     ret
 
 ; b: added to Y ($08 down, $F8 up), d: added to X. Sprites at Y 0 are hidden and stay so.

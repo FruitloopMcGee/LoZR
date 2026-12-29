@@ -476,6 +476,10 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
             Setting('checksleft', 'Map', '_i', 'Checks left in room', default=False,
                 description="The status bar shows how many checks are left in the room you're in, then a green check. With keysanity, the pause screen counts them for each dungeon whose compass you have.",
                 needs_core=True),
+            Setting('zoommap', 'Map', '_Z', 'Zoom map', default=True,
+                description='''See the real rooms on the map: A zooms in, B zooms out. Rooms you have not seen stay dark.
+Start shows the dungeons: all rooms with the map, else the ones you have been in. Opened chests, doors and caves show too.''',
+                aesthetic=True, needs_core=True),
             Setting('mapnotes', 'Map', '_N', 'Map notes', default=True,
                 description='''Write notes on the overworld map, e.g. to keep track of where entrances lead (Game Boy Color only).
 Rest the map cursor on a cell to see its note; Select writes or changes it (B closes the map).

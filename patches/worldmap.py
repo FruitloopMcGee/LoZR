@@ -70,7 +70,7 @@ def _picture(rom):
     import PIL.Image
     import PIL.ImageEnhance
     with contextlib.redirect_stdout(io.StringIO()):
-        export = mapexport.MapExport(rom, underworld=False, dungeons=False, entities=False)
+        export = mapexport.MapExport(rom, underworld=False, dungeons=False, entities=False, use_overlay=True)
     result = PIL.Image.new("RGB", (WIDTH * SIZE, WIDTH * SIZE))
     for room in range(256):
         small = export.buildRoom(room).resize((SIZE, SIZE), PIL.Image.BOX)

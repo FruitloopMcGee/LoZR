@@ -60,6 +60,7 @@ import patches.tunicswap
 import patches.instanttext
 import patches.mapbar
 import patches.worldmap
+import patches.zoommap
 import patches.photographer
 import patches.owl
 import patches.bank3e
@@ -340,18 +341,20 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.swords.patchSwords(rom)
     if settings.silverarrows:
         patches.swords.patchSilverArrows(rom, settings.silvernightmare)
-    map_pages = settings.overworld == "normal" or settings.overworld == "nodungeons" and bool(settings.checksonmap or settings.warpmenu)
+    zoom = bool(settings.zoommap)
+    map_pages = settings.overworld == "normal" or settings.overworld == "nodungeons" and bool(settings.checksonmap or settings.warpmenu or zoom)
     other_world = settings.overworld in ("dungeondive", "random", "alttp")  # (its map: patches/worldmap.py)
     if other_world:
         secret = settings.overworld == "random" or bool(settings.dungeonshuffle) or settings.entranceshuffle != "none"
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, notes=bool(settings.mapnotes), skip_fishing=bool(settings.skipfishing),
-                                 world=patches.worldmap.readWorld(rom, settings.overworld, secret))
+                                 world=patches.worldmap.readWorld(rom, settings.overworld, secret), zoom=zoom)
     if settings.overworld == "dungeonchain":
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, world=patches.worldmap.World([""] * 256, [], False),
-                                 chain=patches.dungeon.chainPage(logic.world_setup.dungeon_chain))
+                                 chain=patches.dungeon.chainPage(logic.world_setup.dungeon_chain), zoom=zoom,
+                                 page_names=patches.dungeon.madeUpNames(logic.world_setup.dungeon_chain))
     if map_pages:
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, warps=settings.warpmenu or None,
-                                  notes=bool(settings.mapnotes), skip_fishing=bool(settings.skipfishing))
+                                  notes=bool(settings.mapnotes), skip_fishing=bool(settings.skipfishing), zoom=zoom)
     if settings.checksleft:
         patches.checksleft.addChecksLeft(rom, logic.iteminfo_list, bool(settings.freecamera), bool(settings.skipfishing))
     if settings.textmode == 'instant':
@@ -439,7 +442,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.controls.addControls(rom, settings)
     if settings.mapnotes and settings.overworld != "dungeonchain":  # (that has no world map)
         # with the bar on the map, notes show in the bar instead of a text box
-        patches.mapnotes.addMapNotes(rom, in_bar=other_world or bool(settings.checksonmap) and settings.overworld in ("normal", "nodungeons"))
+        patches.mapnotes.addMapNotes(rom, in_bar=other_world or zoom or bool(settings.checksonmap) and settings.overworld in ("normal", "nodungeons"))
     if settings.quickswap == 'a':
         patches.core.quickswap(rom, 1)
     elif settings.quickswap == 'b':
@@ -559,6 +562,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.slide.addSlides(rom, patches.slide.crossedMaps(logic.world_setup.doors), patches.slide.crossedJoints(logic.world_setup.doors))
     if other_world:  # (all rooms are as they stay)
         patches.worldmap.addWorldMap(rom)
+    if zoom:
+        patches.zoommap.addZoomMap(rom, dungeons=settings.overworld != "nodungeons")
     if settings.freecamera:  # last: it copies the final overworld rooms
         patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, spots, chest_entries))
     patches.sprites.moreSprites(rom, settings.freecamera)

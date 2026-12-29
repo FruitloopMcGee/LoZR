@@ -234,6 +234,11 @@ def chainPage(chain):
     return steps
 
 
+def madeUpNames(chain):
+    """{dungeon number: its name on the map's pages}: a made up dungeon uses the rooms of one that is not in the chain"""
+    return {step.map_id + 1: "Unknown Dungeon" for step in chain if isinstance(step, dungeongen.dungeongen.Generator) and step.map_id < 8}
+
+
 def patchDungeonChain(rom, world_setup):
     _writeChain(rom, world_setup.dungeon_chain)
     entrance_rooms, maps = dict(CHAIN_ENTRANCES), dict(CHAIN_MAPS)
