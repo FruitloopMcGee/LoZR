@@ -56,6 +56,7 @@ class WorldSetup:
         self.enemy_swaps = None  # {dungeon: {enemy: replacement}}, see patches.enemizer.pickDungeonSwaps
         self.shop_prices = None  # {shop room: [price of item 1, price of item 2]}, see patches.shop.pickPrices
         self.bomb_caves = None  # the cave entrances that are walls (None: the game's), see patches.bombcaves.pick
+        self.own_hints = {}  # {text number: a plan's own hint} (planworld.py)
         self.doors = None  # door rando (doorrando.Doors)
         self.medicine_price = None  # Crazy Tracy's (None: hers, 28 or 42), see patches.shop.pickMedicinePrice
 
@@ -269,6 +270,7 @@ class WorldSetup:
                     values.remove(self.miniboss_mapping[key])
         if choices:
             choices.changeBosses(self, settings)
+            self.own_hints = choices.hintTexts()
             rolled, before = dict(self.miniboss_mapping), rnd.getstate()
             choices.changeMinibosses(self, settings, original)
             if self.miniboss_mapping != rolled:  # (what comes after them is rolled as with the others)
@@ -277,10 +279,10 @@ class WorldSetup:
                 after = rnd.getstate()
                 rnd.setstate(before)
                 self.miniboss_mapping = chosen
-                self._pickChecks(settings, rnd)
+                self._pickChecks(settings, rnd, choices)
                 rnd.setstate(after)
             else:
-                self._pickChecks(settings, rnd)
+                self._pickChecks(settings, rnd, choices)
         else:
             self._pickChecks(settings, rnd)
 
@@ -301,6 +303,8 @@ class WorldSetup:
         if settings.bombcaves:
             import patches.bombcaves
             self.bomb_caves = patches.bombcaves.pick(rnd)
+        if choices:
+            choices.changeCaves(self, settings)
         self.pickEntrances(settings, rnd)
         if choices:
             choices.changeEntrances(self, settings)
@@ -309,8 +313,10 @@ class WorldSetup:
             self.shop_prices = patches.shop.pickPrices(rnd, settings.shopprices)
             self.medicine_price = patches.shop.pickMedicinePrice(rnd, settings.shopprices)
         if choices:
+            choices.changePrices(self, settings)
+        if choices:
             vanilla = choices.changeVanilla(vanilla)
-        if doors_change or choices and choices.doors:
+        if doors_change or choices and (choices.doors or choices.shut):
             import doorrando
             import logic.doors
             fits = logic.doors.keysFit(settings, self)
@@ -325,7 +331,7 @@ class WorldSetup:
             if self.doors.fights:
                 self._dropEnemies()
 
-    def _pickChecks(self, settings, rnd):
+    def _pickChecks(self, settings, rnd, choices=None):
         """The pots and enemies with a check, and the goal"""
         self.pots = pickPots(settings, rnd)
         self.enemies = pickEnemies(settings, rnd, self.miniboss_mapping, len(self.pots))
@@ -356,6 +362,8 @@ class WorldSetup:
                 self.goal_count = int(settings.goalcount)
         if self.goal in {"bingo", "bingo-double", "bingo-triple", "bingo-full"} or (self.goal == "mix" and settings.mix_bingo):
             self.bingo_goals = bingo.randomizeGoals(rnd, settings, self.pots, self.enemies)
+        if choices:
+            choices.changeBingo(self, settings)
 
     def _dropEnemies(self):
         """Insane Mode: no enemy in a room with a fight has a check (it goes for the fight)"""

@@ -20,7 +20,7 @@ def pickWorld(r, world):
     import plandoMaker
     chosen, refused, c = {}, 0, world["choices"]
     for _ in range(r.choice((0, 1, 3, 6, 10))):
-        name = r.choice(("bosses", "minibosses", "entrances", "doors", "doors", "mix", "vanilla"))
+        name = r.choice(("bosses", "minibosses", "entrances", "doors", "doors", "mix", "vanilla", "shut", "prices", "caves", "bingo", "hints", "hints", "pool"))
         if name == "bosses" and c["bosses"]:
             what, value = r.choice(c["bosses"])["id"], r.choice(c["bossList"])["id"]
         elif name == "minibosses" and c["minibosses"]:
@@ -30,13 +30,26 @@ def pickWorld(r, world):
         elif name == "doors" and c["doorDungeons"]:
             ways = [d["id"] for floor in json.loads(plandoMaker.dungeonMap(r.choice(c["doorDungeons"])))["floors"] for d in floor["doors"]]
             what, value = r.choice(ways), r.choice(("OPEN", "KEY", "BOMB", "NIGHTMARE"))
-        elif name == "mix" and c["crossed"] and not chosen.get("doors"):
+        elif name == "shut" and c["shutRooms"]:
+            what, value = r.choice(sorted(c["shutRooms"])), r.choice(("YES", "NO"))
+        elif name == "prices" and c["prices"]:
+            price = r.choice(c["prices"])
+            what, value = price["id"], r.randint(1, price["most"])
+        elif name == "caves" and c["caves"]:
+            what, value = r.choice(c["caves"])["id"], r.choice(("WALL", "OPEN"))
+        elif name == "bingo" and c["goals"]:
+            what, value = str(r.randint(1, 25)), r.choice(c["goals"])["id"]
+        elif name == "hints" and c["hints"]:
+            what, value = r.choice(c["hints"])["id"], "".join(r.choice("abc de fgh, ij'k: l#m;n! %{2A@=/\xe9\xdf<[~") for _ in range(r.choice((3, 40, 160))))
+        elif name == "pool":
+            what, value = r.choice([item["id"] for item in world["items"] if item["change"]]), r.choice((-2, -1, 1, 2))
+        elif name == "mix" and c["crossed"] and not chosen.get("doors") and not chosen.get("shut"):
             what, value = "D%d" % r.choice(c["crossed"]) if c["mixAlone"] and r.random() < .7 else "ALL", r.randint(1, 5)
-        elif name == "vanilla" and (c["crossedOn"] or c["doorsRandom"]) and not chosen.get("doors") and not chosen.get("mix"):
+        elif name == "vanilla" and (c["crossedOn"] or c["doorsRandom"]) and not chosen.get("doors") and not chosen.get("mix") and not chosen.get("shut"):
             what, value = "D%d" % r.choice(c["doorDungeons"]), r.choice(("YES", "NO"))
         else:
             continue
-        others = {k: v for k, v in chosen.get(name, {}).items() if name not in ("bosses", "entrances") or v != value}
+        others = {k: v for k, v in chosen.get(name, {}).items() if name not in ("bosses", "entrances", "bingo") or v != value}
         answer = json.loads(plandoMaker.changeWorld(json.dumps({**chosen, name: {**others, what: value}})))
         if "error" in answer:
             refused += 1
@@ -58,6 +71,13 @@ def worldInRom(chosen, there, made):
         home, n = doorrando.WHERE[tuple(int(room, 16) for room in name.split("-")[1:])]
         if there.doors.kinds[home][n] != planworld.KINDS[kind]:
             bad.append("doorway %s" % name)
+    for name, value in chosen.get("shut", {}).items():
+        if (int(name[3:], 16) in [room for rooms in there.doors.kill_rooms.values() for room in rooms]) != (value == "YES"):
+            bad.append("room %s shuts or not" % name)
+    if chosen.get("prices") and (there.shop_prices or made.shop_prices, there.medicine_price) != (made.shop_prices or there.shop_prices, made.medicine_price):
+        bad.append("prices")
+    if chosen.get("caves") and set(there.bomb_caves) != set(made.bomb_caves):
+        bad.append("bombable caves")
     if made.doors and (made.doors.layouts, made.doors.kinds) != (there.doors.layouts, there.doors.kinds):
         bad.append("other dungeons than in the maker")
     return bad
@@ -67,6 +87,7 @@ def test(number, args):
     import main
     import plandoMaker
     import spoilerLog
+    import patches.font
     from romTables import ROMWithTables
     from settings import Settings
     r = random.Random("plan%d" % number)
@@ -103,9 +124,10 @@ def test(number, args):
     with contextlib.redirect_stdout(quiet):
         answer = json.loads(plandoMaker.check(plan, len(spots) < 450))
     made = plandoMaker.maker.made.world_setup
-    kinds = {"bosses": "Boss", "minibosses": "Miniboss", "vanilla": "Vanilla", "entrances": "Entrance", "mix": "Mix", "doors": "Door"}
+    kinds = {"bosses": "Boss", "minibosses": "Miniboss", "vanilla": "Vanilla", "entrances": "Entrance", "mix": "Mix", "doors": "Door",
+             "shut": "Shut", "prices": "Price", "caves": "Cave", "bingo": "Bingo", "hints": "Hint", "pool": "Pool"}
     base = "test_plan%d" % number
-    with open(base + ".txt", "w") as f:
+    with open(base + ".txt", "w", encoding="utf-8") as f:
         f.write("Seed: %s\n" % world["seed"] + "".join("%s:%s: %s\n" % (kinds[name], *choice) for name, some in chosen.items() for choice in some.items()) + "".join("Location:%s: %s\n" % place for place in plan.items()))
     try:
         with contextlib.redirect_stdout(quiet):
@@ -119,6 +141,14 @@ def test(number, args):
         there = {ii.nameId: ii.item for ii in log.logic.iteminfo_list}
         bad = ["%s: %s in the plan, %s in the ROM" % (place, item, there.get(place)) for place, item in plan.items() if there.get(place) != item]
         bad += worldInRom(chosen, log.logic.world_setup, made)
+        with open(base + ".gbc", "rb") as f:
+            texts = ROMWithTables(f).texts
+        bad += ["hint %03X" % number for number, text in made.own_hints.items() if bytes(texts[number]) != patches.font.encode(text)]
+        if not options.nothing and answer["ok"]:
+            for item in chosen.get("pool", {}):
+                count = sum(ii.item == item for ii in log.logic.iteminfo_list if len(ii.getOptions()) > 1)
+                if count != max(plandoMaker.maker.items.get(item, 0), list(plan.values()).count(item)) and not item.startswith(("RUPEES", "MESSAGE", "GEL", "MEDICINE")):
+                    bad.append("%d %s, not %d" % (count, item, plandoMaker.maker.items.get(item, 0)))
         if made.doors and answer["ok"]:  # (can Link walk everywhere, and does he always find a key for the next door?)
             with open(base + ".gbc", "rb") as f:
                 rom = ROMWithTables(f)

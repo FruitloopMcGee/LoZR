@@ -29,13 +29,17 @@ function change(next, then) {
 const withChoice = (name, what, value) => {
     const next = JSON.parse(JSON.stringify(world()));
     next[name] = next[name] || {};
-    if (value) next[name][what] = value; else delete next[name][what];
+    if (value === "" || value === undefined || !value && name !== "prices") delete next[name][what]; else next[name][what] = value;
     return next;
 };
 function worldChanged(d) {
     W.busy = false;
     const r = d.result || {error: "Something went wrong: " + d.message};
-    if (r.error) { W.refused = r.error; return draw(); }
+    if (r.error) {
+        W.refused = r.error;
+        if (S.undoing) { S.history.push(S.undoing); S.undoing = null; }
+        return draw();
+    }
     plan.world = W.next;
     const fitted = Object.keys(plan.items).filter(fitsThere);
     Object.assign(D, r);
@@ -59,6 +63,8 @@ const line = (attribute, name, small, chosen, now, picture) => `<button class="r
 function worldTab() {
     if (W.page === "entrances") return entrancePage();
     if (W.page === "doors") return doorPage();
+    if (W.page === "bingo") return bingoPage();
+    if (W.page === "hints") return hintPage();
     const c = D.choices;
     let html = c.bosses.length ? section("bosses", "Bosses", howMany("bosses"), c.bosses.length) : "";
     if (W.open.has("bosses")) html += c.bosses.map((b) => {
@@ -71,9 +77,25 @@ function worldTab() {
         return line(`data-miniboss="${b.id}"`, b.name, "", chosen && named(c.minibossList, chosen), b.now && named(c.minibossList, b.now));
     }).join("");
     if (c.entrances.length) html += section("entrances", "Entrances", howMany("entrances"), c.entrances.length);
-    if (c.doorDungeons.length) html += section("doors", "Dungeon doors", howMany("doors") + howMany("mix") + howMany("vanilla"), "");
+    if (c.doorDungeons.length) html += section("doors", "Dungeon doors", howMany("doors") + howMany("shut") + howMany("mix") + howMany("vanilla"), "");
+    if (c.goals.length) html += section("bingo", "Bingo board", howMany("bingo"), 25);
+    if (c.hints.length) html += section("hints", "Hint texts", howMany("hints"), c.hints.length);
+    if (c.prices.length) html += section("prices", "Prices", howMany("prices"), c.prices.length);
+    if (W.open.has("prices")) html += c.prices.map((p) => {
+        const chosen = some("prices")[p.id];
+        return line(`data-price="${p.id}"`, p.name, "", chosen !== undefined ? rupees(chosen) : "", p.now !== null && rupees(p.now));
+    }).join("");
+    if (c.caves.length) html += section("caves", "Bomb walls", howMany("caves"), c.caves.length);
+    if (W.open.has("caves")) html += c.caves.map((cave) => {
+        const chosen = some("caves")[cave.id];
+        return line(`data-cave="${cave.id}"`, cave.name, cave.area, chosen && (chosen === "WALL" ? "Bomb wall" : "Open"), cave.now !== null && (cave.now ? "Bomb wall" : "Open"));
+    }).join("");
     return html || `<p class="wait">Nothing to choose with these settings.</p>`;
 }
+const rupees = (n) => n + (n === 1 ? " rupee" : " rupees");
+const poolText = (id) => { const n = some("pool")[id]; return n ? `<small>${n > 0 ? n + " more" : -n + " less"} than normal</small>` : ""; };
+const inSeed = (item) => item.count > 0 || some("pool")[item.id] < 0;  // (or taken out: then it can still be placed)
+const stepper = (item, placedNow) => !item.change ? "" : `<div class="stepper"><span>In the seed</span><button data-pool="-1"${item.count <= placedNow || item.count < 1 ? " disabled" : ""} aria-label="One less">&minus;</button><b>${item.count}</b><button data-pool="1" aria-label="One more">+</button></div>` + (item.count ? "" : `<p class="note flush">Taken out: the randomizer won't place it. If the seed needs it, you have to.</p>`);
 const backRow = (title) => `<button class="back" data-back="1">&lsaquo; World</button><p class="here">${title}</p>`;
 
 function entrancePage() {
@@ -85,6 +107,20 @@ function entrancePage() {
     }).join("") + (list.length ? "" : `<p class="wait">${W.chosenOnly && !find ? "You have not chosen any yet." : "No door with that name."}</p>`);
 }
 
+function bingoPage() {
+    const chosen = some("bingo");
+    return backRow("Bingo board") + `<div class="bingo">` + Array.from({length: 25}, (_, n) => {
+        const goal = chosen[n + 1];
+        return `<button data-square="${n + 1}" class="${goal ? "set" : ""}">${goal ? esc(named(D.choices.goals, goal)) : "?"}</button>`;
+    }).join("") + `</div><p class="note">Tap a square to choose its goal. The others stay random.</p>`;
+}
+function hintPage() {
+    const c = D.choices, chosen = some("hints"), find = S.search.trim().toLowerCase();
+    const list = c.hints.filter((h) => (!W.chosenOnly || chosen[h.id]) && (!find || (h.name + " " + h.area + " " + (chosen[h.id] || "")).toLowerCase().includes(find)));
+    return backRow("Hint texts") + `<p class="note">What the owl statues and the library's books say. It can be anything, true or not. Write [name] for the player's name.</p>` + list.map((h) =>
+        `<button class="row flat${chosen[h.id] ? " set" : ""}" data-hint="${h.id}"><span>${esc(h.name)}<small>${esc(h.area)}</small>${chosen[h.id] ? `<q>${esc(chosen[h.id])}</q>` : ""}</span>${chosen[h.id] ? "" : "<em>Random</em>"}</button>`).join("") +
+        (list.length ? "" : `<p class="wait">${W.chosenOnly && !find ? "You have not written any yet." : "Nothing with that name."}</p>`);
+}
 function doorPage() {
     const c = D.choices, n = W.dungeon, map = W.maps[n], vanilla = !c.changing.includes(n), mixed = c.crossed.includes(n), chosen = some("doors");
     let html = backRow("Dungeon doors") + `<div class="dungeons">` + c.doorDungeons.map((d) => `<button data-doors="${d}" class="${d === n ? "on" : ""}">D${d}</button>`).join("") + `</div>` + `<p class="here">${esc(D.dungeons[n])}</p>`;
@@ -95,6 +131,9 @@ function doorPage() {
         html += `<div class="dmap"><img class="rooms" src="data:image/png;base64,${floor.picture}" alt="">` + floor.doors.map((d) => {
             const kind = KINDS.find((k) => k[0] === chosen[d.id]);
             return `<button data-door="${d.id}" class="${kind ? "set" : ""}${d.id === W.door ? " on" : ""}" style="left:${d.x}%;top:${d.y}%" aria-label="Doorway ${d.id}">${kind ? kind[2] ? `<img src="${icons[kind[2]]}" alt="">` : "" : c.doorsRandom && !vanilla ? "?" : "&middot;"}</button>`;
+        }).join("") + floor.rooms.map((r) => {
+            const value = some("shut")[r.id], normal = c.shutRooms[r.id][1], state = value ? value === "YES" : normal;
+            return `<button data-room="${r.id}" class="room${value ? " set" : ""}${r.id === W.room ? " on" : ""}" style="left:${r.x}%;top:${r.y}%" aria-label="Room ${r.id}">${state === null ? "?" : state ? "!" : "&ndash;"}</button>`;
         }).join("") + "</div>";
     });
     const door = map.floors.flatMap((f) => f.doors).find((d) => d.id === W.door);
@@ -103,7 +142,11 @@ function doorPage() {
         html += `<p class="here">This doorway</p><div class="kinds"><button data-kind="" class="${now ? "" : "on"}">${c.doorsRandom && !vanilla ? "<i>?</i>Random" : "<i>&middot;</i>Normal"}</button>` +
             KINDS.filter((k) => (k[0] !== "KEY" || c.keys) && (k[0] !== "BOMB" || door.bomb) && (k[0] !== "NIGHTMARE" || c.bossDoor && n)).map((k) =>
                 `<button data-kind="${k[0]}" class="${now === k[0] ? "on" : ""}">${k[2] ? `<img src="${icons[k[2]]}" alt="">` : ""}${k[1]}</button>`).join("") + "</div>";
-    } else html += `<p class="note">Tap a circle on the map to choose what that doorway is.</p>`;
+    } else if (W.room && c.shutRooms[W.room]) {
+        const now = some("shut")[W.room], normal = c.shutRooms[W.room][1];
+        html += `<p class="here">This room</p><div class="kinds three">` + [["", normal === null ? "Random" : normal ? "Normal: shuts" : "Normal: stays open"], ["YES", "Shuts until you beat the enemies"], ["NO", "Stays open"]].map(([value, text]) =>
+            `<button data-shut="${value}" class="${(now || "") === value ? "on" : ""}">${text}</button>`).join("") + "</div>";
+    } else html += `<p class="note">Tap a circle on the map to choose what that doorway is, or a square to choose if that room shuts (!) until you beat the enemies, or stays open (&ndash;).</p>`;
     if (c.keys) html += `<p class="note">${esc(D.dungeons[n])} takes ${map.locks} small key${map.locks === 1 ? "" : "s"} like this${map.blocks ? ` (${map.blocks} for key blocks)` : ""}. The randomizer hides them, or you place them under Places.</p>`;
     if (mixed) html += `<div class="mix">${c.mixAlone ? `<button data-mix="D${n}">Mix this dungeon again</button>` : ""}<button data-mix="ALL">Mix all again</button></div><p class="hint">Mixing resets all edits and placements made in the dungeons it mixes.</p>`;
     return html;
@@ -112,6 +155,25 @@ function doorPage() {
 // ---- The sheet: who or where for a choice
 function worldSheet() {
     const c = D.choices, find = S.find.trim().toLowerCase(), [name, id] = W.pick;
+    if (name === "save") return `<button class="any" data-save="open"><b>Plan</b><br>A text file. You can open it here again.</button><button class="any" data-save="secret"${S.state && S.state.refuse ? " disabled" : ""}><b>Secret plan</b><br>For a friend. They can make the seed with it, but the app does not show them what is where.</button>`;
+    if (name === "add") {
+        const list = D.items.filter((item) => !inSeed(item) && (!find || item.name.toLowerCase().includes(find)));
+        return `<div class="grid">` + list.map((item) => `<button data-more="${item.id}">${pic(item.id)}${esc(item.name)}</button>`).join("") + "</div>";
+    }
+    if (name === "prices") {
+        const p = c.prices.find((x) => x.id === id), now = some(name)[id];
+        return `<label class="number">Rupees <input id="price" type="number" inputmode="numeric" min="${id === "TRACY" ? 1 : 0}" max="${p.most}" value="${now !== undefined ? now : p.now !== null ? p.now : ""}"></label>${W.wrong ? `<p class="hint wrongtext">${esc(W.wrong)}</p>` : ""}<div class="answers"><button data-choose="">${p.now !== null ? "Normal" : "Random"}</button><button class="go" data-set="price">Set the price</button></div>`;
+    }
+    if (name === "hints") return `<textarea id="hinttext" rows="4" maxlength="${c.hintLength}" placeholder="Your text">${esc(some(name)[id] || "")}</textarea><p class="hint" id="hintleft">${c.hintLength - (some(name)[id] || "").length} left</p><div class="answers"><button data-choose="">Random hint</button><button class="go" data-set="hint">Use this text</button></div>`;
+    if (name === "caves") {
+        const now = some(name)[id] || "", normal = c.caves.find((x) => x.id === id).now;
+        return [["", normal === null ? "Random" : normal ? "Normal: a bomb wall" : "Normal: open"], ["WALL", "Bomb wall"], ["OPEN", "Open"]].map(([value, text]) => `<button class="any${now === value ? " on" : ""}" data-choose="${value}">${text}</button>`).join("");
+    }
+    if (name === "bingo") {
+        const now = some(name)[id], taken = Object.fromEntries(Object.entries(some(name)).map(([square, goal]) => [goal, square])), list = c.goals.filter((g) => !find || g.name.toLowerCase().includes(find));
+        return (find ? "" : `<button class="any${now ? "" : " on"}" data-choose="">Random: the randomizer picks</button>`) + `<h3>Goals</h3>` + list.map((g) =>
+            `<button class="row${now === g.id ? " set" : ""}" data-choose="${g.id}"><span>${esc(g.name)}</span><em>${taken[g.id] && taken[g.id] !== String(id) ? "on square " + taken[g.id] : ""}</em></button>`).join("");
+    }
     const now = some(name)[id], fits = (x) => !find || x.name.toLowerCase().includes(find);
     if (name === "entrances") {
         const list = c.places.filter(fits), taken = Object.fromEntries(Object.entries(some(name)).map(([door, to]) => [to, door]));
@@ -125,26 +187,31 @@ function worldSheet() {
 }
 function worldTitle() {
     const [name, id] = W.pick, c = D.choices;
+    if (name === "save") return ["Save", ""];
+    if (name === "add") return ["Add an item", "It takes the place of some junk"];
+    if (name === "bingo") return ["Square " + id, "Row " + Math.ceil(id / 5) + ", column " + ((id - 1) % 5 + 1)];
+    if (name === "prices" || name === "caves" || name === "hints") { const x = c[name].find((y) => y.id === id); return [x.name, x.area || ""]; }
     if (name === "entrances") { const e = c.entrances.find((x) => x.id === id); return [e.name, e.area]; }
     const place = c[name].find((x) => x.id === id);
     return [(name === "bosses" ? "Boss of " : "Miniboss of ") + place.name, name === "bosses" ? "Drops what the boss there drops" : ""];
 }
 function choose(value) {
     const [name, id] = W.pick, next = withChoice(name, id, value), c = D.choices;
-    const once = name === "entrances" ? !c.shared : name === "bosses" && (c.bossList.find((b) => b.id === value) || {}).once;
+    const once = name === "bingo" || name === "bingo" || name === "entrances" ? name === "bingo" || !c.shared : name === "bosses" && (c.bossList.find((b) => b.id === value) || {}).once;
     if (value && once) for (const other of Object.keys(next[name])) if (other !== id && next[name][other] === value) delete next[name][other];
     W.pick = null; S.find = "";
-    if (value === (some(name)[id] || "")) return draw();
+    if (value === (some(name)[id] === undefined ? "" : some(name)[id])) return draw();
     change(next);
 }
 
 // ---- Taps. true: it was for this tab
 function worldTap(d) {
+    W.wrong = "";
     if (d.answer === "list") W.ask.open = !W.ask.open;
     else if (d.answer) { const go = W.ask.go; W.ask = null; if (d.answer === "yes") go(); }
     else if (d.section) {
-        if (d.section === "entrances" || d.section === "doors") {
-            W.page = d.section; W.door = null; S.search = $("#find").value = ""; W.chosenOnly = false; window.scrollTo(0, 0);
+        if (["entrances", "doors", "bingo", "hints"].includes(d.section)) {
+            W.page = d.section; W.door = W.room = null; S.search = $("#find").value = ""; W.chosenOnly = false; window.scrollTo(0, 0);
             if (d.section === "doors" && !D.choices.doorDungeons.includes(W.dungeon)) W.dungeon = D.choices.doorDungeons[0];
         } else if (W.open.has(d.section)) W.open.delete(d.section); else W.open.add(d.section);
     }
@@ -152,9 +219,25 @@ function worldTap(d) {
     else if (d.boss) W.pick = ["bosses", d.boss];
     else if (d.miniboss) W.pick = ["minibosses", d.miniboss];
     else if (d.entrance) W.pick = ["entrances", d.entrance];
+    else if (d.price) W.pick = ["prices", d.price];
+    else if (d.cave) W.pick = ["caves", d.cave];
+    else if (d.square) W.pick = ["bingo", d.square];
+    else if (d.hint) W.pick = ["hints", d.hint];
+    else if (d.add) W.pick = ["add"];
+    else if (d.save) { W.pick = null; savePlan(d.save === "secret"); }
+    else if (d.more) { W.pick = null; S.find = ""; change(withChoice("pool", d.more, (some("pool")[d.more] || 0) + 1)); }
+    else if (d.pool) change(withChoice("pool", S.item, (some("pool")[S.item] || 0) + +d.pool));
+    else if (d.set === "hint") choose($("#hinttext").value.replace(/\s+/g, " ").trim());
+    else if (d.set === "price") {
+        const box = $("#price"), n = Math.round(+box.value);
+        if (box.value === "" || !(n >= +box.min && n <= +box.max)) { W.wrong = `It has to be ${box.min} to ${box.max} rupees.`; return true; }
+        choose(n);
+    }
     else if ("choose" in d) choose(d.choose);
-    else if (d.doors) { W.dungeon = +d.doors; W.door = null; }
-    else if (d.door) W.door = d.door;
+    else if (d.doors) { W.dungeon = +d.doors; W.door = W.room = null; }
+    else if (d.door) { W.door = d.door; W.room = null; }
+    else if (d.room) { W.room = d.room; W.door = null; }
+    else if ("shut" in d) { if (d.shut !== (some("shut")[W.room] || "")) change(withChoice("shut", W.room, d.shut)); }
     else if ("kind" in d) {
         const next = withChoice("doors", W.door, d.kind), here = W.maps[W.dungeon].floors.flatMap((f) => f.doors.map((x) => x.id));
         if (d.kind === "NIGHTMARE") for (const id of here) if (id !== W.door && next.doors[id] === "NIGHTMARE") delete next.doors[id];  // (one each)
@@ -188,12 +271,16 @@ function careful(next, dungeons, withItems, title, text, yes) {
         delete next.doors[id];
         add(n, `${chosen[id] === "OPEN" ? "Open door" : KINDS.find((k) => k[0] === chosen[id])[1]} at the ${where}`);
     }
+    for (const id of Object.keys(some("shut"))) if (dungeons.includes(+id[1])) {
+        delete next.shut[id];
+        add(+id[1], `${some("shut")[id] === "YES" ? "It shuts" : "It stays open"}: ${(D.choices.ways[id] || [0, "a room"])[1]}`);
+    }
     for (const c of withItems ? D.checks : []) if (dungeons.includes(c.dungeon) && plan.items[c.id]) {
         taken.push(c.id);
         add(c.dungeon, `${items[plan.items[c.id]].dungeon === c.dungeon ? items[plan.items[c.id]].name : fullName(plan.items[c.id])} at ${c.name}`);
     }
     for (const name of Object.keys(some("mix"))) if (name !== "ALL" && !(next.mix || {})[name]) add(+name[1], "Your own mix of its rooms");
-    const go = () => change(next, () => { W.door = null; for (const id of taken) delete plan.items[id]; });
+    const go = () => change(next, () => { W.door = W.room = null; for (const id of taken) delete plan.items[id]; });
     if (!Object.keys(lost).length) return go();
     W.ask = {title: title, text: text, lost: lost, yes: yes, go: go, open: false};
 }

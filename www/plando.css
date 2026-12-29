@@ -118,3 +118,23 @@ html.dark .go { color: #0b1b2a; }
 #sheet .area { position: static; padding: 12px 0; font-size: 16px; }
 .answers button { flex: 1; text-align: center; padding: 13px 8px; border: 1px solid var(--lozr-select-border); border-radius: 4px; }
 .answers .go { border-color: transparent; }
+.title button:disabled { opacity: .4; }
+.dmap .room { border-radius: 5px; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-color: rgba(255,183,77,.75); color: #ffb74d; font-weight: 700; }
+.kinds.three { grid-template-columns: repeat(3, 1fr); }
+.kinds.three button { justify-content: center; }
+.bingo { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 4px 16px 10px; }
+.bingo button { aspect-ratio: 1; min-width: 0; overflow: hidden; text-align: center; font-size: 11px; line-height: 1.15; padding: 2px; border: 1px solid var(--lozr-field-border); border-radius: 4px; color: var(--lozr-muted); overflow-wrap: anywhere; }
+.bingo .set { background: var(--plan-tint); border-color: var(--plan-accent); color: inherit; }
+.row q { display: block; font-size: 15px; margin-top: 4px; }
+.stepper { display: flex; align-items: center; gap: 14px; margin: 8px 0; }
+.stepper span { flex: 1; }
+.stepper button { width: 44px; height: 40px; text-align: center; font-size: 20px; border: 1px solid var(--lozr-select-border); border-radius: 4px; }
+.stepper button:disabled { opacity: .35; }
+.pick textarea, .number input { width: 100%; font: inherit; color: inherit; background: var(--lozr-field-back); border: 1px solid var(--lozr-select-border); border-radius: 4px; padding: 10px 12px; margin-top: 10px; }
+.number { display: block; margin-top: 8px; }
+.pick .wrongtext { color: var(--plan-warn); }
+.pick .answers { padding: 12px 0 0; border: 0; }
+.pick .hint { margin: 6px 0 0; }
+.any + .any { margin-top: 8px; }
+.note.flush { margin: 6px 0 10px; }
+.any:disabled { opacity: .45; }

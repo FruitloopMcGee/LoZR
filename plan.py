@@ -1,4 +1,22 @@
+import base64
+
 import planworld
+
+# A plan that can be given to someone who should not read it. Scrambled, not safe: this and www/js/plan.js show how
+SECRET = "LoZR secret plan"
+
+
+def readSecret(text):
+    """A plan file's text, if it is secret or not"""
+    if not text.startswith(SECRET):
+        return text
+    data = base64.b64decode("".join(text.splitlines()[1:]))
+    key, result = 0x5A, bytearray()
+    for byte in data:
+        result.append(byte ^ key)
+        key = key * 5 + byte + 0x3B & 0xFF
+    return result.decode("utf-8")
+
 
 # Helper class to read and store planomizer data
 class Plan:
@@ -11,8 +29,14 @@ class Plan:
         if filename is None:
             return
 
-        for line in open(filename, "rt"):
+        with open(filename, "rt", encoding="utf-8") as f:
+            text = readSecret(f.read())
+        for line in text.splitlines():
             line = line.strip()
+            if line.upper().startswith("HINT:"):  # (the player's own text: everything after the second colon)
+                _, name, text = (line + "::").split(":", 2)
+                self.world.hints[name.strip().upper()] = text[:-2].strip()
+                continue
             if ";" in line:
                 line = line[:line.find(";")]
             if "#" in line:

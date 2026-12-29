@@ -193,9 +193,9 @@ class Randomizer:
                 item_placer.addSpot(spot)
                 spot.item = None
 
-        if self.plan:
-            for item, count in self.plan.item_pool.items():
-                item_pool[item] = item_pool.get(item, 0) + count
+        extra = self.plan.item_pool if self.plan else {}
+        for item, count in extra.items():
+            item_pool[item] = max(0, item_pool.get(item, 0) + count)
 
         # The plandomizer might cause an item pool item to go negative, and we need to correct for that.
         need_to_remove = 0
@@ -203,13 +203,17 @@ class Randomizer:
             if count < 0:
                 need_to_remove -= count
                 item_pool[item] = 0
+        if extra:  # (as many items as places: rupees for those that are gone, and for the new ones junk makes way)
+            need_to_remove = sum(item_pool.values()) - len(item_placer._spots)
+            if need_to_remove < 0:
+                item_pool[RUPEES_20] = item_pool.get(RUPEES_20, 0) - need_to_remove
         for item in (RUPEES_50, RUPEES_20, RUPEES_200, MESSAGE, MEDICINE, GEL, SEASHELL, RUPEES_100, RUPEES_5, RUPEES_1, ARROWS_10, SINGLE_ARROW, BOMBS_10,
                      POWDER_10, HEARTS_3, RUPEES_500, RUPEES_999, HEART_PIECE, MAX_POWDER_UPGRADE, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, HEART_CONTAINER):
-            remove = min(need_to_remove, item_pool.get(item, 0))
+            remove = min(need_to_remove, item_pool.get(item, 0)) if extra.get(item, 0) <= 0 else 0
             if remove > 0:
                 item_pool[item] -= remove
                 need_to_remove -= remove
-        if need_to_remove:
+        if need_to_remove > 0:
             raise Error("The plan has more extra items than there is room for")
         self.__ensureRupees(item_pool, settings)
         return item_pool

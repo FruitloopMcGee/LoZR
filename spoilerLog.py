@@ -67,7 +67,7 @@ class SpoilerLog:
         self.lostWoods = patches.lostwoods.spoilerLines(rom)
         self.enemySwaps = patches.enemizer.spoilerLines(rom)
         self.eggPath = patches.eggpath.spoilerLines(rom)
-        self.bombCaves = patches.bombcaves.spoilerLines(rom) if self.settings.bombcaves else []
+        self.bombCaves = patches.bombcaves.spoilerLines(rom) if self.settings.bombcaves or self.settings.overworld in ("normal", "nodungeons") and patches.bombcaves.read(rom) != set(patches.bombcaves.GAME) else []
         self.crossedDoors = patches.doors.spoilerLines(rom)
         self.shopPrices = patches.shop.spoilerLines(rom, self.settings.shopsanity != '')
 

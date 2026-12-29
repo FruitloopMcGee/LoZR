@@ -103,6 +103,7 @@ import patches.maze
 import patches.tradeSequence
 import patches.alttp
 import patches.bombcaves
+import patches.font
 import patches.colorBook
 import hints
 import locations.keyLocation
@@ -283,7 +284,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     elif settings.overworld == 'random':
         patches.overworld.patchOverworldTilesets(rom)
         mapgen.store_map(rom, logic.world.map)
-    if settings.bombcaves:
+    if logic.world_setup.bomb_caves is not None:  # (the setting, or a plan)
         patches.bombcaves.store(rom, logic.world_setup.bomb_caves)
     if logic.world_setup.doors:
         patches.doors.addDoors(rom, logic.world_setup.doors)
@@ -306,6 +307,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         hints.addStyledHints(rom, rnd, logic, settings.hints)
     else:
         hints.addHints(rom, rnd, logic.iteminfo_list)
+    for text_id, text in logic.world_setup.own_hints.items():
+        rom.texts[text_id] = patches.font.encode(text)
+    if logic.world_setup.own_hints:
+        patches.font.addSigns(rom)
     # after the hints and the egg path: the route can go on an owl or into the egg book
     if settings.lostwoods and settings.overworld in ("normal", "nodungeons"):
         patches.lostwoods.addLostWoods(rom, rnd, settings, logic.world_setup.lostwoods_hint)

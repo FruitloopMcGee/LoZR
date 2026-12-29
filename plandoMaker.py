@@ -67,6 +67,7 @@ class PlanRandomizer(Randomizer):
         self.rnd = rnd or random.Random(0)
         self.plan = Plan(None)
         self.plan.forced_items = {place.upper(): item for place, item in forced.items()}
+        self.plan.item_pool = {item: int(count) for item, count in self.choices.pool.items()}
         return self._itemPlacer(self.settings, 0)
 
 
@@ -87,9 +88,12 @@ def openWorld(short, seed, rom_filename, world="{}"):
         except (Error, RuntimeError, ValueError, AssertionError) as e:
             if getattr(e, "gone", ()):
                 gone += len(e.gone)
-                world["doors"] = {name: kind for name, kind in world["doors"].items() if name not in e.gone}
+                for some in ("doors", "shut"):
+                    world[some] = {name: kind for name, kind in world.get(some, {}).items() if name not in e.gone}
                 continue
-            name = next(name for name in ("doors", "mix", "vanilla", "entrances", "minibosses", "bosses") if world.get(name))
+            name = next((name for name in ("shut", "doors", "mix", "vanilla", "entrances", "caves", "bingo", "prices", "hints", "pool", "minibosses", "bosses") if world.get(name)), None)
+            if name is None:
+                break
             lost.append(name)
             problem, world = str(e), {**world, name: {}}
     if maker:
@@ -122,12 +126,20 @@ def changeWorld(world):
     return json.dumps(_places(maker))
 
 
+def _takenOut(maker):
+    """{item: how many the plan took out of the pool}"""
+    return {item: -count for item, count in maker.choices.pool.items() if count < 0}
+
+
 def _lostArea(maker):
-    """Where a place is that nobody gets to, with every item of the pool. None: there is no such place that matters"""
+    """Where a place is that nobody gets to, with every item of the pool, and those that the plan took out: they can still be placed.
+    None: there is no such place that matters"""
     if maker.settings.logic == "nologic":
         return None
     e = explorer.Explorer()
     for item, count in maker.items.items():
+        e.addItem(item, count)
+    for item, count in _takenOut(maker).items():
         e.addItem(item, count)
     e.visit(maker.made.start)
     reached = set(e.getAccessableLocations())
@@ -164,7 +176,7 @@ def _places(maker):
     cells = patches.mapbar.checkCells(_rom(maker.rom_filename), maker.made) if _hasMap(maker.settings) else {}
     sets, checks = [], []
     for ii in maker.made.iteminfo_list:
-        options = sorted(set(ii.getOptions()) & set(maker.items))
+        options = sorted(set(ii.getOptions()) & (set(maker.items) | set(_takenOut(maker))))
         if isinstance(ii, KeyLocation) or len(ii.getOptions()) < 2 or not options:
             continue
         if options not in sets:
@@ -172,7 +184,7 @@ def _places(maker):
         dungeon = getattr(getattr(ii, "_location", None), "dungeon", None)
         checks.append({"id": ii.nameId, "name": ii.metadata.name, "area": DUNGEONS[dungeon] if dungeon is not None else ii.metadata.area,
                        "dungeon": dungeon, "cell": cells.get(ii) if dungeon is None else None, "fits": sets.index(options)})
-    return {"checks": checks, "fits": sets, "items": _items(maker.items), "choices": _choices(maker)}
+    return {"checks": checks, "fits": sets, "items": _items({**dict.fromkeys(_takenOut(maker), 0), **maker.items}), "choices": _choices(maker)}
 
 
 def _choices(maker):
@@ -214,8 +226,63 @@ def _choices(maker):
         "crossed": sorted(setup.doors.links) if setup.doors else [],
         "changing": sorted(setup.doors.kinds) if setup.doors else [],
         "doorsRandom": bool(settings.doorrando), "crossedOn": bool(settings.crossdoors), "mixAlone": settings.crossdoors == "contained",
+        "shutRooms": _shutRooms(setup.doors, there, bool(settings.doorrando)) if has_doors else {},
+        **_moreChoices(settings, setup),
         "keys": settings.dungeon_keys != "removed", "bossDoor": settings.nightmare_keys != "removed",
     }
+
+
+def _shutRooms(doors, dungeons, settings_random=False):
+    """{room that can shut: [its dungeon, does it?]}. None instead of an answer: that is random"""
+    import doorrando
+    doors, result = doors or doorrando.Doors({}, {}), {}
+    for home, rooms in doorrando.KILL_ROOMS.items():
+        for room in rooms if home in dungeons else ():
+            number = doors.now(home, room)
+            if room not in doors.fights:
+                result["D%d-%03X" % (number, room)] = [number, None if settings_random and home in doors.kinds else room in doorrando.ORIGINAL_KILL_ROOMS[home]]
+    return result
+
+
+def _moreChoices(settings, setup):
+    """Prices, bombable caves, the bingo board and hint texts"""
+    from checkMetadata import checkMetadataTable
+    from locations.pot import OVERWORLD_AREAS
+    from patches import bombcaves, shop
+    from trackerData import entranceName
+    import doorrando
+    outside = settings.overworld in ("normal", "nodungeons")
+    prices = []
+    if outside:
+        now = setup.shop_prices or {}
+        for room in shop.SHOP_ROOMS if settings.shopsanity != "" else shop.SHOP_ROOMS[:1]:
+            for n in (0, 1):
+                normal = None if settings.shopprices else now.get(room, [200, 980] if settings.shopsanity == "" else [100, 200])[n]
+                prices.append({"id": "%03X-%d" % (room, n + 1), "name": "%s, %s item" % (shop.SHOP_NAMES[room], ("first", "second")[n]), "now": normal, "most": 999})
+        prices.append({"id": "TRACY", "name": "Crazy Tracy's medicine", "now": None if settings.shopprices else setup.medicine_price or shop.VANILLA_MEDICINE_PRICE, "most": 99})
+    caves = [{"id": name, "name": entranceName(name), "area": OVERWORLD_AREAS.get(bombcaves.CAVES[name][0], "Koholint"),
+              "now": None if settings.bombcaves else name in (bombcaves.GAME if setup.bomb_caves is None else setup.bomb_caves)} for name in bombcaves.CAVES] if outside else []
+    board = settings.overworld == "normal" and bool(setup.bingo_goals)
+    goals = sorted(({"id": name, "name": goal.description.format(**_NAMES)} for name, goal in planworld.bingoGoals(settings).items()), key=lambda goal: goal["name"]) if board else []
+    hints, there = [], range(9) if setup.dungeon_chain is None else setup.dungeon_chain
+    for number, where in planworld.HINTS.items():
+        if isinstance(where, str):
+            name, area = where, "Library"
+            if not outside:
+                continue
+        else:
+            first = checkMetadataTable["0x%03X-Owl" % where[0]]
+            name = " and ".join(checkMetadataTable["0x%03X-Owl" % room].name for room in where) if len(where) < 3 else "All its owls"
+            area = first.area
+            if where[0] < 0x100 and not outside:
+                continue
+            if where[0] >= 0x100:
+                home = DUNGEONS.index(first.area)
+                if home not in there or settings.overworld == "nodungeons":
+                    continue
+                area = DUNGEONS[setup.doors.rooms.get(where[0], home) if setup.doors else home]
+        hints.append({"id": "%03X" % number, "name": name, "area": area})
+    return {"prices": prices, "caves": sorted(caves, key=lambda cave: cave["name"]), "goals": goals, "hints": hints, "hintLength": planworld.HINT_LENGTH}
 
 
 _side_view = None  # rooms that are on no map here
@@ -249,15 +316,19 @@ def _floors(number):
 
 
 def _doorwayPlaces(dungeons):
-    """{doorway: [its dungeon, where it is on the map, in words]}"""
+    """{doorway, or room: [its dungeon, where it is on the map, in words]}"""
     result = {}
+    def words(x, y, width, height):
+        down, across = ("top", "", "bottom")[min(2, int(y / height * 3))], ("left", "", "right")[min(2, int(x / width * 3))]
+        return " ".join(word for word in (down, across) if word) or "middle"
     for number in dungeons:
         floors = _floors(number)
-        for floor, (_, width, height, ways) in enumerate(floors, 1):
+        for floor, (here, width, height, ways) in enumerate(floors, 1):
+            end = ", floor %d" % floor if len(floors) > 1 else ""
             for (a, b), x, y in ways:
-                across, down = min(2, int(x / width * 3)), min(2, int(y / height * 3))
-                words = " ".join(word for word in (("top", "", "bottom")[down], ("left", "", "right")[across]) if word) or "middle"
-                result["D%d-%03X-%03X" % (number, a, b)] = [number, "%s doorway" % words + (", floor %d" % floor if len(floors) > 1 else "")]
+                result["D%d-%03X-%03X" % (number, a, b)] = [number, "%s doorway" % words(x, y, width, height) + end]
+            for room, (x, y) in here.items():
+                result["D%d-%03X" % (number, room)] = [number, "%s room" % words(x + .5, y + .5, width, height) + end]
     return result
 
 
@@ -269,6 +340,7 @@ def dungeonMap(number):
     doors = maker.made.world_setup.doors or doorrando.Doors({}, {})
     rooms = mapexport.MapExport(_rom(maker.rom_filename), entities=False)
     floors = []
+    shut = _shutRooms(maker.made.world_setup.doors, [number, *doors.links])
     for here, width, height, ways in _floors(number):
         image = PIL.Image.new("RGB", (width * 80, height * 64))
         for room, (x, y) in here.items():
@@ -277,18 +349,22 @@ def dungeonMap(number):
         image.save(data, "PNG")
         floors.append({"picture": base64.b64encode(data.getvalue()).decode(), "doors": [
             {"id": "D%d-%03X-%03X" % (number, *way), "x": round(x / width * 100, 2), "y": round(y / height * 100, 2),
-             "bomb": doorrando.HOME[way[0]] not in doors.links or way not in getattr(doorrando.DUNGEONS[doorrando.HOME[way[0]]], "NO_BOMB_WALL", ())} for way, x, y in ways]})
+             "bomb": doorrando.HOME[way[0]] not in doors.links or way not in getattr(doorrando.DUNGEONS[doorrando.HOME[way[0]]], "NO_BOMB_WALL", ())} for way, x, y in ways],
+            "rooms": [{"id": name, "x": round((here[room][0] + .5) / width * 100, 2), "y": round((here[room][1] + .5) / height * 100, 2)}
+                      for name, room in ((name, int(name[3:], 16)) for name in shut) if room in here and name.startswith("D%d" % number)]})
     return json.dumps({"dungeon": number, "floors": floors, "locks": doors.locks(number) if number in doors.kinds else doorrando.Doors.original().locks(number),
                        "blocks": doorrando.OTHER_LOCKS[number] if number not in doors.links else doors.lockRooms(number)[1]})
 
 
 def _items(pool):
-    """[{id, name, group, icon, count, dungeon}] in the order of the item sheet"""
-    result, seen = [], set()
+    """[{id, name, group, icon, count, dungeon, change}] in the order of the item sheet. change: its number can be chosen. Those that are not
+    in the pool, but can be, have count 0"""
+    result, seen, change = [], set(), planworld.poolChoices(pool)
+    pool = {**dict.fromkeys(change, 0), **pool}
     def add(item, name, group, icon, dungeon=None):
         if item in pool and item not in seen:
             seen.add(item)
-            result.append({"id": item, "name": name, "group": group, "icon": icon, "count": pool[item], "dungeon": dungeon})
+            result.append({"id": item, "name": name, "group": group, "icon": icon, "count": pool[item], "dungeon": dungeon, "change": item in change})
     for group, items in GROUPS:
         for item, icon in items.items():
             add(item, _NAMES.get(item, item.replace("_", " ").capitalize()), group, icon)
@@ -307,10 +383,17 @@ ROLLS, STEP = 24, 3  # how often the open items are placed until it works (hard 
 
 
 def check(forced, thorough=False, start=None):
+    """_check, and "refuse": no seed should be made like this. The plan took items out of the pool, so it has to place those that are needed"""
+    result = json.loads(_check(json.loads(forced) if isinstance(forced, str) else forced, thorough, start))
+    if not result["ok"] and _takenOut(maker):
+        result["refuse"] = True
+    return json.dumps(result)
+
+
+def _check(forced, thorough, start):
     """Can the plan {place: item} be won? JSON: {"ok"}, or {"ok": False, "text", "places": the ones in the way}.
     Quick: with every item that is still open in hand, is anything out of reach? thorough: it places the open items for real.
     start: only some rolls, from this one on. "again": which one comes next, as it did not work yet"""
-    forced = json.loads(forced) if isinstance(forced, str) else forced
     try:
         placer = maker.place(forced)
     except (Error, RuntimeError) as e:
@@ -319,7 +402,12 @@ def check(forced, thorough=False, start=None):
         return json.dumps({"ok": True, "text": "No logic: nothing is checked"})
     out, missing = _outOfReach(placer)
     if missing:
-        return json.dumps(_blame(forced, placer, out))
+        absent = [item for item in _takenOut(maker) if item not in forced.values() and not placer._item_pool.get(item, 0)]
+        if absent and not _outOfReach(placer, absent)[1]:
+            needed = [item for item in absent if _outOfReach(placer, [other for other in absent if other != item])[1]] or absent
+            names = " and ".join(_NAMES.get(item, item) for item in needed)
+            return json.dumps({"ok": False, "text": "The seed needs the %s you took out. Place %s somewhere you can reach." % (names, "it" if len(needed) == 1 else "them"), "places": []})
+        return json.dumps(_blame(forced, placer, out, absent))
     stuck = _stuck(placer)
     if stuck:
         return json.dumps(stuck)
@@ -373,18 +461,19 @@ def _stuck(placer):
     return {"ok": False, "text": text, "places": [ii.nameId for ii in ours]}
 
 
-def _blame(forced, placer, out):
-    single = [ii for ii in out if not _outOfReach(placer, [ii.forced_item])[1]]
+def _blame(forced, placer, out, absent=()):
+    """absent: items that are missing as well, which is said once these are right"""
+    single = [ii for ii in out if not _outOfReach(placer, [ii.forced_item, *absent])[1]]
     if single:  # with this one in hand all is well
         ii = single[0]
         return {"ok": False, "text": "%s is behind something that needs it." % _name(ii), "places": [ii.nameId]}
     # Some block each other: leave out the ones that make no difference
     blocking = [ii for ii in out if ii.forced_item not in COLLECTED_ITEMS]
-    if _outOfReach(placer, [ii.forced_item for ii in out])[1]:
+    if _outOfReach(placer, [*(ii.forced_item for ii in out), *absent])[1]:
         return {"ok": False, "text": "An item you need is gone: something you placed took its spot." if forced else "This world needs an item that is not in it. Change what you chose.", "places": []}
     for ii in list(blocking):
         rest = [other for other in blocking if other is not ii]
-        if not _outOfReach(placer, [other.forced_item for other in rest])[1]:
+        if not _outOfReach(placer, [*(other.forced_item for other in rest), *absent])[1]:
             blocking = rest
     if len(blocking) > 3 or not blocking:
         return {"ok": False, "text": "Items you placed are behind things that need them.", "places": [ii.nameId for ii in blocking]}

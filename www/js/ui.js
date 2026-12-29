@@ -638,13 +638,18 @@ function getRomChecksum(array)
 
 async function startRomGeneration()
 {
+    var planned = activePlan();
+    if (planned && planned.refuse) {
+        alert("Your plan is not ready: it needs an item that you took out. Open it in the plando maker and place the item.");
+        return;
+    }
     ID("generatingdialog").checked = true;
     startProgress();
     randomGenerationString();
     var args = ["--short", updateSettingsString()];
     var data = {"input.gbc": romArray, "args": args, "id": 0};
     var e = ID("spoilerformat");
-    if (e && e.value != 'none') {
+    if (e && e.value != 'none' && !(planned && planned.secret)) {
         args.push("--spoilerformat");
         args.push(e.value);
     }
@@ -702,7 +707,8 @@ function showPlan()
     var n = lozrPlan.count(plan), text = document.createElement("span"), edit = document.createElement("a"), off = document.createElement("a");
     var more = lozrPlan.choices(plan);
     text.textContent = "Your plan: " + n + " placed" + (more ? ", " + more + " chosen" : "") + ". " + (plan.made != worldSettings() ? "Your settings changed since, so open it again before you randomize. " :
-        plan.ok === false ? "It can't be won, but you can still make it. " : "");
+        plan.refuse ? "It is not ready: it needs an item that you took out. " : plan.ok === false ? "It can't be won, but you can still make it. " : "");
+    if (plan.secret) text.textContent = "A secret plan is loaded. " + (plan.made != worldSettings() ? "It needs the settings it came with: load it again. " : "Randomize to make its seed. ");
     edit.textContent = "Open";
     edit.href = "plando.html";
     edit.onclick = ID("plandolink").onclick;
@@ -711,7 +717,20 @@ function showPlan()
     off.style.marginLeft = "14px";
     off.onclick = function (event) { event.preventDefault(); lozrPlan.save(null); showPlan(); };
     row.className = "col-sm-12 planrow";
-    row.append(text, edit, off);
+    if (plan.secret) row.append(text, off); else row.append(text, edit, off);
+}
+
+// "Load plan" on the main page: a secret one is used here, any other opens in the plando maker
+async function loadPlan(input)
+{
+    if (!input.files[0]) return;
+    var plan = lozrPlan.parse(await input.files[0].text());
+    input.value = "";
+    if (!plan.seed || !lozrPlan.size(plan)) return alert("That file has no plan in it.");
+    lozrPlan.save(plan);
+    if (!plan.secret) { location.href = "plando.html?settings=" + encodeURIComponent(plan.settings !== null ? plan.settings : generateSettingsString()); return; }
+    if (plan.settings !== null) location.hash = "#" + plan.settings.replace(/%/g, "%25");
+    location.reload();
 }
 
 // "Make the seed" on plando.html comes here

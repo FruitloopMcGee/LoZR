@@ -1,4 +1,4 @@
-"""What a plan (plan.py) chooses about the world: bosses, minibosses, entrances and the dungeons' doors.
+"""What a plan (plan.py) chooses about the world: bosses, minibosses, entrances, the dungeons' doors, prices, hint texts...
 
 WorldSetup.randomize rolls the world as without a plan, and applies each choice right after its roll. So all that the plan leaves
 open stays the same whatever is chosen: a boss does not move the entrances, and the places keep what the plan has there.
@@ -8,9 +8,16 @@ A choice that does not fit raises ChoiceError. Lines in the plan file:
     Entrance:shop:d1            (the shop's door leads to Tail Cave, and back unless the settings have one-way doors)
     Door:D2-123-124:KEY         (OPEN, KEY, BOMB, NIGHTMARE: a doorway by its two rooms, doorrando.DOORWAYS, and the dungeon they are in.
                                 With Crossed doors they can be elsewhere in another world. The choice was for that dungeon, so then it is gone)
-    Mix:ALL:2, Mix:D3:1         (Crossed doors: other maps than the ones the seed rolled first)"""
+    Mix:ALL:2, Mix:D3:1         (Crossed doors: other maps than the ones the seed rolled first)
+    Shut:D2-120:YES             (a room that shuts until its enemies are beaten: doorrando.KILL_ROOMS)
+    Price:2A1-1:300, Price:TRACY:20
+    Cave:moblin_cave:WALL       (or OPEN: patches/bombcaves.py)
+    Bingo:13:KILL_A_WIZROBE     (a square, 1 to 25: patches/bingo.py)
+    Hint:1B6:The text           (what a statue or book says: HINTS)
+    Pool:HOOKSHOT:1             (one more of an item, or less: plan.py)"""
 import random
 import re
+import unicodedata
 
 from entranceInfo import ENTRANCE_INFO
 from locations.pot import DUNGEON_NAMES
@@ -20,6 +27,16 @@ BOSSES = ("MOLDORM", "GENIE", "SLIME_EYE", "ANGLER_FISH", "SLIME_EEL", "FACADE",
 ONLY_ONCE = (3, 6)  # (the game has room for one of each: patches/enemies.py)
 MINIBOSSES = ("ROLLING_BONES", "HINOX", "DODONGO", "CUE_BALL", "GHOMA", "SMASHER", "GRIM_CREEPER", "BLAINO", "AVALAUNCH", "GIANT_BUZZ_BLOB", "MOBLIN_KING", "ARMOS_KNIGHT")
 REPAIRS = 80        # how often two open entrances swap until every place can be reached
+# {text: (the rooms with a statue that says it, or a book's name)}. (From the game: 36:49FC, 36:4A24, and the signs' list)
+HINTS = {
+    0x1B6: (0x011,), 0x1B7: (0x035,), 0x1BA: (0x0A8,), 0x1B9: (0x0C6,), 0x1BB: (0x0DA,), 0x1BE: (0x0CF,), 0x1BD: (0x08F,), 0x1BC: (0x05D,), 0x22D: (0x01E,),
+    0x280: (0x103, 0x10A), 0x288: (0x104,), 0x281: (0x129,), 0x28A: (0x133,), 0x289: (0x12F,), 0x282: (0x154,), 0x28B: (0x140,), 0x28C: (0x147,),
+    0x283: (0x16F,), 0x284: (0x18A,), 0x28D: (0x19A,), 0x285: (0x1BB,), 0x28E: (0x1B6,), 0x28F: (0x1D7,), 0x286: (0x216,), 0x290: (0x21C,), 0x291: (0x204,),
+    0x287: (0x253,), 0x292: (0x245,), 0x293: (0x241,), 0x263: (0x308, 0x30F, 0x30A),
+    0x201: "Book 1", 0x203: "Book 2", 0x205: "Book 3", 0x207: "Book 4", 0x209: "Book 5", 0x20B: "Book 6", 0x267: "Color Dungeon book",
+}
+HINT_LENGTH = 160
+NO_CHANGE = ("KEY", "NIGHTMARE_KEY", "TRIFORCE", "BOSS_SOUL", "INSTRUMENT")  # their number belongs to the dungeons and the goal
 KINDS = {"OPEN": "open", "KEY": "key", "BOMB": "bomb", "NIGHTMARE": "nightmare"}
 
 
@@ -55,10 +72,11 @@ class Choices:
         """data: {"bosses": {"D2": "HOT_HEAD"}, "minibosses": {...}, "vanilla": {"D3": "YES"}, "entrances": {"shop": "d1"},
         "doors": {"D2-123-124": "KEY"}, "mix": {"ALL": 2, "D3": 1}}, all as in a plan file"""
         self.seed = seed or ""
-        for name in ("bosses", "minibosses", "vanilla", "entrances", "doors", "mix"):
+        for name in [*self.LINES.values(), "pool"]:
             setattr(self, name, dict((data or {}).get(name) or {}))
 
-    LINES = {"BOSS": "bosses", "MINIBOSS": "minibosses", "VANILLA": "vanilla", "ENTRANCE": "entrances", "DOOR": "doors", "MIX": "mix"}
+    LINES = {"BOSS": "bosses", "MINIBOSS": "minibosses", "VANILLA": "vanilla", "ENTRANCE": "entrances", "DOOR": "doors", "MIX": "mix",
+             "SHUT": "shut", "PRICE": "prices", "CAVE": "caves", "BINGO": "bingo", "HINT": "hints"}
 
     def readLine(self, entry_type, params):
         """A line of a plan file, in capitals. False: it is none of these"""
@@ -68,11 +86,13 @@ class Choices:
             what, value = map(str.strip, params.split(":", 1))
             if entry_type == "ENTRANCE":
                 what, value = what.lower(), value.lower()
-            getattr(self, self.LINES[entry_type])[what] = int(value) if entry_type == "MIX" and value.isdigit() else value
+            if entry_type == "CAVE":
+                what = what.lower()
+            getattr(self, self.LINES[entry_type])[what] = int(value) if entry_type in ("MIX", "PRICE") and value.isdigit() else value
         return True
 
     def __bool__(self):
-        return any(getattr(self, name) for name in self.LINES.values())
+        return any(getattr(self, name) for name in [*self.LINES.values(), "pool"])
 
     def _rnd(self, *what):
         return random.Random("plan %s %s" % (self.seed.strip().upper(), " ".join(map(str, what))))
@@ -125,6 +145,77 @@ class Choices:
                 raise ChoiceError("The plan has no miniboss %s:%s" % (name, miniboss))
             wanted[keys[name]] = miniboss
         mapping.update(_shuffled(mapping, wanted) if settings.miniboss == "shuffle" else wanted)
+
+    # ---- Bingo, prices, bombable caves, hint texts
+
+    def changeBingo(self, world_setup, settings):
+        if not self.bingo:
+            return
+        goals = world_setup.bingo_goals
+        if not goals or settings.overworld != "normal":
+            raise ChoiceError("There is no bingo board to choose from with these settings")
+        offered, chosen = bingoGoals(settings), {}
+        for square, name in self.bingo.items():
+            if not square.isdigit() or not 1 <= int(square) <= 25 or name not in offered:
+                raise ChoiceError("The bingo board can't have %s with these settings" % name.replace("_", " ").lower())
+            if name in list(chosen.values()):
+                raise ChoiceError("The bingo board has a goal twice")
+            chosen[int(square) - 1] = name
+        goals = list(goals)
+        for square, name in chosen.items():
+            before = goals[square]
+            goals[square] = offered[name]
+            for n, goal in enumerate(goals):  # (the same goal, or one of its kind, makes way for the one that was there)
+                if n != square and n not in chosen and (goalName(goal) == name or goal.group and goal.group == goals[square].group):
+                    goals[n] = before
+                    break
+        world_setup.bingo_goals = goals
+
+    def changePrices(self, world_setup, settings):
+        if not self.prices:
+            return
+        from patches.shop import SHOP_ROOMS
+        if settings.overworld not in ("normal", "nodungeons"):
+            raise ChoiceError("Prices can only be chosen in the normal overworld")
+        prices = world_setup.shop_prices or {room: [200, 980] if settings.shopsanity == "" else [100, 200] for room in SHOP_ROOMS}  # (logic/overworld.py)
+        for name, price in self.prices.items():
+            shop = re.fullmatch(r"([0-9A-F]{3})-([12])", name)
+            if not isinstance(price, int) or not 0 <= price <= 999 or name == "TRACY" and not 1 <= price <= 99:
+                raise ChoiceError("A price is 0 to 999 rupees, Crazy Tracy's 1 to 99")
+            if name == "TRACY":
+                world_setup.medicine_price = price
+            elif shop and int(shop[1], 16) in prices:
+                prices[int(shop[1], 16)][int(shop[2]) - 1] = price
+                world_setup.shop_prices = prices
+            else:
+                raise ChoiceError("The plan has no shop %s" % name)
+
+    def changeCaves(self, world_setup, settings):
+        if not self.caves:
+            return
+        from patches import bombcaves
+        if settings.overworld not in ("normal", "nodungeons"):
+            raise ChoiceError("Bombable caves need the normal overworld")
+        walls = set(bombcaves.GAME if world_setup.bomb_caves is None else world_setup.bomb_caves)
+        wanted = {name for name, what in self.caves.items() if what == "WALL"}
+        if not set(self.caves) <= set(bombcaves.CAVES):
+            raise ChoiceError("The plan has a cave that can't be a wall")
+        rooms = [bombcaves.CAVES[name][0] for name in wanted]
+        if len(set(rooms)) < len(rooms):
+            raise ChoiceError("Only one cave on a screen can be a bomb wall")
+        world_setup.bomb_caves = wanted | {name for name in walls if name not in self.caves and bombcaves.CAVES[name][0] not in rooms}
+
+    def hintTexts(self):
+        """{text number: text}"""
+        result = {}
+        for name, text in self.hints.items():
+            number = int(name, 16) if re.fullmatch(r"[0-9A-F]{3}", name) else None
+            if number not in HINTS:
+                raise ChoiceError("The plan has no hint %s" % name)
+            text = cleanText(text)
+            if text:
+                result[number] = text
+        return result
 
     # ---- Entrances
 
@@ -217,7 +308,7 @@ class Choices:
                 if not world_setup.doors or number not in world_setup.doors.links or settings.crossdoors != "contained":
                     raise ChoiceError("%s can't be mixed alone with these settings" % DUNGEON_NAMES[number])
                 world_setup.doors = doorrando.mixAgain(self._rnd("mix", self.mix.get("ALL", 0), name, times), settings, world_setup.doors, number, fits)
-        if not self.doors:
+        if not self.doors and not self.shut:
             return
         if settings.overworld not in ("normal", "dungeonchain"):
             raise ChoiceError("The doors of dungeons need the normal overworld or Dungeon chain")
@@ -230,11 +321,20 @@ class Choices:
             wanted[where] = KINDS[kind]
             if not now.isThere(*where) or now.now(where[0], int(rooms[2], 16)) != int(rooms[1]):
                 gone.append(name)
+        shut = {}
+        for name, value in self.shut.items():
+            room = re.fullmatch(r"D([0-8])-([0-3][0-9A-F]{2})", name)
+            home = next((home for home, some in doorrando.KILL_ROOMS.items() if room and int(room[2], 16) in some), None)
+            if home is None or value not in ("YES", "NO"):
+                raise ChoiceError("The plan has no room %s:%s that can shut" % (name, value))
+            shut[int(room[2], 16)] = value == "YES"
+            if now.now(home, int(room[2], 16)) != int(room[1]):
+                gone.append(name)
         if gone:
             error = ChoiceError("Doors you chose are not in their dungeon any more. Open the plan in the plando maker again")
             error.gone = gone
             raise error
-        world_setup.doors = doorrando.chooseDoors(lambda *what: self._rnd("doors", *what), settings, world_setup.doors, wanted, dungeons, fits)
+        world_setup.doors = doorrando.chooseDoors(lambda *what: self._rnd("doors", *what), settings, world_setup.doors, wanted, shut, dungeons, fits)
 
 
 def entranceChoices(settings, mapping):
@@ -248,3 +348,41 @@ def entranceChoices(settings, mapping):
     # (Link's house is the start: the door that leads to it stays, and so does the one of the house itself)
     return [name for name in names if mapping.get(name) != "start_house:inside"], \
         [name for name in names if mapping.get(name + ":inside") != "start_house"]
+
+
+def goalName(goal):
+    """A bingo goal's name in a plan"""
+    return re.sub(r"[^A-Z0-9]+", "_", goal.description.upper()).strip("_")
+
+
+def bingoGoals(settings):
+    """{name: goal} that a board with these settings can have"""
+    from patches import bingo
+    unfit = bingo.unfitGoals(settings)
+    goals = [goal for goal in bingo.BINGO_GOALS if goal not in unfit] + [bingo.ClearGoal(dungeon, settings) for dungeon in bingo.DUNGEONS]
+    return {goalName(goal): goal for goal in goals}
+
+
+def poolChoices(pool):
+    """The items whose number can be changed, those that are not in the pool too"""
+    from locations.items import SWORD, SHIELD, POWER_BRACELET, FEATHER, PEGASUS_BOOTS, HOOKSHOT, BOW, BOMB, MAGIC_POWDER, MAGIC_ROD, BOOMERANG, FLIPPERS, SHOVEL, OCARINA, \
+        TOADSTOOL, HEART_PIECE, HEART_CONTAINER, RED_TUNIC, BLUE_TUNIC, MEDICINE, SEASHELL, MAX_BOMBS_UPGRADE, MAX_ARROWS_UPGRADE, MAX_POWDER_UPGRADE, \
+        RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500, MESSAGE, GEL
+    more = (SWORD, SHIELD, POWER_BRACELET, FEATHER, PEGASUS_BOOTS, HOOKSHOT, BOW, BOMB, MAGIC_POWDER, MAGIC_ROD, BOOMERANG, FLIPPERS, SHOVEL, OCARINA, TOADSTOOL, HEART_PIECE,
+            HEART_CONTAINER, RED_TUNIC, BLUE_TUNIC, MEDICINE, SEASHELL, MAX_BOMBS_UPGRADE, MAX_ARROWS_UPGRADE, MAX_POWDER_UPGRADE, RUPEES_20, RUPEES_50, RUPEES_100, RUPEES_200, RUPEES_500, MESSAGE, GEL)
+    left_out = {SWORD, HEART_PIECE, HEART_CONTAINER, SEASHELL}  # (not in the pool: the settings are without them)
+    more = [item for item in more if item not in left_out]
+    return [item for item in dict.fromkeys([*pool, *more]) if not item.startswith(NO_CHANGE)]
+
+
+def cleanText(text):
+    """A hint text with only what the game can write (patches/font.py), and no word longer than a line"""
+    from patches import font
+    text = text.translate({0x2018: "'", 0x2019: "'", 0x201C: '"', 0x201D: '"', 0x2013: "-", 0x2014: "-", 0x2026: "..."})
+    text = re.sub(re.escape(font.NAME), font.NAME, text, flags=re.IGNORECASE)
+    result = []
+    for c in unicodedata.normalize("NFC", text):
+        if not font.canWrite(c):
+            c = "".join(d for d in unicodedata.normalize("NFKD", c) if font.canWrite(d)) or " "
+        result.append(c)
+    return " ".join(word[n:n + 16] for word in "".join(result).split() for n in range(0, len(word), 16))[:HINT_LENGTH].strip()
