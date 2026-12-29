@@ -1378,6 +1378,47 @@ var options =
   ]
  },
  {
+  "key": "insane",
+  "category": "Entrances",
+  "short_key": "_v",
+  "label": "Insane Mode (test)",
+  "description": "Random bosses and minibosses in ordinary dungeon rooms. The doors stay shut until you win, and the bosses hold an item. The minibosses of the dungeons are random too. The boss before each instrument stays, unless Boss shuffle is on.\n[Random] Each dungeon has its own amount, from none to many.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "rare",
+    "short": "r",
+    "label": "Rare"
+   },
+   {
+    "key": "common",
+    "short": "c",
+    "label": "Common"
+   },
+   {
+    "key": "many",
+    "short": "m",
+    "label": "Many"
+   },
+   {
+    "key": "random",
+    "short": "a",
+    "label": "Random"
+   }
+  ],
+  "visible_if": [
+   "crossdoors",
+   "contained",
+   "stairs"
+  ]
+ },
+ {
   "key": "entranceshuffle",
   "category": "Entrances",
   "short_key": "E",

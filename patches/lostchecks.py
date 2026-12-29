@@ -25,6 +25,9 @@ CODE = """
     jp   EntityGone             ; $4000
     jp   EnemyDrop              ; $4003
     jp   EnemyHeir              ; $4006
+#IF BOSS_FIGHTS
+    jp   FightItem              ; $4009
+#ENDIF
 
 LOST_MAP := $CC00               ; (scratch: the game clears this memory at every door) $A0 bytes, a cell each ($11 + YX, as
                                 ; wRoomObjects): 0: Link can walk there and the fill has not been there yet
@@ -159,6 +162,26 @@ EntityGone:
 .place:
     call Place
     jr   Back
+
+#IF BOSS_FIGHTS
+; bc: the number of the check a boss held (patches/bossfights.py), e, d: X and Y where he was
+FightItem:
+    ld   a, e
+    ld   [LOST_X], a
+    ld   a, d
+    ld   [LOST_Y], a
+    ld   a, $01
+    ld   [LOST_LIVE], a
+    ld   [LOST_NOT], a          ; (no cell: on the nearest floor Link can walk to, not just any floor: there is some outside the walls)
+    xor  a
+    ld   [LOST_AGAIN], a
+    call Far                    ; PotSpawnAt
+    db   POT_BANK, $06
+    ld   a, h
+    and  a
+    ret  z
+    jp   Place
+#ENDIF
 
 ; Entity bc: where it is (Place). Keeps bc, de
 Note:

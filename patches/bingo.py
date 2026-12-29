@@ -912,6 +912,11 @@ def withCrossedDoors(goals, options, rooms):
     return goals and [ClearGoal(goal.description[len("Get every item in "):], options, rooms) if goal.group == "clear" else goal for goal in goals]
 
 
+def withEnemies(goals, pots, enemies):
+    """The board (or None) once other enemies hold a check (Insane Mode)"""
+    return goals and [DropGoal(pots, enemies) if goal.group == "drops" and enemies else goal for goal in goals]
+
+
 BINGO_GOALS = [
     InventoryGoal(BOOMERANG),
     InventoryGoal(HOOKSHOT),

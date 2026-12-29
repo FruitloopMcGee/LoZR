@@ -1,6 +1,8 @@
 """Door rando (doorrando.py) in the logic. Tail Cave has its rooms written out (logic/dungeon1.py). The others take their own logic as
 it is (logic/dungeon2.py...) and cut it (logic/doors2.py...) at the doorways that can be another one: Cut.split makes two places of one that spans rooms
 such a doorway is between, Cut.way puts the seed's door there. With the game's own doors all is as in the dungeon's own logic."""
+import copy
+import itertools
 import re
 
 import doorrando
@@ -21,12 +23,45 @@ def need(*requirements):
     return AND(*requirements) if len(requirements) > 1 else requirements[0] if requirements else None
 
 
+class Beaten:
+    """Insane Mode: what beating enemies takes in a dungeon's logic, so that Cut finds it: in a room with a fight (Doors.fights) they are gone"""
+    def __init__(self, requirement):
+        self.requirement = requirement
+
+    def __repr__(self):
+        return repr(self.requirement)
+
+    def test(self, inventory):
+        return self.requirement in inventory if isinstance(self.requirement, str) else self.requirement.test(inventory)
+
+
+def markEnemies(r, world_setup):
+    """The requirements for a dungeon's logic: with fights, each enemy's is Beaten"""
+    if not getattr(world_setup, "doors", None) or not world_setup.doors.fights:
+        return r
+    r = copy.copy(r)
+    for name in ("enemy_requirements", "miniboss_requirements"):
+        setattr(r, name, {enemy: Beaten(requirement) for enemy, requirement in getattr(r, name).items()})
+    return r
+
+
+def unmarked(requirement, gone):
+    """It without Beaten: these enemies are gone, or are as they were"""
+    if isinstance(requirement, Beaten):
+        return True if gone else requirement.requirement
+    if isinstance(requirement, (AND, OR)):
+        items = requirement._AND__items if isinstance(requirement, AND) else requirement._OR__items
+        return type(requirement)(*items, *(unmarked(child, gone) for child in requirement._children()))
+    return requirement
+
+
 class Cut:
     original = False  # (tests: the key counts of the dungeon's own logic)
 
     def __init__(self, dungeon, number, options, world_setup, r):
         self.dungeon, self.number, self.doors, self.r, self.options = dungeon, number, world_setup.doors, r, options
         self.world_setup = world_setup
+        self.at = {}      # {place: its room} (apart)
         self.doorways = doorrando.DOORWAYS[number]
         self.places = {}  # name, or the nameId of a check in it ("0x120"): its Location
         todo, seen = [dungeon.entrance], {dungeon.entrance}
@@ -90,6 +125,7 @@ class Cut:
         for place in self.places.values():
             if place not in at:
                 at[place] = next(item.room for item in place.items if item.room is not None)
+        self.at.update(at)
         stays = {frozenset((self[one[2]], self[other[2]])) for _, one, other in module.STAIRS}
         stays |= {frozenset((self[name], self.dungeon.entrance)) for name in module.TO_ENTRANCE}
         for place, room in at.items():
@@ -119,8 +155,12 @@ class Cut:
             self.passes.append((a, b, self[first], self[second], requirement, puzzle))
             return
         kind = self.doors.kindAt(self.number, a, *doorway)
+        shut = self.doors.shut(self.number, a, *doorway)
+        if a in self.doors.fights:  # (what its enemies kept shut, too: the fight does)
+            shut = shut or repr(requirement) != repr(unmarked(requirement, True)) or kind == OPEN and repr(puzzle) != repr(unmarked(puzzle, True))
+            requirement, puzzle = (None if rest is True else rest for rest in (unmarked(requirement, True), unmarked(puzzle, True)))
         requirement = need(requirement, self.r.bomb_wall if kind == BOMBABLE else None, puzzle if kind == OPEN else None,
-                           self.kills[a] if self.doors.shut(self.number, a, *doorway) else None)
+                           None if not shut else self.fight(a) if a in self.doors.fights else self.kills[a])
         if self.doors.moves(self.number, *doorway):  # (those that are walls in this seed too: Leads looks at others with the same cut)
             assert self.arrive.setdefault((b, a), self[second]) is self[second], "two places at one doorway"
             self.moved.append((a, b, self[first], requirement))
@@ -135,6 +175,35 @@ class Cut:
             self.locks.append((doorway, self[first], self[second], requirement, keys))
         else:
             self[first].connect(self[second], requirement, back=False)
+
+    def fight(self, room):
+        """What the boss or miniboss in this room takes (Insane Mode)"""
+        return self.r.fight_requirements[self.doors.fights[room]]
+
+    def __fights(self):
+        """Insane Mode: all that is in a room with a fight, and each way in it, takes the fight (and nothing its own enemies took). What parted such a
+        room is gone (fights.py ROOMS): its places lead to each other"""
+        from logic.crossed import _places
+        rooms = {place: {room} for place, room in self.at.items()}
+        for room, places in self.room_places.items():
+            for place in places:
+                rooms.setdefault(place, set()).add(room)
+
+        for room in self.doors.fights:
+            for place, other in itertools.combinations(self.room_places.get(room, ()), 2):
+                place.connect(other)
+
+        def takes(place, requirement, other):
+            fights = sorted(room for room in rooms.get(place, ()) if room in self.doors.fights) or \
+                [item.room for item in other.items if item.room in self.doors.fights]
+            requirement = unmarked(requirement, bool(fights))
+            return need(*(self.fight(room) for room in dict.fromkeys(fights)), None if requirement is True else requirement)
+
+        for place in _places(self):
+            place.connections[:] = [(other, takes(place, requirement, other)) for other, requirement in place.connections]
+        self.moved = [(a, b, place, unmarked(requirement, False)) for a, b, place, requirement in self.moved]  # (through has the fights' there)
+        self.locks = [(which, place, other, takes(place, requirement, other), keys) for which, place, other, requirement, keys in self.locks]
+        self.stairs = [tuple(unmarked(requirement, False) for requirement in both) for both in self.stairs]
 
     def room(self, room, *names):
         """The room is these places (way and through say it for theirs)"""
@@ -158,6 +227,8 @@ class Cut:
             for passage, _, _ in stairs:
                 for room in passage or ():
                     self.room_places.pop(room, None)  # (join has them at the ends they have now)
+            if self.doors.fights:
+                self.__fights()
             return
         for place in seen_places(self.dungeon.entrance, self.number):
             self.noLocks(place)
@@ -276,7 +347,7 @@ def keysFit(options, world_setup):
     def build(number, doors, r=r):
         before, world_setup.doors = world_setup.doors, doors
         try:
-            return dungeons[number](options, world_setup, patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), number))
+            return dungeons[number](options, world_setup, markEnemies(patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), number), world_setup))
         finally:
             world_setup.doors = before
 

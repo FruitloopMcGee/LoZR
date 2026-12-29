@@ -381,10 +381,12 @@ class RequirementsSettings:
             "NIGHTMARE_GANON": AND(SWORD, PEGASUS_BOOTS),
             "NIGHTMARE_LANMOLA": OR(SWORD, BOW),
         }
+        without_souls = dict(self.boss_requirements)
         if getattr(options, "bosssouls", False):
             # Boss souls: the boss's door only opens with its soul (by boss: boss 0, D1's Moldorm, is BOSS_SOUL1)
             for boss in range(8):
                 self.boss_requirements[boss] = AND(self.boss_requirements[boss], "BOSS_SOUL%d" % (boss + 1))
+        with_souls = dict(self.boss_requirements)
         self.miniboss_requirements = {
             "ROLLING_BONES":     self.attack_hookshot,
             "HINOX":             self.attack_hookshot,
@@ -552,6 +554,10 @@ class RequirementsSettings:
             self.enemy_requirements["SHADOW_DETHL"] = OR(BOMB, BOW, BOOMERANG, self.sword_beam) # use bombs or L2 sword beams to damage dethl
             self.enemy_requirements["BUZZ_BLOB"] = OR(BOMB, BOW, MAGIC_ROD, BOOMERANG, self.sword_beam) # use sword beams to damage buzz blob
         
+        # Insane Mode: a boss or miniboss in an ordinary room (fights.py). Bosses are there without their souls
+        self.fight_requirements = {**self.miniboss_requirements, **{boss: without_souls[boss] if requirement is with_souls[boss] else requirement
+                                                                    for boss, requirement in self.boss_requirements.items() if isinstance(boss, int)}}
+
         # Silver arrows for the Nightmare: its last form (Dethl) cannot be hurt without them (patches/swords.py)
         if getattr(options, "silverarrows", "") and getattr(options, "silvernightmare", False):
             self.enemy_requirements["SHADOW_DETHL"] = AND(self.enemy_requirements["SHADOW_DETHL"], SILVER_ARROWS)

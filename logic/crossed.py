@@ -9,6 +9,7 @@ import re
 
 import doorrando
 from checkMetadata import CheckMetadata
+from locations.bossFight import BossFight
 from locations.keyLocation import KeyLocation
 from locations.pot import DUNGEON_NAMES
 from logic import enemies, pots
@@ -216,12 +217,18 @@ def _dungeonsNow(cuts, home, doors):
 
 def addSpots(dungeon_obj, number, world_setup, r, requirements):
     """Pot and enemy sanity in a crossed dungeon: those of the rooms that are in it now. requirements(dungeon): with its enemy swaps, which
-    stay with the rooms"""
+    stay with the rooms. And the bosses with an item (Insane Mode, fights.py)"""
+    from patches.bossfights import bossItems
     now = world_setup.doors.rooms
     pots.addDungeonPots(dungeon_obj, number, [pot[:4] + (now.get(pot[0], pot[4]),) + pot[5:] for pot in world_setup.pots], r)
     for home in world_setup.doors.links:
         enemies.addDungeonEnemies(dungeon_obj, number, [enemy[:5] + (number,) + enemy[6:] for enemy in world_setup.enemies
                                                         if enemy[5] == home and now[enemy[0]] == number], requirements(home))
+    for room, boss, index in bossItems(world_setup):
+        if now[room] == number:
+            place = Location(dungeon=number).add(BossFight(room, boss, index, number))
+            for at in dict.fromkeys(dungeon_obj.room_places[room]):
+                at.connect(place, r.fight_requirements[boss], back=False)
 
 
 NEVER = ()

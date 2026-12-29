@@ -1386,7 +1386,7 @@ THANKS = (
      "Noelle-Holiday", "PK Kim", "Rebecca", "Spikey-Valentine", "Swordy", "Techokami", "Thunder Wool", "WildCard78", "Zero Meaning"),
 )
 KINDS = (
-    ("Chests", ("Chest", "DungeonChest")), ("Pots, bushes", ("Pot",)), ("Enemies", ("EnemyDrop",)), ("Trees", ("tree",)),
+    ("Chests", ("Chest", "DungeonChest")), ("Pots, bushes", ("Pot",)), ("Enemies", ("EnemyDrop", "BossFight")), ("Trees", ("tree",)),
     ("Shops", ("ShopItem",)), ("Trades", ("TradeSequenceItem",)), ("Owl statues", ("OwlStatue",)),
 )
 TIME, NUMBER, HEARTS, DIGITS, BYTE, CHECKS, PAIR, YES = range(1, 9)

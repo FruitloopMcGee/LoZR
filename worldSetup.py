@@ -248,11 +248,18 @@ class WorldSetup:
                     values.remove(value)
             if settings.heartcontainers:
                 self.boss_mapping += [8]
-        if settings.miniboss != "default":
+        if settings.miniboss != "default" or settings.insane:  # (Insane Mode: the dungeons' own are random too, for bingo shuffled)
             values = [name for name in self.miniboss_mapping.values()]
-            for key in self.miniboss_mapping.keys():
+            keys = list(self.miniboss_mapping)
+            miniboss = settings.miniboss
+            if miniboss == "default":
+                keys = [key for key in keys if key not in ("moblin_cave", "armos_temple")]
+                miniboss = "random"
+                if settings.goal.startswith("bingo") or settings.goal == "mix" and settings.mix_bingo:
+                    values, miniboss = [self.miniboss_mapping[key] for key in keys], "shuffle"
+            for key in keys:
                 self.miniboss_mapping[key] = rnd.choice(values)
-                if settings.miniboss == 'shuffle':
+                if miniboss == 'shuffle':
                     values.remove(self.miniboss_mapping[key])
 
         self.pots = pickPots(settings, rnd)
@@ -317,6 +324,14 @@ class WorldSetup:
                 self.doors = doorrando.pick(rnd, settings, [dungeon for dungeon in self.dungeon_chain if isinstance(dungeon, int)], fits)
             if self.doors.rooms:
                 self.bingo_goals = bingo.withCrossedDoors(self.bingo_goals, settings, self.doors.rooms)
+            if self.doors.fights:
+                self._dropEnemies()
+
+    def _dropEnemies(self):
+        """Insane Mode: no enemy in a room with a fight has a check (it goes for the fight)"""
+        left = [enemy for enemy in self.enemies if enemy[0] not in self.doors.fights]
+        self.enemies = [(*enemy[:4], len(self.pots) + n, *enemy[5:]) for n, enemy in enumerate(left)]
+        self.bingo_goals = bingo.withEnemies(self.bingo_goals, self.pots, self.enemies)
 
     def _buildDungeonChain(self, settings, rnd):
         chainlength = int(settings.dungeonchainlength)

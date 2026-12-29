@@ -11,6 +11,7 @@ map on the pause screen: patches/crossed.py. The free camera stops at the doorwa
 import binascii
 
 import doorrando
+import fights
 from assembler import ASM
 from doorrando import DOORWAYS, DUNGEONS, KILL_ROOMS, ONLY_CROSSED, OPEN, KEY
 from logic.doorkinds import ALL_KINDS, BOMBABLE, NIGHTMARE
@@ -292,7 +293,9 @@ def addDoors(rom, doors):
                 around = kind in (KEY, NIGHTMARE) and not as_game and not other_opening and not _walled(rom, room, side, at)
                 # (the Color Dungeon has a lock and a bomb wall on one side only: a crossed dungeon can have another room there)
                 half = doors.links and kind in (KEY, BOMBABLE) and not _hasDoor(rom, room, side, kind)
-                if kind != original.kinds[dungeon][n] or shut != was or across and not shut and not puzzle or around or half:
+                # (CUTS has an open doorway in the lower side of 0x1CB, which shuts in the game)
+                fight = shut and room in doors.fights and not _hasShutter(rom, room, side)
+                if kind != original.kinds[dungeon][n] or shut != was or across and not shut and not puzzle or around or half or fight:
                     floor = [tile for r, *tile in floors[a, b] if r == room] if (a, b) in floors else ()
                     # (beating all enemies is a puzzle too in a room that is none of KILL_ROOMS)
                     puzzle = _setDoor(rom, room, side, at, "shutter" if shut else kind, other_opening, floor) and \
@@ -453,7 +456,8 @@ def readDoors(rom):
             stairs[dungeon] = words(2 * len(DUNGEONS[dungeon].STAIRS))
         import patches.stairs
         new_stairs = patches.stairs.readStairs(rom)
-    return doorrando.Doors(kinds, kill_rooms, links, layouts, stairs, new_stairs)
+    import patches.fights
+    return doorrando.Doors(kinds, kill_rooms, links, layouts, stairs, new_stairs, patches.fights.readFights(rom))
 
 
 SIDES = {"h": ("right", "left"), "v": ("lower", "upper")}
@@ -482,6 +486,10 @@ def spoilerLines(rom):
             home, room, other = doorway
             there = doors.across(home, room, other)
             lines.append("Nightmare door: %s, room %03X <-> room %03X" % (DUNGEON_NAMES[dungeon], room, there[0]))
+    for dungeon in doors.layouts if doors else ():
+        here = ["%s (room %03X)" % (fights.title(name), room) for room, name in sorted(doors.fights.items()) if doors.rooms[room] == dungeon]
+        if here:
+            lines.append("Fights: %s, %s" % (DUNGEON_NAMES[dungeon], ", ".join(here)))
     for passage, (_, first, *_), (_, second, *_) in doors.stairways() if doors else ():
         name = DUNGEON_NAMES[doors.rooms[first]]
         other = "" if doors.rooms[second] == doors.rooms[first] else " (%s)" % DUNGEON_NAMES[doors.rooms[second]]

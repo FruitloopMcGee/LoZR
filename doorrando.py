@@ -6,6 +6,7 @@ patches/doors.py puts it in the ROM (and reads it back, for the tracker).
 """
 
 import crossed
+import fights
 import logic.doors0, logic.doors1, logic.doors2, logic.doors3, logic.doors4, logic.doors5, logic.doors6, logic.doors7, logic.doors8
 from locations.items import KEYRING_SIZE
 from logic.doorkinds import OPEN, KEY, KINDS, NIGHTMARE
@@ -76,7 +77,7 @@ def stairways(dungeons):
 
 class Doors:
     """Where it takes a dungeon, a room and the room behind its doorway in the game: they are of that dungeon in the game too"""
-    def __init__(self, kinds, kill_rooms, links=None, layouts=None, stairs=None, new_stairs=None):
+    def __init__(self, kinds, kill_rooms, links=None, layouts=None, stairs=None, new_stairs=None, fights=None):
         self.kinds = kinds            # {dungeon: a kind for each of DOORWAYS (what its first room has there: see links)}
         self.kill_rooms = kill_rooms  # {dungeon: [room]}
         self.links = links or {}      # Crossed doors: {dungeon: [n]}: the first room of a doorway of MOVES leads to the second of linked(...)[n]
@@ -90,6 +91,7 @@ class Doors:
                         self.rooms.setdefault(room, self.rooms[there])
         self.stairs = stairs or {}    # and {dungeon: [n]}: which ends its STAIRS have now, two each: numbers in the list of all ends (stairways)
         self.new_stairs = new_stairs or []  # and stairs that the game does not have: [((room, x, y) of those that go down, of those that go up)]
+        self.fights = fights or {}    # and with Insane Mode {room: the boss or miniboss in it} (fights.py): it shuts as one of kill_rooms, which it need not be
         self.__to, self.__from = {}, {}
         if self.links:
             moves = linked(sorted(self.links))
@@ -147,7 +149,7 @@ class Doors:
     def shut(self, dungeon, room, a, b):
         """Does this open doorway shut behind Link in the room, one of its two, until it is cleared?"""
         dungeon = HOME[room]
-        return room in self.kill_rooms[dungeon] and not self.walled(dungeon, room, b if room == a else a) and self.kindAt(dungeon, room, a, b) == OPEN
+        return (room in self.kill_rooms[dungeon] or room in self.fights) and not self.walled(dungeon, room, b if room == a else a) and self.kindAt(dungeon, room, a, b) == OPEN
 
     def stairways(self):
         """Crossed doors: as the function stairways, with the ends each has now"""
@@ -202,10 +204,11 @@ def crossing(settings, dungeons):
 
 def pick(rnd, settings, dungeons=tuple(range(9)), fits=lambda dungeon, doors: True):
     """fits: can these doors of the dungeon be used? (logic/doors.py keysFit, with leads and crossed: for crossed dungeons)"""
-    kinds, kill_rooms, links, layouts, stairs, new_stairs = {}, {}, {}, {}, {}, []
+    kinds, kill_rooms, links, layouts, stairs, new_stairs, fights_ = {}, {}, {}, {}, {}, [], {}
     if crossing(settings, dungeons):
         doors = _pickCrossed(rnd, settings, crossing(settings, dungeons), fits)
         kinds, kill_rooms, links, layouts, stairs, new_stairs = doors.kinds, doors.kill_rooms, doors.links, doors.layouts, doors.stairs, doors.new_stairs
+        fights_ = doors.fights
     for dungeon in DOORWAYS:
         if dungeon not in dungeons or not settings.doorrando or dungeon in links:
             continue
@@ -215,7 +218,7 @@ def pick(rnd, settings, dungeons=tuple(range(9)), fits=lambda dungeon, doors: Tr
                 if settings.nightmare_keys != "removed":  # (then every nightmare door is open)
                     _pickNightmare(rnd, dungeon, Doors({dungeon: kinds[dungeon]}, {dungeon: kill_rooms[dungeon]}), lambda doors: fits(dungeon, doors))
                 break
-    return Doors(kinds, kill_rooms, links, layouts, stairs, new_stairs)
+    return Doors(kinds, kill_rooms, links, layouts, stairs, new_stairs, fights_)
 
 
 def _pickCrossed(rnd, settings, dungeons, fits):
@@ -232,13 +235,17 @@ def _pickCrossed(rnd, settings, dungeons, fits):
         shut = {room for plan in plans for room in plan.shut}
         for dungeon in dungeons:  # (without door rando: those of the game)
             kill_rooms[dungeon] = [room for room in KILL_ROOMS[dungeon] if room in shut] if settings.doorrando else list(ORIGINAL_KILL_ROOMS[dungeon])
-        doors = Doors(kinds, kill_rooms, *crossed.parts(plans, dungeons))
-        if fits.crossed(doors):  # (as the logic itself has it: hardly ever another answer)
-            return doors
+        parts = crossed.parts(plans, dungeons)
+        for _ in range(FIGHT_TRIES if settings.insane else 1):
+            fights_ = fights.pick(rnd, settings.insane, plans) if settings.insane else {}
+            doors = Doors(kinds, kill_rooms, *parts, fights_)
+            if fits.crossed(doors):  # (as the logic itself has it: hardly ever another answer. But a fight can open a way in its room: leads know nothing of that)
+                return doors
     raise Error("No dungeon maps fit these settings")  # (another roll, as when items find no place: never a seed without crossed doors in silence)
 
 
 KIND_TRIES = 12         # doors for one map of a crossed dungeon, before it gets another map
+FIGHT_TRIES = 6         # fights for one map
 NIGHTMARE_TRIES = 8, 4  # places for the nightmare door (the second: in crossed dungeons)
 
 

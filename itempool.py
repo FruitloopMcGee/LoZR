@@ -1,3 +1,4 @@
+from locations.bossFight import BossFight
 from locations.items import *
 from logic.requirements import rupeeCost
 import patches.traps
@@ -269,6 +270,8 @@ class ItemPool:
         for n in range(len(logic.world_setup.pots)):
             self.add(fillers[n % len(fillers)])
         for n in range(len(logic.world_setup.enemies)):  # and for each enemy with a check (logic/enemies.py)
+            self.add(fillers[n % len(fillers)])
+        for n in range(sum(type(spot) is BossFight for spot in logic.iteminfo_list)):  # and for each boss in an ordinary room (Insane Mode)
             self.add(fillers[n % len(fillers)])
         for spot in logic.iteminfo_list:  # and the marks of their dungeons' checks (a pot reached once all are)
             if "_POT_CLEAR" in spot.nameId:

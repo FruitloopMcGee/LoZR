@@ -32,6 +32,8 @@ import patches.bootsbreak
 import patches.swordpots
 import patches.pausescreen
 import patches.bosssouls
+import patches.bossfights
+import patches.fights
 import patches.bossdoors
 import patches.swords
 import patches.dungeon
@@ -143,7 +145,9 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     assembler.const("HEARTS_HEAL", 12 if settings.hardmode == "oracle" else 24)  # (8 a heart; half in Oracle, as its drops)
     assembler.const("SWORD_MAX_LEVEL", 4 if settings.swords4 else 2)
     mix = settings.goal == "mix"
-    assembler.const("POT_CHECKS", 1 if logic.world_setup.pots or logic.world_setup.enemies else 0)  # patches/pots.py
+    fights = logic.world_setup.doors.fights if logic.world_setup.doors else {}
+    assembler.const("BOSS_FIGHTS", 1 if fights else 0)  # patches/bossfights.py
+    assembler.const("POT_CHECKS", 1 if logic.world_setup.pots or logic.world_setup.enemies or fights else 0)  # patches/pots.py
     assembler.const("ENEMY_CHECKS", 1 if logic.world_setup.enemies else 0)  # patches/enemydrops.py
     enemy_draw = settings.enemycolor != "off" or settings.enemymarker != "none"
     assembler.const("ENEMY_DRAW", 1 if logic.world_setup.enemies and enemy_draw else 0)  # (the glow, the marker)
@@ -456,10 +460,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     spots = list(world_setup.pots or [])
     if trees and settings.treecolor != "off":
         spots += patches.trees.seashellTrees(logic.iteminfo_list)
-    if world_setup.pots or world_setup.enemies:
+    if world_setup.pots or world_setup.enemies or fights:
         patches.pots.addPots(rom, spots, settings.nothing)  # pot sanity (and the enemies' items: patches/enemydrops.py)
     if settings.nothing:
-        patches.nothing.addNothing(rom, settings, world_setup.pots or world_setup.enemies)
+        patches.nothing.addNothing(rom, settings, world_setup.pots or world_setup.enemies or fights)
 
     # Patch the generated logic into the rom
     patches.chest.setMultiChest(rom, world_setup.multichest)
@@ -525,8 +529,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)
         marker = "question" if settings.mysteryitems and settings.enemymarker == "item" else settings.enemymarker
         patches.enemydrops.addEnemyDrops(rom, patches.doors.movedEnemies(logic.world_setup.doors, logic.world_setup.enemies), settings.enemycolor, marker, bool(settings.traps))
-    if logic.world_setup.pots or logic.world_setup.enemies:
+    if logic.world_setup.pots or logic.world_setup.enemies or fights:
         patches.lostchecks.addLostChecks(rom, bool(logic.world_setup.enemies), settings.freecamera)
+    if fights:  # (after the enemies are placed)
+        patches.fights.addFights(rom, world_setup)
     if args.doubletrouble:
         patches.enemies.doubleTrouble(rom)
     if settings.music == 'msu':  # after the enemies are placed: the caves without enemies

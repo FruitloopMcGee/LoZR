@@ -100,6 +100,8 @@ def addBank3E(rom, seed, settings):
     global ITEM_SPRITE_TABLES  # patches/enemydrops.py (the item marker)
     ITEM_SPRITE_TABLES = {name: asm.getLabel(name)[0] for name in (
         "ItemSpriteTable", "LargeItemSpriteTable", "ItemMessageTable", "WalletSprites")}
+    global POT_SESSION  # patches/bossfights.py
+    POT_SESSION = next((address for name, address, bank in asm.getLabels() if name.upper() == "POTSESSION"), None)
     global RUPEE_COLOR_TABLE  # patches/rupees.py
     RUPEE_COLOR_TABLE = asm.getLabel("RupeeColorTable")[0]
     # (every item has its message: dialogue 0 is Tarin's "Whoa, boy!", what an entry left out would say)
