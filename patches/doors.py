@@ -21,8 +21,8 @@ from roomEditor import RoomEditor, Object, ObjectHorizontal, ObjectVertical, Obj
 DOORS_BANK = banks.DOORS
 DATA = 0x7C00            # in it: SIGN, then for each dungeon: its number, a kind per doorway, how many rooms shut, their low bytes; $FF $FF.
 #   (A crossed dungeon's number is + CROSSED: it has all of DOORWAYS, Doors.doorways)
-LINKS = 0x6000           # crossed dungeons: SIGN, then for each: its number, the doorways' links (Doors.links; $FFFF: a wall), its map (64 rooms,
-#   0: none), its stairs (Doors.stairs); $FF. All but the dungeon's number are 2 bytes each
+LINKS = 0x6000           # crossed dungeons: SIGN, then for each: its number, its floors, the doorways' links (Doors.links; $FFFF: a wall),
+#   its map (64 rooms a floor, 0: none), its stairs (Doors.stairs); $FF. All but the first two are 2 bytes each
 CROSSED = 0x80
 SIGN = b"DOOR"
 STUB_ADDR = 0x6240       # bank 2: free behind patches/rupees.py instantCount's code
@@ -317,7 +317,7 @@ def addDoors(rom, doors):
     data.append(0xFF)
     data.append(0xFF)
     words = lambda numbers: b"".join((n & 0xFFFF).to_bytes(2, "little") for n in numbers)
-    links = SIGN + b"".join(bytes([dungeon]) + words(numbers) + words(doors.layouts[dungeon]) + words(doors.stairs[dungeon]) for dungeon, numbers in doors.links.items()) + b"\xFF"
+    links = SIGN + b"".join(bytes([dungeon, len(doors.layouts[dungeon]) // 64]) + words(numbers) + words(doors.layouts[dungeon]) + words(doors.stairs[dungeon]) for dungeon, numbers in doors.links.items()) + b"\xFF"
 
     bank = rom.banks[DOORS_BANK]
     code = binascii.unhexlify(ASM("""
@@ -449,10 +449,10 @@ def readDoors(rom):
             at += count * 2
             return [int.from_bytes(data[n:n + 2], "little") for n in range(at - count * 2, at, 2)]
         while data[at] != 0xFF:
-            dungeon = data[at]
-            at += 1
+            dungeon, floors = data[at:at + 2]
+            at += 2
             links[dungeon] = [n if n != 0xFFFF else -1 for n in words(len(doorrando.MOVES[dungeon]))]
-            layouts[dungeon] = words(64)
+            layouts[dungeon] = words(64 * floors)
             stairs[dungeon] = words(2 * len(DUNGEONS[dungeon].STAIRS))
         import patches.stairs
         new_stairs = patches.stairs.readStairs(rom)
@@ -499,5 +499,7 @@ def spoilerLines(rom):
         (one, *here), (other, *there) = ends
         lines.append("New stairs: %s, room %03X, %s <-> room %03X, %s%s" % (names[0], one, _corner(*here), other, _corner(*there), "" if names[0] == names[1] else " (%s)" % names[1]))
     for dungeon, layout in doors.layouts.items() if doors else ():
-        lines += ["Map of %s:" % DUNGEON_NAMES[dungeon]] + ["  " + " ".join("%03X" % room if room else "..." for room in layout[y * 8:y * 8 + 8]) for y in range(8)]
+        for floor in range(0, len(layout), 64):
+            lines += ["Map of %s%s:" % (DUNGEON_NAMES[dungeon], ", floor %d" % (floor // 64 + 1) if len(layout) > 64 else "")]
+            lines += ["  " + " ".join("%03X" % room if room else "..." for room in layout[y:y + 8]) for y in range(floor, floor + 64, 8)]
     return lines

@@ -1378,6 +1378,37 @@ var options =
   ]
  },
  {
+  "key": "dungeonfloors",
+  "category": "Entrances",
+  "short_key": "_O",
+  "label": "Dungeon floors (test)",
+  "description": "How many floors a dungeon can have. One holds 64 rooms, and stairs lead to the others. Up and Down on a dungeon's map show its other floors.\n[One] No dungeon has more than 64 rooms.\n[Up to 2] One or two dungeons are big, with up to about 100 rooms. The others are smaller.\n[Up to 4] One dungeon can be huge, with up to about 200 rooms, and others can be tiny.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "One"
+   },
+   {
+    "key": "2",
+    "short": "2",
+    "label": "Up to 2"
+   },
+   {
+    "key": "4",
+    "short": "4",
+    "label": "Up to 4"
+   }
+  ],
+  "visible_if": [
+   "crossdoors",
+   "contained",
+   "stairs"
+  ]
+ },
+ {
   "key": "insane",
   "category": "Entrances",
   "short_key": "_v",

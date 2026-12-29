@@ -524,7 +524,7 @@ def dungeonWorlds(rom):
     moved = movedDoorways(rom)  # {map: (room, "R" or "D")}: these lead elsewhere (Crossed doors)
     mixed = crossed.readLayouts(rom)  # dungeons that share rooms: the camera has each one's own rooms, where they are in the game
     besides = [{(room, step): layout[n + step] for layout in layouts for n, room in enumerate(layout) if room
-                for step in (1, 8) if n + step < 64 and (step == 8 or n % 8 < 7)}
+                for step in (1, 8) if n % 64 + step < 64 and (step == 8 or n % 8 < 7)}
                for layouts in (mixed.values(), [crossed.towerDown(layout) for layout in mixed.values()])]
     worlds = []
     for m, cave, attrs_of in [(m, None, gameMap(m)) for m in DUNGEON_MAPS] + list(SIDE_CAVES):

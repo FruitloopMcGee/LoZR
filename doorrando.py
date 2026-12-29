@@ -82,7 +82,7 @@ class Doors:
         self.kill_rooms = kill_rooms  # {dungeon: [room]}
         self.links = links or {}      # Crossed doors: {dungeon: [n]}: the first room of a doorway of MOVES leads to the second of linked(...)[n]
         # (-1: that side of it is a wall. The other side is one when its number is nowhere in the lists)
-        self.layouts = layouts or {}  # and {dungeon: its map, 64 rooms (0: none)}
+        self.layouts = layouts or {}  # and {dungeon: its map, 64 rooms (0: none) for each floor}
         self.rooms = {room: dungeon for dungeon, layout in self.layouts.items() for room in layout if room}  # and {room: the dungeon it is in}
         for home in self.links:
             for one, other in getattr(DUNGEONS[home], "SHADOWS", {}).items():
@@ -225,7 +225,7 @@ def _pickCrossed(rnd, settings, dungeons, fits):
     leads = fits.leads(dungeons)
     most = {dungeon: min(MOST_LOCKS, ORIGINAL_LOCKS[dungeon]) if settings.keyrings else MOST_LOCKS for dungeon in dungeons}
     for _ in range(10):
-        plans = crossed.pick(rnd, dungeons, settings.crossdoors == "contained", leads, most, lambda plans: _pickPlans(rnd, settings, plans, leads, most))
+        plans = crossed.pick(rnd, dungeons, settings.crossdoors == "contained", leads, most, lambda plans: _pickPlans(rnd, settings, plans, leads, most), int(settings.dungeonfloors or 1))
         if plans is None:
             break
         kinds, kill_rooms = {dungeon: [OPEN] * len(DOORWAYS[dungeon]) for dungeon in dungeons}, {}

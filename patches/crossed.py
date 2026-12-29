@@ -5,9 +5,12 @@ dungeon Link is in is hDungeonNow: its keys, map, compass, beak and nightmare ke
 song, its name, its place to start again. Without crossed dungeons nothing of this is in the ROM, and hDungeonNow is another name of hMapId.
 Maps are 0-7, and $FF for the Color Dungeon (its rooms: 3xx), in all that is here.
 
-The game goes from room to room on the 8x8 maps of 14:4220. These have the seed's rooms (low bytes) for each dungeon, and CROSSED_BANK has:
+The game goes from room to room on the 8x8 maps of 14:4220. Here CROSSED_BANK has them, with up to 4 floors for each dungeon: wIndoorRoom, the cell
+Link is in, has the floor in its bits 6 and 7 (the game's own numbers are below 64). No doorway leads from one floor to another, but stairs do.
+  LOWS      a page (256 cells) for each of the game's maps: the low bytes of the seed's rooms
   ORIGINS   the same shape: the map that the room of each cell is from (NONE: no room there). A scroll takes hMapId from it (14:5897), and so does the status of a
             room next to Link's (14:5838: two-sided doors, bombed walls, the minimap)
+  LOOKS     by room (1xx, 2xx, 3xx): how it is on the pause screen's map
   OWNERS    by room (1xx, 2xx, 3xx): the dungeon it is in now, NONE: its own map. Each warp and a loaded game take hDungeonNow from it
   CELLS     by room, as OWNERS: its cell there (two rooms of a dungeon can have the same low byte, which is all that 00:193E looks for)
   GAME_MAPS the game's own 8x8 maps (gameLayout: the free camera)
@@ -28,11 +31,15 @@ from patches import banks
 from roomEditor import RoomEditor, ObjectWarp
 
 CROSSED_BANK = banks.CROSSED
-ORIGINS, OWNERS, CELLS, GAME_MAPS, SIGN_ADDR, CODE = 0x4000, 0x4500, 0x4800, 0x4B00, 0x4E60, 0x4F00
+LOOKS, OWNERS, CELLS, GAME_MAPS, SIGN_ADDR, CODE = 0x4000, 0x4500, 0x4800, 0x4B00, 0x4E60, 0x4F00
+LOWS, ORIGINS = 0x5800, 0x6500
+NO_ROOM = 0x7D           # on the pause screen's map
+FLOORS = 0x4E41          # by map: how many floors it has (the Color Dungeon's before it: $FF)
+FLOOR_TILE = 0x9D2A      # below the dungeon's number
 ENTRANCES = 0x4E51       # by map: the entrance's room (the Color Dungeon's before it: $FF)
 PORTALS = 0x4E70         # the minibosses with a portal: (the dungeon it is in now, its room, its map), $FE
 DUNGEON_WARPS = 0x0201   # bank $19: by map, the rooms of the miniboss and the entrance, in any order
-SIGN = b"CROSSED2"
+SIGN = b"CROSSED3"
 LAYOUTS, LAYOUT_COUNT = 0x0220, 13   # bank $14: by map 0-$0A, then the Color Dungeon's, and Eagle's Tower's once its top fell
 COLOR, TOWER = 0xFF, 0x06            # maps
 COLOR_LAYOUT, TOWER_DOWN = 11, 12    # and the places of their 8x8 maps
@@ -45,6 +52,7 @@ DUNGEON_NOW = 0xFF8F     # hDungeonNow
 CELL_MAP = 0xFF8E        # the map that the room of a cell is from (CellMap)
 RECENT_PAGES = 0xFF88    # 6 bytes, as wRecentRooms: the high byte of the room's number
 STUB_1, STUB_14, STUB_14B, STUB_7, STUB_0, STUB_21, STUB_2 = 0x7F90, 0x7F92, 0x7F5A, 0x7F90, 0x0780, 0x7E80, 0x7FC6
+ARROW_STUB = 0x7F70      # bank 1
 HIDDEN = (0x186, 0x1C2, 0x1C5)  # rooms that the game leaves out of the pause screen's map: a hole between rooms from elsewhere, so they are on it here
 MINIMAP_STYLES = 0x0385  # bank 1: by map (the Color Dungeon $0F): how the pause screen shows it (Eagle's Tower: in four parts)
 ENTRANCE_ARROW = 0x9E0B  # below the first column of that map
@@ -61,7 +69,7 @@ MAP_SETS = {0: 0x00, 2: 0x02, 3: 0x0B, 4: 0x04, 5: 0x11, 6: 0x09, 7: 0x0F}  # th
 ROOM_PALETTES, ROOM_PALETTES_COUNT = 0x123A, 45  # bank $21: (map, the room Link leaves, the way: right, left, up, down, or 4: a warp to it, $80 | the
 #   number, + $40: only the sprites). For crossed dungeons they are in CROSSED_BANK, but those for a warp (the game loads these at once)
 MORE_PALETTES = 0x5400
-COLOR_ROOMS = 0x7000     # the rooms of the Color Dungeon with a palette of their own: (low byte, where it goes: $DCxx, its 8 bytes), $FF
+COLOR_ROOMS = 0x7200     # the rooms of the Color Dungeon with a palette of their own: (low byte, where it goes: $DCxx, its 8 bytes), $FF
 # bank $36: which one, by room (0: none), the same for the last sprites' palette (BOSS_SPRITES: the last two), and the addresses of those
 COLOR_ROOM_SETS, COLOR_ROOM_SPRITES, COLOR_SETS, BOSS_SPRITES, BOSS_COLORS = 0x2D11, 0x2D27, 0x2D3B, 0x80, 0x2D01
 
@@ -96,7 +104,7 @@ def gameRooms(lows, map_nr):
 
 
 def crossedLayouts(doors):
-    """{map: its 64 cells (full room numbers, 0: none)} of the dungeons that share rooms, from doorrando.Doors; {}: none do"""
+    """{map: the 64 cells of each of its floors (full room numbers, 0: none)} of the dungeons that share rooms, from doorrando.Doors; {}: none do"""
     return {dungeon - 1 & 0xFF: layout for dungeon, layout in (doors.layouts if doors else {}).items()}
 
 
@@ -112,10 +120,12 @@ def readLayouts(rom):
         return {}
     result = {}
     for map_nr in sorted(set(rom.banks[CROSSED_BANK][OWNERS - 0x4000:][:0x300]) - {NONE}):
-        at = layoutOf(map_nr) * 64
-        lows = rom.banks[0x14][LAYOUTS + at:][:64]
-        origins = rom.banks[CROSSED_BANK][ORIGINS - 0x4000 + at:][:64]
-        result[map_nr] = [pageOf(origin) | low if origin != NONE else 0 for low, origin in zip(lows, origins)]
+        at = layoutOf(map_nr) * 256
+        lows, origins = (rom.banks[CROSSED_BANK][start - 0x4000 + at:][:256] for start in (LOWS, ORIGINS))
+        layout = [pageOf(origin) | low if origin != NONE else 0 for low, origin in zip(lows, origins)]
+        while not any(layout[-64:]):
+            del layout[-64:]
+        result[map_nr] = layout
     return result
 
 
@@ -127,14 +137,18 @@ def gameLayout(rom, layout_nr):
 CODE_ASM = """
 CELL_MAP    := $%04X
 RECENT_PAGES := $%04X
-TO_ORIGINS  := $%04X          ; ORIGINS - $4220
+LOWS        := $%04X
+TO_ORIGINS  := $%02X            ; ORIGINS - LOWS, in pages
+LOOKS       := $%04X
+NO_ROOM     := $%02X
 OWNERS      := $%04X
 ENTRANCES   := $%04X
 PORTALS     := $%04X
 PALETTES    := $%04X
 NONE        := $%02X
 COLOR_ROOMS := $%04X
-""" % (CELL_MAP, RECENT_PAGES, ORIGINS - 0x4220 & 0xFFFF, OWNERS, ENTRANCES, PORTALS, MORE_PALETTES, NONE, COLOR_ROOMS) + """
+""" % (CELL_MAP, RECENT_PAGES, LOWS, ORIGINS - LOWS >> 8, LOOKS, NO_ROOM, OWNERS, ENTRANCES, PORTALS, MORE_PALETTES, NONE, COLOR_ROOMS) + """
+; (and COLOR_LAYOUT, TOWER_DOWN, TOWER_IS: the dungeon that has Eagle's Tower's top, TOWER_MAP: Eagle's Tower, if its rooms are here: addCrossed)
     jp   SetDungeon             ; +0
     jp   CellMap                ; +3
     jp   EnterRoom              ; +6
@@ -144,6 +158,8 @@ COLOR_ROOMS := $%04X
     jp   RecentRoom             ; +18
     jp   RoomPalettes           ; +21
     jp   ColorRoom              ; +24
+    jp   Minimap                ; +27
+    jp   FloorName              ; +30
 
 ; As the game does with its own list (21:518B): the colours for this way into a room
 RoomPalettes:
@@ -319,19 +335,125 @@ SetDungeon:
     and  a
     ret
 
-; de: a cell in the 8x8 maps of bank $14 -> a and [CELL_MAP]: the map its room is from. Keeps bc, de
+; -> h: the page in LOWS of the dungeon Link is in. Keeps bc, de, l
+LayoutPage:
+    ldh  a, [hDungeonNow]
+    cp   TOWER_IS
+    jr   nz, .plain
+    call Down
+    ld   a, TOWER_DOWN
+    jr   nz, .index
+    ldh  a, [hDungeonNow]
+.plain:
+    cp   $0B
+    jr   c, .index
+    ld   a, COLOR_LAYOUT
+.index:
+    add  a, HIGH(LOWS)
+    ld   h, a
+    ret
+
+; Eagle's Tower's top is in this dungeon. z: it did not fall yet
+Down:
+    ldh  a, [hMapId]
+    sub  TOWER_MAP
+    jr   nz, .fallen
+    ldh  a, [hMapRoom]
+    sub  $23                    ; the room of another boss (patches/enemies.py) is on the first map only
+    ret  z
+    sub  $08                    ; Link is in one of SHADOWS?
+    cp   $04
+    sbc  a
+    and  a
+    ret  nz
+.fallen:
+    ld   a, [$DB6B]             ; wHasInstrument7
+    and  $04
+    ret
+
+; de: a cell of the dungeon Link is in (wIndoorRoom) -> e: its room, d: 0, a and [CELL_MAP]: the map this is from. Keeps bc
 CellMap:
-    ld   hl, TO_ORIGINS
-    add  hl, de
+    call LayoutPage
+    ld   l, e
+    ld   e, [hl]
+    ld   d, $00
+    ld   a, h
+    add  a, TO_ORIGINS
+    ld   h, a
     ld   a, [hl]
-    cp   NONE                   ; (outside of the maps)
+    cp   NONE                   ; (no room there)
     jr   nz, .set
     ldh  a, [hDungeonNow]
 .set:
     ldh  [CELL_MAP], a
     ret
 
-; Link goes to the room of a cell (de) (14:58CE: a scroll, or the game loads the room a warp leads to)
+; How the rooms of the floor that Link is on look on the pause screen's map, for LoadMinimap
+Minimap:
+    call LayoutPage
+    ld   a, [$DBAE]             ; wIndoorRoom
+    and  $C0
+    ld   l, a
+    ld   de, $D480              ; wDungeonMinimap
+.next:
+    ld   c, [hl]
+    push hl
+    ld   a, h
+    add  a, TO_ORIGINS
+    ld   h, a
+    ld   a, [hl]
+    ld   b, HIGH(LOOKS)
+    cp   $06
+    jr   c, .page
+    inc  b
+    cp   $08
+    jr   c, .page
+    inc  b
+    inc  a                      ; ($FF: the Color Dungeon)
+    ld   a, NO_ROOM
+    jr   nz, .set
+.page:
+    ld   a, [bc]
+.set:
+    pop  hl
+    ld   [de], a
+    inc  l
+    inc  e
+    ld   a, e
+    cp   $C0
+    jr   nz, .next
+    ret
+
+; The pause screen's map is on the screen. de: its arrow at the entrance: not here on another floor, or in side view. And the number of the
+; floor, if there are more: the game's own tiles (1F, 2F... of Eagle's Tower)
+FloorName:
+    ldh  a, [$FFF9]             ; hIsSideScrolling
+    ld   l, a
+    ld   a, [$DBAE]
+    and  $C0
+    or   l
+    jr   z, .arrow
+    ld   a, $7F
+    ld   [de], a
+.arrow:
+    ldh  a, [hDungeonNow]
+    add  a, LOW(FLOORS)         ; ($FF: the byte before)
+    ld   l, a
+    ld   h, HIGH(FLOORS)
+    ld   a, [hl]
+    dec  a
+    ld   a, $7F
+    jr   z, .set
+    ld   a, [$DBAE]
+    rlca
+    rlca
+    and  $03
+    add  a, $E8
+.set:
+    ld   [FLOOR_TILE], a
+    ret
+
+; As CellMap, and Link goes to that room (14:58CE: a scroll, or the game loads the room a warp leads to)
 EnterRoom:
     call CellMap
     ldh  [hMapId], a
@@ -414,21 +536,23 @@ def _stub(rom, bank_nr, addr, code):
 
 
 def addCrossed(rom, layouts):
-    """layouts: {map: the 64 cells of its 8x8 map, full room numbers (0: none)}, for all the dungeons that share rooms"""
+    """layouts: {map: the 64 cells of the 8x8 map of each floor, full room numbers (0: none)}, for all the dungeons that share rooms"""
     import patches.controls
     import patches.freecamera
     patches.freecamera.expandRom(rom)
     patches.controls.addFarCall37(rom)
     _setMaps(rom, layouts)
+    tower = next((map_nr for map_nr, layout in layouts.items() if 0x222 in layout), TOWER)
     asm = Assembler()
-    asm.process(CODE_ASM, base_address=CODE, bank=CROSSED_BANK)
+    asm.process("FLOORS := $%04X\nFLOOR_TILE := $%04X\nCOLOR_LAYOUT := $%02X\nTOWER_DOWN := $%02X\nTOWER_IS := $%02X\nTOWER_MAP := $%02X\n" % (FLOORS, FLOOR_TILE, COLOR_LAYOUT, TOWER_DOWN, tower, TOWER if TOWER in layouts else 0xFD) +
+                CODE_ASM, base_address=CODE, bank=CROSSED_BANK)
     asm.link()
     code = list(asm.getSections())[0].data
     bank = rom.banks[CROSSED_BANK]
-    assert not any(bank[CODE - 0x4000:]) and CODE + len(code) <= MORE_PALETTES
+    assert not any(bank[CODE - 0x4000:MORE_PALETTES - 0x4000]) and CODE + len(code) <= MORE_PALETTES
     bank[CODE - 0x4000:CODE - 0x4000 + len(code)] = code
     # (CODE_ASM's jumps)
-    set_dungeon, cell_map, enter_room, find_cell, find_portal, portal_warp, recent_room, room_palettes, color_room = range(CODE, CODE + 27, 3)
+    set_dungeon, cell_map, enter_room, find_cell, find_portal, portal_warp, recent_room, room_palettes, color_room, minimap, floor_name = range(CODE, CODE + 33, 3)
 
     _setPalettes(rom, layouts, room_palettes, color_room)
 
@@ -441,77 +565,82 @@ def addCrossed(rom, layouts):
             (0x01, 0x5608), (0x01, 0x6DF5),  # its number, the entrance's arrow
             (0x01, 0x5E6E),  # its keys, map, compass... go to the saved ones
             (0x02, 0x4174),  # its song
-            (0x02, 0x6711), (0x02, 0x672A),  # LoadMinimap
             (0x14, 0x4E61)):  # Manbo's Mambo
         rom.patch(bank_nr, addr & 0x3FFF, "F0F7", "F0%02X" % (DUNGEON_NOW & 0xFF))
 
-    # Face Shrine: up from 0x1BD leads into 0x1CC, two rooms further down, in the game. Here that is a doorway like any other (logic/doors6.py)
-    if 0x05 in layouts:
-        rom.patch(0x02, 0x3A53, "2012", "1812")
+    # Face Shrine: up from 0x1BD leads into 0x1CC, two rooms further down, in the game. Here that is a doorway like any other (logic/doors6.py).
+    # And the cell $41 (of a second floor) is not the overworld's room $41 (02:7A8E, the Mysterious Forest)
+    rom.patch(0x02, 0x3A53, 0x3A67, ASM("""
+        ld   a, [hl]            ; IndoorRoomIncrement
+        ld   hl, $DBAE          ; wIndoorRoom
+        add  a, [hl]
+        ld   [hl], a
+        jp   $7AA5
+    """), fill_nop=True)
 
-    # The 8x8 map of the dungeon Link is in: the game does this twice, 14:5838 (the status of the room of a cell) and 14:5897 (a scroll). In
-    # its place: LayoutNow -> hl (carry: none). Keeps de
-    tower = next((map_nr for map_nr, layout in layouts.items() if 0x222 in layout), TOWER)
-    labels = {}
-    first = ASM("""
-        call $%04X              ; LayoutNow
+    # The room of a cell on the map of the dungeon Link is in: the game does this twice, 14:5838 (the status of the room of a cell) and 14:5897 (a scroll)
+    rom.patch(0x14, 0x1838, 0x1866, ASM("""
+        call $589F
         ret  c
-        jp   $5866              ; .getRoomId
-    index:                      ; a: the map's place
-        ld   l, a
-        ld   h, $00
-        add  hl, hl
-        add  hl, hl
-        add  hl, hl
-        add  hl, hl
-        add  hl, hl
-        add  hl, hl
-        ld   bc, $4220
-        add  hl, bc
-        and  a
-        ret
-    down:                       ; Eagle's Tower's top is in this dungeon. z: it did not fall yet
-        ldh  a, [hMapId]
-        sub  $%02X
-        jr   nz, fallen
-        ldh  a, [hMapRoom]
-        sub  $23                ; the room of another boss (patches/enemies.py) is on the first map only
-        ret  z
-        sub  $08                ; Link is in one of SHADOWS?
-        cp   $04
-        sbc  a
-        and  a
-        ret  nz
-    fallen:
-        ld   a, [$DB6B]         ; wHasInstrument7
-        and  $04
-        ret
-    """ % (0x5897 + 8, TOWER if TOWER in layouts else 0xFD), 0x5838, labels)
-    labels = {name.lower(): addr for name, addr in labels.items()}
-    rom.patch(0x14, 0x1838, 0x1866, first, fill_nop=True)
+        jp   $5866
+    """, 0x5838), fill_nop=True)
     rom.patch(0x14, 0x1897, 0x18C7, ASM("""
-        call $%04X              ; LayoutNow
+        call $589F
         jp   c, $58D1
         jr   $28                ; 14:58C7
-        ldh  a, [hDungeonNow]   ; 14:589F
-        cp   $%02X
-        jr   nz, plain
-        call $%04X              ; down
-        ld   a, $%02X
-        jr   nz, index
-        ldh  a, [hDungeonNow]
-    plain:
+        ldh  a, [hDungeonNow]   ; 14:589F. Carry: it has no 8x8 map
         cp   $0B
-        jr   c, index
+        jr   c, has
         inc  a
         scf
         ret  nz
+    has:
+        and  a
+        ret
+    """, 0x5897), fill_nop=True)
+    # a warp to a dungeon that is not crossed
+    rom.patch(0x00, 0x192E, "FE06", "FE%02X" % tower)
+    # LoadMinimap: the floor that Link is on
+    rom.patch(0x02, 0x270E, 0x2743, ASM("""
+        ld   a, [$DBAF]
+        push af
+        call far
+        pop  af
+        ld   [$DBAF], a
+        jp   $6743
+    status:                     ; the status of a room on this floor
+        ld   a, [$DBAE]         ; wIndoorRoom
+        and  $C0
+        or   e
+        ld   e, a
+        jp   $2BC1              ; GetRoomStatusAddressForMapPosition_trampoline
+    far:
+        ld   a, $02
+        push af
+        ld   hl, $%04X
         ld   a, $%02X
-    index:
-        jp   $%04X
-    """ % (0x5897 + 8, tower, labels["down"], TOWER_DOWN, COLOR_LAYOUT, labels["index"]), 0x5897), fill_nop=True)
-    for bank_nr, addr in ((0x00, 0x192E), (0x02, 0x672C)):  # a warp to a dungeon that is not crossed, LoadMinimap
-        rom.patch(bank_nr, addr & 0x3FFF, "FE06", "FE%02X" % tower)
+        jp   $3FF5
+    """ % (minimap, CROSSED_BANK), 0x670E, labels := {}), fill_nop=True)
+    status = next(addr for name, addr in labels.items() if name.lower() == "status")
+    for addr in (0x276C, 0x2795):
+        rom.patch(0x02, addr, "CDC12B", ASM("call $%04X" % status))
+    rom.patch(0x20, 0x2229, "E6F8", "E638")  # Link's place on it (wD46B)
+    # the arrow at the entrance on the first floor only, and which floor it is (01:6E11)
+    _stub(rom, 0x01, ARROW_STUB, """
+        ld   a, [$DBAF]
+        push af
+        call far
+        pop  af
+        ld   [$DBAF], a
+        ret
+    far:
+        ld   a, $01
+        push af
+        ld   hl, $%04X
+        ld   a, $%02X
+        jp   $3FF5
+    """ % (floor_name, CROSSED_BANK))
+    rom.patch(0x01, 0x2E11, "F0F9A7280236 7F".replace(" ", ""), ASM("ld d, h\nld e, l\njp $%04X" % ARROW_STUB), fill_nop=True)
 
     # A warp: hDungeonNow, and the room's cell on its map instead of the search for it (00:1910, in bank $14)
     _stub(rom, 0x14, STUB_14B, """
@@ -537,11 +666,9 @@ def addCrossed(rom, layouts):
         jp   $3FF5
     """ % (find_cell, CROSSED_BANK))
     rom.patch(0x00, 0x1910, ASM("ldh a, [hMapId]\nswap a\nld e, a\nld d, $00"), ASM("call $%04X" % STUB_14B), fill_nop=True)
-    # A cell of the 8x8 maps (hl) -> e: its room, d: 0, [CELL_MAP]: the map it is from. And the same as Link goes to it (+ enter)
+    # A cell (de) -> e: its room, d: 0, [CELL_MAP]: the map it is from. And the same as Link goes to it (+ enter)
     _stub(rom, 0x14, STUB_14, """
-        push bc
-        push hl
-        ld   bc, $%04X
+        ld   hl, $%04X
         jr   go
     enter:
         call enterCell
@@ -549,27 +676,13 @@ def addCrossed(rom, layouts):
         ldh  [hMapRoom], a
         ret
     enterCell:
-        push bc
-        push hl
-        ld   bc, $%04X
+        ld   hl, $%04X
     go:
-        ld   d, h
-        ld   e, l
-        ld   a, [hl]
-        ld   h, b
-        ld   l, c
-        ld   c, a
-        push bc
         ld   a, [$DBAF]         ; wCurrentBank: it need not be this one
         push af
         call far
         pop  af
         ld   [$DBAF], a
-        pop  bc
-        ld   e, c
-        ld   d, $00
-        pop  hl
-        pop  bc
         ret
     far:
         ld   a, $14
@@ -579,7 +692,7 @@ def addCrossed(rom, layouts):
     """ % (cell_map, enter_room, CROSSED_BANK))
     rom.patch(0x14, 0x1867, ASM("ld a, [hl]\nld e, a\nld d, $00"), ASM("call $%04X" % STUB_14), fill_nop=True)
     rom.patch(0x14, 0x186E, "F0F7", "F0%02X" % (CELL_MAP & 0xFF))
-    rom.patch(0x14, 0x18CE, ASM("ld a, [hl]\nldh [hMapRoom], a"), ASM("call $%04X" % (STUB_14 + 7)))
+    rom.patch(0x14, 0x18CE, ASM("ld a, [hl]\nldh [hMapRoom], a"), ASM("call $%04X" % (STUB_14 + 5)))
     # A saved or a new game starts (01:538E)
     _stub(rom, 0x01, STUB_1, """
         ld   a, [$DBAF]
@@ -721,7 +834,7 @@ def _setPalettes(rom, layouts, room_palettes, color_room):
             rom.banks[0x21][at] = NONE
             free.append(at)
     beside = lambda layout: {(room, way, layout[n + step]) for n, room in enumerate(layout) if room
-                             for way, step in enumerate((1, -1, -8, 8)) if 0 <= n + step < 64 and (way > 1 or n // 8 == (n + step) // 8)}
+                             for way, step in enumerate((1, -1, -8, 8)) if 0 <= n % 64 + step < 64 and (way > 1 or n // 8 == (n + step) // 8)}
     for map_nr in layouts:
         for room, number in BG_SETS.items():
             if map_nr in MAP_SETS and room >> 8 == pageOf(map_nr) >> 8 and room & 0xFF in gameLayout(rom, map_nr):
@@ -733,6 +846,7 @@ def _setPalettes(rom, layouts, room_palettes, color_room):
                 number = sets.get(there, MAP_SETS.get(map_nr))
                 if there and number != sets.get(room, MAP_SETS.get(map_nr)) and number is not None and not (sets is SPRITE_SETS and room in SPRITES_STAY):
                     table.append(bytes((map_nr, room & 0xFF, way, bits | number)))
+    assert len(table) * 4 < LOWS - MORE_PALETTES
     _put(rom, CROSSED_BANK, MORE_PALETTES, b"".join(table) + bytes([NONE]))
     own = []
     for room in range(0x300, 0x316):
@@ -775,10 +889,12 @@ def _setMaps(rom, layouts):
     game = bytes(maps[LAYOUTS:LAYOUTS + size])
     bank[SIGN_ADDR - 0x4000:SIGN_ADDR - 0x4000 + len(SIGN)] = SIGN
     bank[GAME_MAPS - 0x4000:GAME_MAPS - 0x4000 + size] = game
-    bank[ORIGINS - 0x4000:OWNERS - 0x4000] = bytes([NONE]) * (OWNERS - ORIGINS)
-    for n in range(LAYOUT_COUNT):
+    bank[ORIGINS - 0x4000:ORIGINS - 0x4000 + LAYOUT_COUNT * 256] = bytes([NONE]) * LAYOUT_COUNT * 256
+    for n in range(LAYOUT_COUNT):  # (the game's: some are of no crossed dungeon)
         origin = {COLOR_LAYOUT: COLOR, TOWER_DOWN: TOWER}.get(n, n)
-        bank[ORIGINS - 0x4000 + n * 64:ORIGINS - 0x4000 + n * 64 + 64] = bytes([origin]) * 64
+        bank[LOWS - 0x4000 + n * 256:LOWS - 0x4000 + n * 256 + 64] = game[n * 64:n * 64 + 64]
+        bank[ORIGINS - 0x4000 + n * 256:ORIGINS - 0x4000 + n * 256 + 64] = bytes([origin]) * 64
+    bank[LOOKS - 0x4000:LOOKS - 0x4000 + 0x300] = bytes([NO_ROOM]) * 0x300
     bank[OWNERS - 0x4000:CELLS - 0x4000] = bytes([NONE]) * (CELLS - OWNERS)
 
     look, origin = {}, {}
@@ -791,26 +907,28 @@ def _setMaps(rom, layouts):
     wanted = set(origin) - set(SHADOWS.values())
     assert len(rooms) == len(set(rooms)) and set(rooms) == wanted, "not the rooms of these dungeons: %s" % ", ".join("%03X" % room for room in set(rooms) ^ wanted)
 
-    def put(map_nr, layout_nr, minimap, layout):
+    for room, how in look.items():
+        bank[LOOKS - 0x4000 + room - 0x100] = how
+
+    def put(map_nr, layout_nr, layout):
         for n, room in enumerate(layout):
-            maps[LAYOUTS + layout_nr * 64 + n] = room & 0xFF
-            minimaps[minimapAt(minimap) + n] = look.get(room, 0x7D)
-            bank[ORIGINS - 0x4000 + layout_nr * 64 + n] = origin[room] if room else NONE
+            bank[LOWS - 0x4000 + layout_nr * 256 + n] = room & 0xFF
+            bank[ORIGINS - 0x4000 + layout_nr * 256 + n] = origin[room] if room else NONE
             if room:
                 bank[OWNERS - 0x4000 + room - 0x100] = map_nr
                 bank[CELLS - 0x4000 + room - 0x100] = n
 
     entrances = {map_nr: maps[0x0DF1 + (map_nr & 0x0F) * 5 + 2] for map_nr in (*range(8), COLOR)}  # (14:4DF1)
     for map_nr, layout in layouts.items():
-        assert len(layout) == 64
-        put(map_nr, layoutOf(map_nr), map_nr, layout)
+        assert len(layout) in (64, 128, 192) or len(layout) == 256 and not layout[-1]  # (the last cell of the 4th floor is $FF: none)
+        put(map_nr, layoutOf(map_nr), layout)
         if not set(SHADOWS).isdisjoint(layout):
             assert set(SHADOWS) <= set(layout), "Eagle's Tower's top is in two dungeons"
-            put(map_nr, TOWER_DOWN, TOWER_DOWN, towerDown(layout))
+            put(map_nr, TOWER_DOWN, towerDown(layout))
         # the entrance: each dungeon keeps its own, on the last row (an arrow below it shows its column)
         entrance = pageOf(map_nr) | entrances[map_nr]
         cell = layout.index(entrance)
-        assert cell // 8 == 7, "the entrance %03X is not on the last row" % entrance
+        assert cell // 8 == 7, "the entrance %03X is not on the last row of the first floor" % entrance
         if map_nr == COLOR:
             rom.patch(0x00, COLOR_START, "3A", "%02X" % cell)
         else:
@@ -822,6 +940,9 @@ def _setMaps(rom, layouts):
             at = rom.banks[0x20].find(ASM_TOWER, 0x3F00)
             if at >= 0:
                 rom.banks[0x20][at + 1] = NONE
+
+    for map_nr in (*range(8), COLOR):
+        bank[FLOORS - 0x4000 + (map_nr if map_nr != COLOR else -1)] = len(layouts.get(map_nr, ())) // 64 or 1
 
     # the ways to the entrance
     for map_nr, entrance in entrances.items():

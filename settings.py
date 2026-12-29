@@ -299,6 +299,12 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description="""Dungeons swap rooms, so one can be small and the next big. A room's keys, map and items belong to the dungeon it is in now. Each dungeon keeps its entrance, its boss and its instrument. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere.
 [Self-contained] Each entrance is a dungeon of its own.
 [Stairs can lead to other dungeons] The game's stairs lead where they do in the game, new ones anywhere, even into another dungeon."""),
+            Setting('dungeonfloors', 'Entrances', '_O', 'Dungeon floors (test)', options=[('', '', 'One'), ('2', '2', 'Up to 2'), ('4', '4', 'Up to 4')], default='',
+                description="""How many floors a dungeon can have. One holds 64 rooms, and stairs lead to the others. Up and Down on a dungeon's map show its other floors.
+[One] No dungeon has more than 64 rooms.
+[Up to 2] One or two dungeons are big, with up to about 100 rooms. The others are smaller.
+[Up to 4] One dungeon can be huge, with up to about 200 rooms, and others can be tiny.""",
+                visible_if=['crossdoors', 'contained', 'stairs']),
             Setting('insane', 'Entrances', '_v', 'Insane Mode (test)', options=[('', '', 'Off'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('random', 'a', 'Random')], default='',
                 description="""Random bosses and minibosses in ordinary dungeon rooms. The doors stay shut until you win, and the bosses hold an item. The minibosses of the dungeons are random too. The boss before each instrument stays, unless Boss shuffle is on.
 [Random] Each dungeon has its own amount, from none to many.""",
@@ -700,6 +706,7 @@ X, Y, L and R need the extra item buttons.''',
             req("crossdoors", "", "Crossed doors need the normal overworld")
         if not self.crossdoors:
             req("insane", "", "Insane Mode needs Crossed doors")
+            req("dungeonfloors", "", "Dungeon floors need Crossed doors")
         if self.overworld == "nodungeons":
             dis("owlstatues", "dungeon", "", "No dungeons does not work with owl statues in dungeons")
             dis("owlstatues", "both", "overworld", "No dungeons does not work with owl statues in dungeons")
