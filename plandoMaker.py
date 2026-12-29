@@ -205,6 +205,7 @@ def _choices(maker):
         "places": sorted(({"id": name, "name": entranceName(name)} for name in places), key=lambda place: place["name"]),
         "oneWay": not setup.keep_two_way, "shared": not setup.one_on_one,
         "doorDungeons": there if has_doors else [],
+        "ways": _doorwayPlaces(there) if has_doors else {},
         "crossed": sorted(setup.doors.links) if setup.doors else [],
         "changing": sorted(setup.doors.kinds) if setup.doors else [],
         "doorsRandom": bool(settings.doorrando), "crossedOn": bool(settings.crossdoors), "mixAlone": settings.crossdoors == "contained",
@@ -212,44 +213,66 @@ def _choices(maker):
     }
 
 
-def dungeonMap(number):
-    """A dungeon as this world has it, as JSON: its floors with a picture and the doorways that can be chosen, in % of it"""
+_side_view = None  # rooms that are on no map here
+
+
+def _floors(number):
+    """A dungeon as this world has it: [({room: (x, y)}, its width and height in rooms, [(doorway, x, y)])], in rooms from its top left"""
+    global _side_view
     import doorrando
-    import mapexport
-    import patches.zoommap
-    import PIL.Image
-    setup = maker.made.world_setup
-    doors = setup.doors or doorrando.Doors({}, {})
-    if number in doors.links:
-        layout = {room: (n % 8, n // 8) for n, room in enumerate(doors.layouts[number]) if room}
-    else:
-        layout = dict(doorrando.layoutOf(number))
-    rom = _rom(maker.rom_filename)
-    side_view = patches.zoommap._underground(rom) | {room for module in doorrando.DUNGEONS.values() for passage, *_ in module.STAIRS for room in passage or ()}
-    layout = {room: cell for room, cell in layout.items() if room not in side_view}
-    rooms = mapexport.MapExport(rom, entities=False)
+    doors = maker.made.world_setup.doors or doorrando.Doors({}, {})
+    if _side_view is None:
+        import patches.zoommap
+        _side_view = patches.zoommap._underground(_rom(maker.rom_filename)) | {room for module in doorrando.DUNGEONS.values() for passage, *_ in module.STAIRS for room in passage or ()}
+    layout = {room: (n % 8, n // 8) for n, room in enumerate(doors.layouts[number]) if room} if number in doors.links else doorrando.layoutOf(number)
+    layout = {room: cell for room, cell in layout.items() if room not in _side_view}
     floors = []
     for floor in range(max(y for _, y in layout.values()) // 8 + 1):
         here = {room: (x, y - floor * 8) for room, (x, y) in layout.items() if y // 8 == floor}
         if not here:
             continue
         left, top = min(x for x, _ in here.values()), min(y for _, y in here.values())
-        width, height = max(x for x, _ in here.values()) + 1 - left, max(y for _, y in here.values()) + 1 - top
-        image = PIL.Image.new("RGB", (width * 80, height * 64))
-        for room, (x, y) in here.items():
-            image.paste(rooms.buildRoom(room).resize((80, 64), PIL.Image.BOX), ((x - left) * 80, (y - top) * 64))
-        data = io.BytesIO()
-        image.save(data, "PNG")
+        here = {room: (x - left, y - top) for room, (x, y) in here.items()}
         ways = []
         for (a, b), (home, n) in doorrando.WHERE.items():
             if a not in here or home not in doors.links and n >= len(doors.doorways(home)) or doors.walled(home, a, b) or doors.joint(home, a, b) != (a, b):
                 continue
-            way, at = doorrando.DOORWAYS[home][n][2:4]
-            x, y = here[a][0] - left, here[a][1] - top
-            x, y = (x + 1, y + (at + 1) / 8) if way == "h" else (x + (at + 1) / 10, y + 1)
-            ways.append({"id": "%03X-%03X" % (a, b), "x": round(x / width * 100, 2), "y": round(y / height * 100, 2),
-                         "bomb": home not in doors.links or (a, b) not in getattr(doorrando.DUNGEONS[home], "NO_BOMB_WALL", ())})
-        floors.append({"picture": base64.b64encode(data.getvalue()).decode(), "doors": ways})
+            (x, y), (way, at) = here[a], doorrando.DOORWAYS[home][n][2:4]
+            ways.append(((a, b), *((x + 1, y + (at + 1) / 8) if way == "h" else (x + (at + 1) / 10, y + 1))))
+        floors.append((here, max(x for x, _ in here.values()) + 1, max(y for _, y in here.values()) + 1, ways))
+    return floors
+
+
+def _doorwayPlaces(dungeons):
+    """{doorway: [its dungeon, where it is on the map, in words]}"""
+    result = {}
+    for number in dungeons:
+        floors = _floors(number)
+        for floor, (_, width, height, ways) in enumerate(floors, 1):
+            for (a, b), x, y in ways:
+                across, down = min(2, int(x / width * 3)), min(2, int(y / height * 3))
+                words = " ".join(word for word in (("top", "", "bottom")[down], ("left", "", "right")[across]) if word) or "middle"
+                result["%03X-%03X" % (a, b)] = [number, "%s doorway" % words + (", floor %d" % floor if len(floors) > 1 else "")]
+    return result
+
+
+def dungeonMap(number):
+    """Its floors as JSON, with a picture and the doorways that can be chosen, in % of it"""
+    import doorrando
+    import mapexport
+    import PIL.Image
+    doors = maker.made.world_setup.doors or doorrando.Doors({}, {})
+    rooms = mapexport.MapExport(_rom(maker.rom_filename), entities=False)
+    floors = []
+    for here, width, height, ways in _floors(number):
+        image = PIL.Image.new("RGB", (width * 80, height * 64))
+        for room, (x, y) in here.items():
+            image.paste(rooms.buildRoom(room).resize((80, 64), PIL.Image.BOX), (x * 80, y * 64))
+        data = io.BytesIO()
+        image.save(data, "PNG")
+        floors.append({"picture": base64.b64encode(data.getvalue()).decode(), "doors": [
+            {"id": "%03X-%03X" % way, "x": round(x / width * 100, 2), "y": round(y / height * 100, 2),
+             "bomb": doorrando.HOME[way[0]] not in doors.links or way not in getattr(doorrando.DUNGEONS[doorrando.HOME[way[0]]], "NO_BOMB_WALL", ())} for way, x, y in ways]})
     return json.dumps({"dungeon": number, "floors": floors, "locks": doors.locks(number) if number in doors.kinds else doorrando.Doors.original().locks(number),
                        "blocks": doorrando.OTHER_LOCKS[number] if number not in doors.links else doors.lockRooms(number)[1]})
 

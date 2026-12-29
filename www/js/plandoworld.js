@@ -105,7 +105,7 @@ function doorPage() {
                 `<button data-kind="${k[0]}" class="${now === k[0] ? "on" : ""}">${k[2] ? `<img src="${icons[k[2]]}" alt="">` : ""}${k[1]}</button>`).join("") + "</div>";
     } else html += `<p class="note">Tap a circle on the map to choose what that doorway is.</p>`;
     if (c.keys) html += `<p class="note">${esc(D.dungeons[n])} takes ${map.locks} small key${map.locks === 1 ? "" : "s"} like this${map.blocks ? ` (${map.blocks} for key blocks)` : ""}. The randomizer hides them, or you place them under Places.</p>`;
-    if (mixed) html += `<div class="mix">${c.mixAlone ? `<button data-mix="D${n}">Mix this dungeon again</button>` : ""}<button data-mix="ALL">Mix all again</button></div><p class="hint">${c.mixAlone ? "Mixing this one again gives its rooms new places and takes your doors off here. " : ""}Mixing all takes off every door you chose.</p>`;
+    if (mixed) html += `<div class="mix">${c.mixAlone ? `<button data-mix="D${n}">Mix this dungeon again</button>` : ""}<button data-mix="ALL">Mix all again</button></div><p class="hint">Mixing resets all edits and placements made in the dungeons it mixes.</p>`;
     return html;
 }
 
@@ -140,7 +140,8 @@ function choose(value) {
 
 // ---- Taps. true: it was for this tab
 function worldTap(d) {
-    if (d.answer) { const go = W.ask.go; W.ask = null; if (d.answer === "yes") go(); }
+    if (d.answer === "list") W.ask.open = !W.ask.open;
+    else if (d.answer) { const go = W.ask.go; W.ask = null; if (d.answer === "yes") go(); }
     else if (d.section) {
         if (d.section === "entrances" || d.section === "doors") {
             W.page = d.section; W.door = null; S.search = $("#find").value = ""; W.chosenOnly = false; window.scrollTo(0, 0);
@@ -163,37 +164,46 @@ function worldTap(d) {
         if ((d.vanilla === "YES") === !D.choices.changing.includes(W.dungeon)) return true;
         const next = withChoice("vanilla", "D" + W.dungeon, d.vanilla), name = D.dungeons[W.dungeon];
         if (D.choices.crossedOn) next.mix = next.mix && next.mix.ALL ? {ALL: next.mix.ALL} : {};
-        careful(next, D.choices.crossedOn, d.vanilla === "YES" ? `Make ${name} vanilla?` : D.choices.crossedOn ? `Mix ${name} too?` : `Random doors in ${name}?`,
-            D.choices.crossedOn ? "All mixed dungeons get new maps." : "", d.vanilla === "YES" ? "Make it vanilla" : "Change it");
+        const mixes = D.choices.crossedOn, title = d.vanilla === "YES" ? `Make ${name} vanilla?` : mixes ? `Mix ${name} too?` : `Random doors in ${name}?`;
+        careful(next, mixes ? mixed(W.dungeon) : [W.dungeon], mixes, title, mixes ? "This mixes all dungeons again. It will reset all edits and placements made in the mixed dungeons." :
+            "This will reset all doors you chose here.", d.vanilla === "YES" ? "Make it vanilla" : "Change it");
     }
     else if (d.mix) {
         const next = withChoice("mix", d.mix, (some("mix")[d.mix] || 0) + 1);
         if (d.mix === "ALL") next.mix = {ALL: next.mix.ALL};
         const all = d.mix === "ALL";
-        careful(next, all, all ? "Mix all dungeons again?" : `Mix ${D.dungeons[W.dungeon]} again?`, all ? "All mixed dungeons get new maps." : "Its rooms get new places.", "Mix again");
+        careful(next, all ? mixed() : [W.dungeon], true, all ? "Mix all dungeons again?" : `Mix ${D.dungeons[W.dungeon]} again?`,
+            all ? "Mixing all dungeons will reset all edits and placements made in them." : "Mixing this dungeon will reset all edits and placements made here.", "Mix again");
     }
     else return false;
     return true;
 }
-// A change that takes edits off the plan: asks first, if there are any. all: of every dungeon, not only of this one
-function careful(next, all, title, text, yes) {
-    const doors = howMany("doors"), alone = Object.keys(some("mix")).filter((name) => name !== "ALL" && !(next.mix || {})[name]).length;
-    takeDoors(next, all);
-    const gone = doors - Object.keys(next.doors || {}).length, own = all ? Object.values(plan.items).filter((id) => items[id] && items[id].dungeon !== null).length : 0;
-    const go = () => change(next, () => { W.door = null; }), lost = [], many = (n, one, more) => n === 1 ? one : n + " " + more;
-    if (gone) lost.push(many(gone, "The door you chose", "doors you chose") + (all ? "" : " here") + (gone === 1 ? " comes off." : " come off."));
-    if (alone) lost.push("The dungeons you mixed on their own are mixed anew.");
-    if (own) lost.push(many(own, "The dungeon item you placed (like a key or map) comes", "dungeon items you placed (like keys and maps) come") + " off if " + (own === 1 ? "its" : "their") + " room moves to another dungeon.");
-    if (!lost.length) return go();
-    W.ask = {title: title, text: text, lost: lost, yes: yes, go: go};
+// A change that gives dungeons other rooms or doors: all edits there come off the plan. Asks first, if there are any.
+// dungeons: which. items: what is placed there, too (else only the doors)
+function careful(next, dungeons, withItems, title, text, yes) {
+    const lost = {}, add = (n, line) => (lost[n] = lost[n] || []).push(line), chosen = some("doors"), taken = [];
+    for (const id of Object.keys(chosen)) {
+        const [n, where] = D.choices.ways[id] || [W.dungeon, "doorway"];
+        if (!dungeons.includes(n)) continue;
+        delete next.doors[id];
+        add(n, `${chosen[id] === "OPEN" ? "Open door" : KINDS.find((k) => k[0] === chosen[id])[1]} at the ${where}`);
+    }
+    for (const c of withItems ? D.checks : []) if (dungeons.includes(c.dungeon) && plan.items[c.id]) {
+        taken.push(c.id);
+        add(c.dungeon, `${items[plan.items[c.id]].dungeon === c.dungeon ? items[plan.items[c.id]].name : fullName(plan.items[c.id])} at ${c.name}`);
+    }
+    for (const name of Object.keys(some("mix"))) if (name !== "ALL" && !(next.mix || {})[name]) add(+name[1], "Your own mix of its rooms");
+    const go = () => change(next, () => { W.door = null; for (const id of taken) delete plan.items[id]; });
+    if (!Object.keys(lost).length) return go();
+    W.ask = {title: title, text: text, lost: lost, yes: yes, go: go, open: false};
 }
+const mixed = (...more) => [...D.choices.crossed, ...more];
 function askSheet() {
-    return `<div role="alertdialog" aria-label="${esc(W.ask.title)}"><div class="head"><div><h2>${esc(W.ask.title)}</h2><p>${esc(W.ask.text)}</p></div></div>
-        <div class="pick"><h3>You will lose edits</h3><ul>${W.ask.lost.map((line) => `<li>${esc(line)}</li>`).join("")}</ul><div class="answers"><button data-answer="no">Keep my edits</button><button data-answer="yes" class="go">${esc(W.ask.yes)}</button></div></div></div>`;
-}
-function takeDoors(next, all) {
-    const here = W.maps[W.dungeon] ? W.maps[W.dungeon].floors.flatMap((f) => f.doors.map((x) => x.id)) : [];
-    for (const id of Object.keys(next.doors || {})) if (all || here.includes(id)) delete next.doors[id];
+    const a = W.ask, order = Object.keys(a.lost).map(Number).sort((x, y) => (x || 9) - (y || 9)), n = order.reduce((sum, d) => sum + a.lost[d].length, 0);
+    return `<div role="alertdialog" aria-label="${esc(a.title)}"><div class="head"><div><h2>${esc(a.title)}</h2></div></div><div class="pick"><p class="warning">${esc(a.text)}</p>
+        <button class="area${a.open ? " open" : ""}" data-answer="list"><i>&#9654;</i><span>What will be reset</span><small>${n}</small></button>` +
+        (a.open ? order.map((d) => (order.length > 1 ? `<h3>${esc(D.dungeons[d])}</h3>` : "") + `<ul>${a.lost[d].map((line) => `<li>${esc(line)}</li>`).join("")}</ul>`).join("") : "") +
+        `</div><div class="answers"><button data-answer="no">Keep my edits</button><button data-answer="yes" class="go">${esc(a.yes)}</button></div></div>`;
 }
 // The map that is shown, if it is not there yet
 let mapAsked = "";
