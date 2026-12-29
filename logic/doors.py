@@ -26,6 +26,7 @@ class Cut:
 
     def __init__(self, dungeon, number, options, world_setup, r):
         self.dungeon, self.number, self.doors, self.r, self.options = dungeon, number, world_setup.doors, r, options
+        self.world_setup = world_setup
         self.doorways = doorrando.DOORWAYS[number]
         self.places = {}  # name, or the nameId of a check in it ("0x120"): its Location
         todo, seen = [dungeon.entrance], {dungeon.entrance}
@@ -44,6 +45,7 @@ class Cut:
         self.kills = {}   # {a room of KILL_ROOMS: what beating its enemies takes}
         self.moved = []   # [(room, the room behind the doorway in the game, place, what leaving takes)]: Crossed doors (logic/crossed.py joins them)
         self.arrive = {}  # {(room, the room behind the doorway in the game): the place Link comes in at}
+        self.passes = []  # [(room, the room behind the doorway, place, place there, what leaving takes, the puzzle's)]: all doorways, if no seed picked them (Leads)
         self.locks = []   # [(which, place, place, what else it takes, the keys the dungeon's own logic counts there)], one way each
 
     def __getitem__(self, name):
@@ -109,9 +111,14 @@ class Cut:
         if requirement is OWN:
             requirement = self.__remove(self[first], self[second])
         doorway = (a, b) if any(doorway[:2] == (a, b) for doorway in self.doorways) else (b, a)
-        kind = self.doors.kindAt(self.number, a, *doorway)
         self.room(a, first)
         self.room(b, second)
+        if isinstance(self.doors, doorrando.AnyDoors):
+            if self.doors.moves(self.number, *doorway):
+                assert self.arrive.setdefault((b, a), self[second]) is self[second], "two places at one doorway"
+            self.passes.append((a, b, self[first], self[second], requirement, puzzle))
+            return
+        kind = self.doors.kindAt(self.number, a, *doorway)
         requirement = need(requirement, self.r.bomb_wall if kind == BOMBABLE else None, puzzle if kind == OPEN else None,
                            self.kills[a] if self.doors.shut(self.number, a, *doorway) else None)
         if self.doors.moves(self.number, *doorway):  # (those that are walls in this seed too: Leads looks at others with the same cut)
@@ -256,7 +263,7 @@ def _spots(start, events, key, keys, without=()):
 
 def keysFit(options, world_setup):
     """fits(dungeon, doors) for doorrando.pick: is there always a check in reach for the next small key, if they stay in their dungeon?
-    (dungeon None: doors' crossed dungeons, logic/crossed.py)"""
+    For crossed dungeons: fits.leads(dungeons): logic/crossed.py Leads, and fits.crossed(doors): all of them, as the logic will have them"""
     import patches.enemizer
     import logic.crossed
     from logic import dungeon1, dungeon2, dungeon3, dungeon4, dungeon5, dungeon6, dungeon7, dungeon8, dungeonColor
@@ -273,28 +280,7 @@ def keysFit(options, world_setup):
         finally:
             world_setup.doors = before
 
-    leads = None
-
-    def fits(number, doors, only_ways=False):
-        """only_ways: just where the doorways and stairs of crossed dungeons lead, for doors of any kind (logic/crossed.py Leads.look)"""
-        nonlocal leads
-        if only_ways:
-            if leads is None:
-                open_doors = doorrando.Doors({dungeon: [OPEN] * len(doorrando.DOORWAYS[dungeon]) for dungeon in doors.links}, {dungeon: [] for dungeon in doors.links},
-                                             doors.links, doors.layouts, doors.stairs)
-                # (the way to every room is there without glitches, whatever the logic)
-                before = options.logic
-                if before in ("glitched", "hell"):
-                    options.logic = "hard"
-                leads = logic.crossed.Leads({dungeon: build(dungeon, open_doors, RequirementsSettings(options)) for dungeon in doors.links})
-                options.logic = before
-            return leads.look(doors)
-        if number is None:
-            if not free and leads is not None and not leads.firstKeys(doors):
-                return False  # (most that don't fit: this is soon seen)
-            both = {dungeon: build(dungeon, doors) for dungeon in doors.links}
-            logic.crossed.join(both, doors)
-            return logic.crossed.fits(both, doors, options)
+    def fits(number, doors):
         nightmare = doors.nightmare(number)
         if free and not nightmare:
             return True
@@ -324,4 +310,12 @@ def keysFit(options, world_setup):
             if count <= keys and count < everything:
                 return False
         return True
+
+    def crossed(doors):
+        joined = {dungeon: build(dungeon, doors) for dungeon in doors.links}
+        logic.crossed.join(joined, doors)
+        return logic.crossed.fits(joined, doors, options)
+
+    fits.crossed = crossed
+    fits.leads = lambda dungeons: logic.crossed.Leads(lambda number, doors: build(number, doors, RequirementsSettings(options)), dungeons, options)
     return fits

@@ -31,6 +31,7 @@ MARK, VRAM1 = 0x10, 0x08            # attribute bits (patches/tilecolors.py MARK
 TILEMAP = 0x03B0                    # bank $08: by object, its 4 tiles
 PHYSICS = 0x0BD4                    # bank $08: by object, how Link walks on it
 ATTRIBUTES = 0x2076                 # bank $1A: by map, the address in bank $23 of 4 attributes for each object
+COLOR_TILEMAP, COLOR_PHYSICS, COLOR_ATTRIBUTES = 0x0760, 0x0CD4, 0x2000  # the Color Dungeon's
 OPENING = 0x59D4 - 0x4000 + 8 * 4   # bank 2: the tiles of the boss door as it opens
 BOSS_DOOR = (0xA4, 0xA5)
 KEY_DOORS = ((0x2D, 0x2E), (0x2F, 0x30), (0x31, 0x32), (0x33, 0x34))  # by side
@@ -230,7 +231,7 @@ TryDoor:
 .boss:
     call FindBoss
     ld   e, $00                 ; what is missing
-    ret  c
+    jr   c, .color
     ld   b, [hl]                ; the boss
     inc  hl
     ld   c, [hl]
@@ -277,6 +278,12 @@ TryDoor:
     cp   $FF
     jr   nz, .letter
     ld   e, $C9
+    ret
+.color:                         ; the Color Dungeon's asks for its nightmare key, as in the game
+    ld   a, [$DBCF]             ; wHasDungeonBossKey
+    and  a
+    ret  nz
+    ld   e, $07
     ret
 
 ; hl: this dungeon's place in BOSSES. Carry: it has none
@@ -419,8 +426,8 @@ def _openBossDoor(rom, dungeon):
     re.store(rom)
 
 
-def addBossDoors(rom, boss_mapping, souls, doors):
-    """boss_mapping: by dungeon, its boss. souls: Boss souls. doors: doorrando.Doors or None. After patches/stairs.py"""
+def addBossDoors(rom, boss_mapping, souls, doors, keys=True):
+    """boss_mapping: by dungeon, its boss. souls: Boss souls. doors: doorrando.Doors or None. keys: there are nightmare keys. After patches/stairs.py"""
     import doorrando
     import patches.freecamera
     from utils import _NAMES
@@ -446,11 +453,14 @@ def addBossDoors(rom, boss_mapping, souls, doors):
         for room, other in ((a, b), doors.across(home, a, b)):
             side, at = _place(room, other)
             ways[number] = side >> 1
-            rooms.append((doorrando.HOME[room] - 1, room & 0xFF, side, ((at, 0), (at, 7), (0, at), (9, at))[side], NIGHTMARE_DOORS[side][0]))
+            home_now = doorrando.HOME[room]
+            for place in (room, getattr(doorrando.DUNGEONS[home_now], "SHADOWS", {}).get(room)):  # (Eagle's Tower: the room that takes its place)
+                if place:
+                    rooms.append((home_now - 1 & 0xFF, place & 0xFF, side, ((at, 0), (at, 7), (0, at), (9, at))[side], NIGHTMARE_DOORS[side][0]))
     _put(rom, BANK, ROOMS, b"".join(bytes((map_nr, room, side, y << 4 | x, obj)) for map_nr, room, side, (x, y), obj in rooms) + b"\xFE")
     _put(rom, BANK, SECONDS, bytes(second for _, second in NIGHTMARE_DOORS))
     for number in range(8):
-        takes = (SOUL if souls else 0) | (0 if number + 1 in elsewhere else NIGHTMARE)
+        takes = (SOUL if souls else 0) | (0 if number + 1 in elsewhere or not keys else NIGHTMARE)
         tiles = DOORS + ways[number + 1] * 0x80 if number + 1 in ways else 0
         _put(rom, BANK, BOSSES + number * 8, bytes((boss_mapping[number], takes)) + (FACES + boss_mapping[number] * 0x40).to_bytes(2, "little") + tiles.to_bytes(2, "little"))
         _put(rom, BANK, FACES + number * 0x40, _tiles(picture(number)))
@@ -496,6 +506,8 @@ def addBossDoors(rom, boss_mapping, souls, doors):
     """ % (BANK, CODE)), fill_nop=True)
 
     def attributes(number, obj):
+        if number == 8:  # the Color Dungeon
+            return COLOR_ATTRIBUTES + obj * 4
         return int.from_bytes(rom.banks[0x1A][ATTRIBUTES + number * 2:ATTRIBUTES + number * 2 + 2], "little") - 0x4000 + obj * 4
 
     tilemap, colours = rom.banks[0x08], rom.banks[0x23]
@@ -524,9 +536,10 @@ def addBossDoors(rom, boss_mapping, souls, doors):
             inner = {(0, 1): tiles[0], (0, 3): tiles[2], (1, 0): tiles[1], (1, 2): tiles[3]} if side < 2 else \
                 {(0, 2): tiles[0], (0, 3): tiles[1], (1, 0): tiles[2], (1, 1): tiles[3]}
             for half, (obj, like) in enumerate(zip(objects, locked)):
-                tilemap[TILEMAP + obj * 4:TILEMAP + obj * 4 + 4] = bytes(inner.get((half, n), tilemap[TILEMAP + like * 4 + n]) for n in range(4))
-                tilemap[PHYSICS + obj] = tilemap[PHYSICS + like]
-                for number in range(8):
+                for tiles_at, physics in ((TILEMAP, PHYSICS), (COLOR_TILEMAP, COLOR_PHYSICS))[:2 if doors.links else 1]:
+                    tilemap[tiles_at + obj * 4:tiles_at + obj * 4 + 4] = bytes(inner.get((half, n), tilemap[tiles_at + like * 4 + n]) for n in range(4))
+                    tilemap[physics + obj] = tilemap[physics + like]
+                for number in range(9 if doors.links else 8):
                     color = colours[attributes(number, BOSS_DOOR[0]) + 1]
                     for n in range(4):
                         colours[attributes(number, obj) + n] = color | VRAM1 if (half, n) in inner else colours[attributes(number, like) + n]
@@ -551,7 +564,7 @@ def roomDoor(rom, room):
         if data[at] == 0xFE:
             return {}
         map_nr, low, side, cell = data[at:at + 4]
-        if (0x200 if map_nr >= 6 else 0x100) | low == room:
+        if (0x300 if map_nr == 0xFF else 0x200 if map_nr >= 6 else 0x100) | low == room:
             first = (cell & 0x0F) + (cell >> 4) * 10
             return {n: pair for n, pair in zip((first, first + (1 if side < 2 else 10)), zip(KEY_DOORS[side], NIGHTMARE_DOORS[side]))}
 

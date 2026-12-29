@@ -21,47 +21,54 @@ from assembler import ASM
 from patches import banks
 
 BANK = banks.SLIDES
-CODE, CLASSES, JOINTS = 0x4000, 0x4600, 0x4700  # in it: the code, what each tile is (1 the room's, 2 animated, 4 the dungeon's), the joints
+CODE, CLASSES, JOINTS, OWN, COLORS = 0x4000, 0x4800, 0x4900, 0x7600, 0x7800  # in it: the code, what each tile is (1 the room's, 2 animated,
+#   4 the dungeon's), the joints, the palettes of the rooms (10 numbers each), all palettes there are (8 bytes each)
 STUB_ADDR = 0x6258      # bank 2: free behind patches/doors.py's stub
 DMA_ADDR = 0x074C       # bank 0: free (patches/aesthetics.py allowColorDungeonSpritesEverywhere; the other overworlds' use of it is not for us)
 FADE_ADDR = 0x7FC0      # bank $21: its free end
 HUD_PALETTES = (1, 2)   # (patches/chestcolors.py)
 
 FLOORS, WALLS, ITEMS = (0x20, 0x0589), (0x20, 0x05A9), (0x20, 0x05CA)   # by map: the high byte of its tiles' address, in banks $2D and $32
+COLOR_FLOOR, COLOR_WALLS, COLOR_ITEMS = 0x60, (0x20, 0x05C9), 0x61       # the Color Dungeon's: in banks $35, $2D, $35 (00:2C39)
+COLOR_ROOMS = (0x20, 0x05EA)                 # and by room the high byte of its tiles' address and their bank (20:45EA)
 PALETTES, PALETTE_SETS = 0x03EF, 0x11F6      # bank $21: DungeonPalettesA by map, TilemapPaletteTable
-SPRITE_PALETTES = {0x254: 0x60D0}            # the room with sprite palettes of its own (21:523A: $CA)
+COLOR_PALETTES = 0x67D0                      # and the Color Dungeon's
 
 
 def crossedMaps(doors):
     """{room: its map} of the dungeons whose doorways lead elsewhere"""
     from doorrando import DOORWAYS
-    return {room: dungeon - 1 for dungeon in doors.links for doorway in DOORWAYS[dungeon] for room in doorway[:2]}
+    from patches.crossed import SHADOWS
+    maps = {room: dungeon - 1 & 0xFF for dungeon in doors.links for doorway in DOORWAYS[dungeon] for room in doorway[:2]}
+    return {**maps, **{shadow: maps[room] for room, shadow in SHADOWS.items() if room in maps}}
 
 
 def crossedJoints(doors):
     """[(room, the room its doorway leads to)], both ways, of the doorways that lead elsewhere"""
     from doorrando import DOORWAYS
+    from patches.crossed import SHADOWS
     joints = []
     for dungeon in doors.links:
         for a, b, *_ in DOORWAYS[dungeon]:
             joints += [(room, doors.across(dungeon, room, other)[0]) for room, other in ((a, b), (b, a))
                        if doors.moves(dungeon, room, other) and not doors.walled(dungeon, room, other)]
+    # (Eagle's Tower: other rooms there, once its top fell)
+    joints += [tuple(SHADOWS.get(room, room) for room in joint) for joint in joints if not set(SHADOWS).isdisjoint(joint)]
     return list(dict.fromkeys(joints))
 
 
 def roomPalettes(rom, map_nr, room):
     """The 8 background and the last 2 object palettes a room has"""
-    from doorrando import DUNGEONS
+    from patches import crossed
     bank = rom.banks[0x21]
-    addr = bank[PALETTES + map_nr * 2] | bank[PALETTES + map_nr * 2 + 1] << 8
-    back = addr
-    entrance, own, *_ = getattr(DUNGEONS.get(map_nr + 1), "ENTRANCE_COLORS", (None, None))
-    if room == entrance:
-        table = PALETTE_SETS + (own & 0x3F) * 2
-        back = bank[table] | bank[table + 1] << 8
-    sprites = SPRITE_PALETTES.get(room, addr)
+    word = lambda addr: bank[addr] | bank[addr + 1] << 8
+    addr = COLOR_PALETTES if map_nr == crossed.COLOR else word(PALETTES + map_nr * 2)
+    own = lambda sets: word(PALETTE_SETS + sets[room] * 2) if room in sets else addr
     at = lambda addr, first, last: [bytes(bank[addr - 0x4000 + n * 8:addr - 0x4000 + n * 8 + 8]) for n in range(first, last)]
-    return at(back, 0, 8), at(sprites, 8, 10)
+    background, sprites = at(own(crossed.BG_SETS), 0, 8), at(own(crossed.SPRITE_SETS), 8, 10)
+    if map_nr == crossed.COLOR:
+        crossed.colorRoom(rom, room, background, sprites)
+    return background, sprites
 
 
 def usedPalettes(rom, map_nr, room):
@@ -106,8 +113,10 @@ SOURCE = """
 BANK_SELF := $%(bank)02X
 DMA       := $%(dma)04X
 CLASSES   := $%(classes)04X      ; by tile: 1 the room's ($00-$0F), 2 animated ($6C-$6F), 4 the dungeon's ($10-$3F, $F0-$FF)
-JOINTS    := $%(joints)04X       ; old map, room, new map, room, address of: where the 8 palettes go, the 8 now, which are borrowed, the
-                            ; address of the new room's; an old map of $FF ends it
+JOINTS    := $%(joints)04X       ; by the old map (+ 1): the address of its joints: new map, old room, new room, where the 8 palettes go, the 8 now
+                            ; (their numbers in COLORS), which are borrowed, the new room's (its number in OWN); a new map of $FE ends it
+OWN       := $%(own)04X
+COLORS    := $%(colors)04X
 OLD_MAP   := $CE30          ; (WRAM the game wipes at every door: $CE2E-$CE3F are ours) what the room change started from
 OLD_ROOM  := $CE31
 OLD_ANIM  := $CE32          ; its animated tiles group
@@ -129,44 +138,51 @@ ROWS      := $D400          ; WRAM bank 3 (the game only has colours there): the
 
 ; hl: the joint of this room change (z: none)
 FindJoint:
-    ld   hl, JOINTS
-.next:
-    ld   a, [hl]
+    ld   a, [OLD_MAP]
     inc  a
-    ret  z
-    ld   de, OLD_MAP
-    ld   a, [de]
-    cp   [hl]
-    inc  hl
-    jr   nz, .skip3
-    inc  de
-    ld   a, [de]
-    cp   [hl]
-    inc  hl
-    jr   nz, .skip2
-    ldh  a, [$FFF7]         ; hMapId
-    cp   [hl]
-    inc  hl
-    jr   nz, .skip1
-    ldh  a, [$FFF6]         ; hMapRoom
-    cp   [hl]
-    inc  hl
-    jr   nz, .skip
+    cp   $09
+    jr   nc, .none
+    add  a, a
+    ld   l, a
+    ld   h, HIGH(JOINTS)
     ld   a, [hl+]
     ld   h, [hl]
     ld   l, a
-    or   $01
+    ldh  a, [$FFF7]         ; hMapId
+    ld   b, a
+    ldh  a, [$FFF6]         ; hMapRoom
+    ld   c, a
+    ld   a, [OLD_ROOM]
+    ld   d, a
+.next:
+    ld   a, [hl+]
+    cp   $FE
+    ret  z
+    cp   b
+    jr   nz, .no
+    ld   a, [hl+]
+    cp   d
+    jr   nz, .no2
+    ld   a, [hl+]
+    cp   c
+    jr   nz, .no3
+    ld   a, h               ; nz
+    and  a
     ret
-.skip3:
+.no:
     inc  hl
-.skip2:
+.no2:
     inc  hl
-.skip1:
-    inc  hl
-.skip:
-    inc  hl
-    inc  hl
+.no3:
+    ld   a, l
+    add  a, 18
+    ld   l, a
+    jr   nc, .next
+    inc  h
     jr   .next
+.none:
+    xor  a
+    ret
 
 ; The new room is loaded: its own colours come with the slide, not now
 SlideColors:
@@ -181,8 +197,22 @@ SlideColors:
     ld   [$DDD2], a         ; wPaletteToLoadForTileMap
     ret
 
-; a: an animated tiles group -> the high byte of its tiles (0: none)
+; a: the animated tiles group of room e of map d -> the high byte of its tiles in bank $2C (0: none), ANIM_COLOR: in bank $35
+ANIM_COLOR := $64
 AnimatedTiles:
+    ld   b, a
+    inc  d                  ; two rooms of the Color Dungeon have others (20:47CB)
+    jr   nz, .game
+    ld   a, e
+    cp   $0F
+    jr   z, .color
+    cp   $13
+    jr   nz, .game
+.color:
+    ld   a, ANIM_COLOR
+    ret
+.game:
+    ld   a, b
     cp   $11
     jr   nc, .none
     ld   hl, .pages
@@ -199,6 +229,14 @@ AnimatedTiles:
 .pages:
     db   0, 0, $6B, $6C, $6D, $6E, $6F, $6D, $70, $71, $72, $6A, $73, $75, $76, $74, $77
 
+NewAnimation:
+    ldh  a, [$FFF7]
+    ld   d, a
+    ldh  a, [$FFF6]
+    ld   e, a
+    ldh  a, [$FFA4]         ; hAnimatedTilesGroup
+    jr   AnimatedTiles
+
 SlideTiles:
     xor  a
     ld   [MIX], a
@@ -212,17 +250,31 @@ SlideTiles:
     ld   c, $00
     ldh  a, [$FF90]         ; hNeedsUpdatingBGTiles: the room's tiles
     dec  a
+    jr   z, .otherTiles
+    ld   a, [OLD_MAP]       ; from the Color Dungeon: its numbers of them (hWorldTileset) are others
+    inc  a
     jr   nz, .sameTiles
+    ldh  a, [$FF94]
+    inc  a                  ; ($FF: the room has none)
+    jr   z, .sameTiles
+.otherTiles:
     set  0, c
 .sameTiles:
-    ldh  a, [$FFA4]         ; hAnimatedTilesGroup
-    call AnimatedTiles
-    and  a
-    jr   z, .sameAnimation
-    ld   b, a
+    push bc
+    call NewAnimation
+    ld   c, a
+    ld   a, [OLD_MAP]
+    ld   d, a
+    ld   a, [OLD_ROOM]
+    ld   e, a
     ld   a, [OLD_ANIM]
     call AnimatedTiles
+    ld   b, a
+    ld   a, c
     cp   b
+    pop  bc
+    jr   z, .sameAnimation
+    and  a
     jr   z, .sameAnimation
     set  1, c
 .sameAnimation:
@@ -437,15 +489,20 @@ OldTiles:
 ; The floor, the walls and the items (to the page c of VRAM) of map a
 MapTiles:
     push bc
+    inc  a                  ; (0: the Color Dungeon)
     ld   e, a
     ld   d, $00
     ld   hl, .floors
     add  hl, de
     ld   h, [hl]
     ld   l, d
+    ld   bc, $2D00
+    and  a
+    jr   nz, .floor
+    ld   b, $35
+.floor:
     push de
     ld   d, $91
-    ld   bc, $2D00
     ld   e, 16
     call Copy
     call Music
@@ -465,9 +522,14 @@ MapTiles:
     add  hl, de
     ld   h, [hl]
     ld   l, d
+    ld   a, e
     pop  bc
     ld   d, c
     ld   bc, $3200
+    and  a
+    jr   nz, .item
+    ld   b, $35
+.item:
     ld   e, 16
     call Copy
     jp   Music
@@ -675,15 +737,15 @@ Colors:
     ; map's)
     call NewColors
     ld   de, $DC10          ; wBGPal1
-    ld   bc, $4002
+    ld   bc, $0802
     call CopyColors
     ld   de, $DC80          ; wObjPal7
     push hl
-    ld   bc, $1002
+    ld   bc, $0202
     call CopyColors
     pop  hl
     ld   e, $80
-    ld   bc, $1001
+    ld   bc, $0201
     call CopyColors
     call MixColors
     call Dark
@@ -776,17 +838,36 @@ Colors:
     ldh  [$FF4F], a
     ret
 
-; hl: the new room's own palettes (z: bit 0 of nothing)
+; hl: the new room's own palettes: 10 numbers
 NewColors:
     ld   hl, MIX_AT
     ld   a, [hl+]
     ld   h, [hl]
     ld   l, a
-    ld   de, 8 + 64 + 1
+    ld   de, 8 + 8 + 1
     add  hl, de
-    ld   a, [hl+]
-    ld   h, [hl]
+    ld   a, [hl]
+    ld   e, a               ; * 10
+    add  a, a
+    add  a, a
+    add  a, e
     ld   l, a
+    ld   h, $00
+    add  hl, hl
+    ld   de, OWN
+    add  hl, de
+    ret
+
+; hl: a palette's number -> hl: the palette
+PaletteAt:
+    ld   l, [hl]
+    ld   h, $00
+    add  hl, hl
+    add  hl, hl
+    add  hl, hl
+    ld   a, h
+    add  a, HIGH(COLORS)
+    ld   h, a
     ret
 
 ; The game's background colours: those for both rooms (they are after the joint's 8 bytes of WHERE)
@@ -798,12 +879,16 @@ MixColors:
     ld   de, 8
     add  hl, de
     ld   de, $DC10          ; wBGPal1
-    ld   bc, $4001
-; b bytes of colours from hl to de in WRAM bank c
+    ld   bc, $0801
+; b palettes (hl: their numbers) to de in WRAM bank c
 CopyColors:
+    push hl
+    push bc
+    call PaletteAt
     call Quiet
     ld   a, c
     ldh  [$FF70], a         ; rSVBK
+    ld   b, 8
 .byte:
     ld   a, [hl+]
     ld   [de], a
@@ -813,6 +898,11 @@ CopyColors:
     xor  a
     ldh  [$FF70], a
     ei
+    pop  bc
+    pop  hl
+    inc  hl
+    dec  b
+    jr   nz, CopyColors
     ret
 
 ; nz: the colours are darker now (a room with torches)
@@ -845,12 +935,29 @@ NewTiles:
     ld   a, [CHANGES]
     bit  0, a
     jr   z, .animated
+    ld   bc, $2D00
+    ldh  a, [$FFF7]
+    inc  a
+    jr   z, .color
     ldh  a, [$FF94]         ; hWorldTileset (as 00:05EE)
     add  a, $50
     ld   h, a
+    jr   .copy
+.color:
+    ldh  a, [$FFF6]         ; (as 20:4616)
+    add  a, a
+    ld   hl, .rooms
+    add  a, l
+    ld   l, a
+    jr   nc, .room
+    inc  h
+.room:
+    ld   a, [hl+]
+    ld   b, [hl]
+    ld   h, a
+.copy:
     ld   l, $00
     ld   d, $90
-    ld   bc, $2D00
     ld   e, 16
     call Copy
     ldh  a, [$FFA4]         ; the second dungeon group moves some of these too (00:1CA9)
@@ -870,12 +977,15 @@ NewTiles:
     ld   a, [CHANGES]
     bit  1, a
     jr   z, .map
-    ldh  a, [$FFA4]
-    call AnimatedTiles
+    call NewAnimation
     ld   h, a
+    ld   bc, $2CC0
+    cp   ANIM_COLOR
+    jr   nz, .game
+    ld   b, $35
+.game:
     ld   l, $00
     ld   d, $96
-    ld   bc, $2CC0
     ld   e, 4
     call Copy
     xor  a
@@ -887,6 +997,8 @@ NewTiles:
     ldh  a, [$FFF7]
     ld   c, $8F
     jp   MapTiles
+.rooms:                     ; the Color Dungeon's
+    db   %(color_rooms)s
 
 ; The slide is over: the borrowed palettes are the new room's again
 SlideEnd:
@@ -898,22 +1010,31 @@ SlideEnd:
     ld   a, [hl+]
     ld   h, [hl]
     ld   l, a
-    ld   de, 8 + 64
+    ld   de, 8 + 8
     add  hl, de
     ld   c, [hl]            ; (only those: a chest can have coloured one: patches/chestcolors.py)
     call NewColors
     ld   de, $DC10          ; wBGPal1
 .palette:
+    bit  0, c
+    jr   nz, .borrowed
+    ld   a, e
+    add  a, 8
+    ld   e, a
+    jr   .next
+.borrowed:
+    push hl
+    call PaletteAt
     ld   b, 8
 .byte:
     ld   a, [hl+]
-    bit  0, c
-    jr   z, .kept
     ld   [de], a
-.kept:
     inc  e
     dec  b
     jr   nz, .byte
+    pop  hl
+.next:
+    inc  hl
     srl  c
     ld   a, e
     cp   $50
@@ -1016,40 +1137,47 @@ def _put(rom, bank, addr, code):
 
 def addSlides(rom, maps, joints):
     """maps: {room: its map} of the dungeons it is for; joints: [(room, the room a doorway of it leads to)]"""
-    pointers = lambda table: ", ".join("$%02X" % byte for byte in rom.banks[table[0]][table[1]:table[1] + 9])
+    pointers = lambda first, table: ", ".join("$%02X" % byte for byte in (first, *rom.banks[table[0]][table[1]:table[1] + 8]))
+    color_rooms = rom.banks[COLOR_ROOMS[0]][COLOR_ROOMS[1]:COLOR_ROOMS[1] + 22 * 2]
     dungeons = sorted(set(maps.values()))
     sources = {"dma": DMA_ADDR, "classes": CLASSES, "joints": JOINTS, "bank": BANK, "code": CODE,
-               "floors": pointers(FLOORS), "walls": pointers(WALLS), "items": pointers(ITEMS),
+               "own": OWN, "colors": COLORS, "color_rooms": ", ".join("$%02X" % byte for byte in color_rooms),
+               "floors": pointers(COLOR_FLOOR, FLOORS), "walls": pointers(rom.banks[COLOR_WALLS[0]][COLOR_WALLS[1]], WALLS), "items": pointers(COLOR_ITEMS, ITEMS),
                "maps": "\n    jr   z, .ours\n".join("    cp   $%02X" % n for n in dungeons) + "\n.ours:"}
     code = binascii.unhexlify(ASM(SOURCE % sources, CODE))
     assert CODE + len(code) <= CLASSES, len(code)
     _put(rom, BANK, CODE, code)
     _put(rom, BANK, CLASSES, bytes(1 if n < 0x10 else 4 if n < 0x40 or n >= 0xF0 else 2 if 0x6C <= n < 0x70 else 0 for n in range(256)))
     # The joints whose rooms have other colours
-    table, data, places = b"", b"", {}
-    entries = []
+    colors, owns, lists = [], [], {map_nr: b"" for map_nr in (0xFF, *range(8))}
+
+    def number(things, thing):
+        if thing not in things:
+            things.append(thing)
+        return things.index(thing)
+
+    seen = {}
     for old, new in joints:
         if old not in maps or new not in maps:
             continue
-        (old_back, old_sprites), (new_back, new_sprites) = (roomPalettes(rom, maps[room], room) for room in (old, new))
-        old_used, new_used = (usedPalettes(rom, maps[room], room) for room in (old, new))
-        if maps[old] == maps[new] and old_sprites == new_sprites and all(a == b for a, b in zip(old_back, new_back)):
+        for room in (old, new):
+            if room not in seen:
+                seen[room] = (*roomPalettes(rom, maps[room], room), usedPalettes(rom, maps[room], room))
+        (old_back, old_sprites, old_used), (new_back, new_sprites, new_used) = seen[old], seen[new]
+        if maps[old] == maps[new] and old_sprites == new_sprites and old_back == new_back:
             continue
         where, mix = mixPalettes(old_back, old_used, new_back, new_used)
         borrowed = sum(1 << n for n in range(8) if mix[n] != new_back[n])
-        entries.append((bytes((maps[old], old & 0xFF, maps[new], new & 0xFF)), bytes(where) + b"".join(mix) + bytes((borrowed,)), b"".join(new_back + new_sprites)))
-    at = JOINTS + len(entries) * 6 + 1
-
-    def place(block):
-        nonlocal data
-        if block not in places:
-            places[block] = at + len(data)
-            data += block
-        return places[block].to_bytes(2, "little")
-    for key, block, own in entries:
-        table += key + place(block + place(own))
-    assert at + len(data) <= 0x8000, "too many joints"
-    _put(rom, BANK, JOINTS, table + b"\xFF" + data)
+        lists[maps[old]] += bytes((maps[new], old & 0xFF, new & 0xFF, *where, *(number(colors, palette) for palette in mix), borrowed,
+                                   number(owns, bytes(number(colors, palette) for palette in new_back + new_sprites))))
+    table, data, at = b"", b"", JOINTS + len(lists) * 2
+    for entries in lists.values():
+        table += (at + len(data)).to_bytes(2, "little")
+        data += entries + b"\xFE"
+    assert at + len(data) <= OWN and len(owns) * 10 <= COLORS - OWN and len(colors) <= 0x100, "too many joints"
+    _put(rom, BANK, JOINTS, table + data)
+    _put(rom, BANK, OWN, b"".join(owns))
+    _put(rom, BANK, COLORS, b"".join(colors))
     _put(rom, 0x00, DMA_ADDR, binascii.unhexlify(ASM(DMA_SOURCE % BANK, DMA_ADDR)))
     labels = {}
     _put(rom, 0x02, STUB_ADDR, binascii.unhexlify(ASM(STUBS % sources, STUB_ADDR, labels)))

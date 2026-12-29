@@ -2,11 +2,13 @@ from .requirements import *
 from .location import Location
 from locations.all import *
 from .doorkinds import KEY, BOMBABLE, NIGHTMARE
+from .doors import cutDungeon
 
 
 class Dungeon1:
     def __init__(self, options, world_setup, r):
-        if getattr(world_setup, "doors", None) and 1 in world_setup.doors.kinds:
+        crossed = getattr(world_setup, "doors", None) and 1 in world_setup.doors.links  # (logic/doors1.py cuts it, below)
+        if getattr(world_setup, "doors", None) and 1 in world_setup.doors.kinds and not crossed:
             self.__doorRando(options, world_setup, r)
             return
 
@@ -106,6 +108,8 @@ class Dungeon1:
             
         self.entrance = entrance
         self.final_room = instrument
+        if crossed:
+            cutDungeon(self, 1, options, world_setup, r)
 
     def __doorRando(self, options, world_setup, r):
         """Door rando (doorrando.py): the same dungeon room by room, with the doors the seed picked"""

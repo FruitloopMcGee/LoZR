@@ -283,7 +283,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if settings.dungeon_keys == 'removed':
         patches.dungeon.removeKeyDoors(rom)
     if settings.nightmare_keys == 'removed':
-        patches.dungeon.removeNightmareKeyDoors(rom)
+        patches.dungeon.removeNightmareKeyDoors(rom, settings.bosssouls)
     # patches.reduceRNG.slowdownThreeOfAKind(rom)
     patches.reduceRNG.fixHorseHeads(rom)
     progress.report(78, "Placing items in the ROM")
@@ -535,7 +535,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.crossed.addCrossed(rom, crossed_layouts)
     if logic.world_setup.doors and logic.world_setup.doors.links:
         patches.stairs.addStairs(rom, logic.world_setup.doors.new_stairs)
-    patches.bossdoors.addBossDoors(rom, world_setup.boss_mapping, settings.bosssouls, world_setup.doors)
+    patches.bossdoors.addBossDoors(rom, world_setup.boss_mapping, settings.bosssouls, world_setup.doors, settings.nightmare_keys != 'removed')
     if logic.world_setup.doors and logic.world_setup.doors.links:
         patches.slide.addSlides(rom, patches.slide.crossedMaps(logic.world_setup.doors), patches.slide.crossedJoints(logic.world_setup.doors))
     if settings.freecamera:  # last: it copies the final overworld rooms

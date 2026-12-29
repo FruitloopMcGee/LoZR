@@ -30,9 +30,12 @@ def removeKeyDoors(rom):
             re.store(rom)
 
 
-def removeNightmareKeyDoors(rom):
+def removeNightmareKeyDoors(rom, souls=False):
+    """souls: Boss souls. The doors before the bosses stay then, and only ask for the soul (patches/bossdoors.py)"""
+    from patches.bossdoors import DOOR_ROOMS
+    soul_doors = {room for room, _ in DOOR_ROOMS.values()} if souls else ()
     for n in range(0x100, 0x316):
-        if n == 0x2FF:
+        if n == 0x2FF or n in soul_doors:
             continue
         update = False
         re = RoomEditor(rom, n)

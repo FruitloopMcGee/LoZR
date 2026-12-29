@@ -256,9 +256,9 @@ def _homes(rom):
     from patches import crossed
     signed = bytes(rom.banks[crossed.CROSSED_BANK][crossed.SIGN_ADDR - 0x4000:][:len(crossed.SIGN)]) == crossed.SIGN
     homes = {}
-    for map_nr, n, page in [(n, n, crossed.pageOf(n)) for n in range(8)] + [(0xFF, 11, 0x300)]:
+    for map_nr, n in [(n, n) for n in range(8)] + [(crossed.COLOR, crossed.COLOR_LAYOUT)]:
         layout = crossed.gameLayout(rom, n) if signed else rom.banks[0x14][crossed.LAYOUTS + n * 64:][:64]
-        homes.update({page | low: map_nr for low in layout if low})
+        homes.update({room: map_nr for room in crossed.gameRooms(layout, map_nr) if room})
     return homes
 
 

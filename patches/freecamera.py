@@ -225,14 +225,21 @@ def indoorAttrBank(map_id):
     return DUNGEON_ATTR_BANK if map_id <= 8 else INDOOR_ATTR_BANK
 
 
+COLOR_DUNGEON = 0xFF
+COLOR_TILEMAP, COLOR_ATTRS = (0x08, 0x4760), (0x23, 0x6000)  # the Color Dungeon's own (00:3037, 1A:65A6)
+
+
 def indoorTiles(rom, map_id, objects):
     """(tiles, attributes) of an indoor room of map map_id, 20x16 each."""
-    base = indoorAttrAddress(rom, map_id)
+    if map_id == COLOR_DUNGEON:
+        tilemap, (bank, base) = COLOR_TILEMAP, COLOR_ATTRS
+    else:
+        tilemap, bank, base = INDOOR_TILEMAP, indoorAttrBank(map_id), indoorAttrAddress(rom, map_id)
     tiles, attrs = bytearray(ROOM_W * ROOM_H), bytearray(ROOM_W * ROOM_H)
     for n, obj in enumerate(objects):
         x, y = (n % 10) * 2, (n // 10) * 2
-        t = _read(rom, INDOOR_TILEMAP[0], INDOOR_TILEMAP[1] + obj * 4, 4)
-        a = _read(rom, indoorAttrBank(map_id), base + obj * 4, 4)
+        t = _read(rom, tilemap[0], tilemap[1] + obj * 4, 4)
+        a = _read(rom, bank, base + obj * 4, 4)
         for i, (dx, dy) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
             tiles[(y + dy) * ROOM_W + x + dx] = t[i]
             attrs[(y + dy) * ROOM_W + x + dx] = a[i]
@@ -515,12 +522,14 @@ def dungeonWorlds(rom):
     from patches.doors import movedDoorways
     moved = movedDoorways(rom)  # {map: (room, "R" or "D")}: these lead elsewhere (Crossed doors)
     mixed = crossed.readLayouts(rom)  # dungeons that share rooms: the camera has each one's own rooms, where they are in the game
-    beside = {(room, step): layout[n + step] for layout in mixed.values() for n, room in enumerate(layout) if room
-              for step in (1, 8) if n + step < 64 and (step == 8 or n % 8 < 7)}
+    besides = [{(room, step): layout[n + step] for layout in layouts for n, room in enumerate(layout) if room
+                for step in (1, 8) if n + step < 64 and (step == 8 or n % 8 < 7)}
+               for layouts in (mixed.values(), [crossed.towerDown(layout) for layout in mixed.values()])]
     worlds = []
     for m, cave, attrs_of in [(m, None, gameMap(m)) for m in DUNGEON_MAPS] + list(SIDE_CAVES):
-        layout = crossed.gameLayout(rom, m) if m in mixed else rom.banks[LAYOUTS[0]][LAYOUTS[1] + m * 64:LAYOUTS[1] + m * 64 + 64]
-        if cave is None and m not in moved and binascii.crc32(bytes(layout)) != DUNGEON_LAYOUTS[m]:
+        own, beside = gameMap(m), besides[m == TOWER_DOWN]
+        layout = crossed.gameLayout(rom, m) if own in mixed else rom.banks[LAYOUTS[0]][LAYOUTS[1] + m * 64:LAYOUTS[1] + m * 64 + 64]
+        if cave is None and own not in moved and binascii.crc32(bytes(layout)) != DUNGEON_LAYOUTS[m]:
             worlds.append((m, {}, {}, {}, {}, bytes(0x200)))  # no rooms: the camera stays off in it
             continue
         place = dungeonLayout(rom, m, layout) if cave is None else {cave: 0x22, cave + 1: 0x23}
@@ -529,11 +538,11 @@ def dungeonWorlds(rom):
         side_left = SIDE_JOINS.get(m, ()) if cave is None else (cave,)
         side = [n for r in side_left for n in (r, room_at[place[r] + 1])]
         for r, d in (DUNGEON_JOINS.get(m, ()) if cave is None else ()) + tuple((r, "R") for r in side_left):
-            if (r, d) in moved.get(m, ()) and m not in mixed:
+            if (r, d) in moved.get(own, ()) and own not in mixed:
                 continue
             step = {"R": 1, "D": 16}[d]
             n = room_at.get(place[r] + step)
-            if m in mixed and beside.get((r, {"R": 1, "D": 8}[d])) != n:
+            if own in mixed and beside.get((r, {"R": 1, "D": 8}[d])) != n:
                 continue
             assert n is not None, "no room %s of %03X" % (d, r)
             if any(OBJECT_TORCH_UNLIT in indoorObjects(rom, o, dungeon=True) for o in (r, n)):

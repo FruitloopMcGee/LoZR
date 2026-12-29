@@ -63,8 +63,6 @@ CUTS = [
     (0x15B, ((7, 1, 0x0D), (8, 1, 0x0D), (8, 2, 0x0D))),  # a corner without conveyor belts
 ]
 MOVED_ENTITIES = [(0x14E, 1, 3, 7, 5)]  # with CUTS: (room, x, y, its new x, y). The gel in the hall: the chest there waits for it
-# The entrance has colours of its own (its water): the room, the palettes for it, those for the others (21:51F6), the rooms that show them
-ENTRANCE_COLORS = (0x152, 0x83, 0x82, (0x14F, 0x15C))
 WALLS = []
 ENTRANCE, BOSS = 0x152, 0x15A  # (the entrance is on the map's last row, as in the game: an arrow below it shows its column)
 STAIRS = [

@@ -773,7 +773,7 @@ AddDungeonItem:
     ld   hl, $DDDA
     add  hl, de
     inc  [hl]
-    ldh  a, [$FFF7]   ; is current map == color dungeon
+    ldh  a, [hDungeonNow]   ; is current map == color dungeon
     cp   $ff
     ret  nz
     ld   hl, $DBCC
