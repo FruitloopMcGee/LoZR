@@ -1308,7 +1308,6 @@ SEG_N     := $DD51
 SEG_MODE  := $DD52
 BG_X      := $DD53
 BG_Y      := $DD54
-STEP      := $DD55 ; camera speed (pixels a frame)
 ADVANCED  := $DDCD          ; AdvanceTransition ran the room change's first states: no scroll step moved the entities
 DASH_RUN  := $DE0D          ; wIsRunningWithPegasusBoots and wPegasusBootsChargeMeter in the last frame before a room
 DASH_CHARGE := $DE0E        ; change (the game clears them for it; a quick room change gives them back: the run goes on)
@@ -4201,7 +4200,7 @@ ViewSpan:
     ld   d, a
     ret
 
-; Move the camera towards Link (4 pixels a frame at most), and draw the column/row of the neighbouring rooms
+; Move the camera towards Link (Glide), and draw the column/row of the neighbouring rooms
 ; that comes into view (one a frame). With a text box open the camera goes back to the room (the game draws
 ; the box in the room's place), fast: the room itself is always drawn.
 MoveCamera:
@@ -4210,32 +4209,8 @@ MoveCamera:
     ld   a, [CAM_Y]
     ld   [OLD_Y], a
     call LookTo
-    ; on each axis the camera keeps up with Link and closes a gap 1 pixel a frame faster (more on a wide one, 4 at
-    ; most: StepTowards): when the target moves at once (turning towards a doorway, out of its rows, a kill room's
-    ; lock), the view glides there
-    ld   a, [MOVE_X]
-    call .step
-    ld   a, [TX]
-    ld   b, a
-    ld   hl, CAM_X
-    call StepTowards
-    ld   a, [MOVE_Y]
-    call .step
-    ld   a, [TY]
-    ld   b, a
-    ld   hl, CAM_Y
-    call StepTowards
-    jr   .moved
-.step:
-    bit  7, a
-    jr   z, .stepAbs
-    cpl
-    inc  a
-.stepAbs:
-    inc  a
-    ld   [STEP], a
-    ret
-.moved:
+    ld   a, $24             ; Glide: CAM_X, CAM_Y go towards TX, TY
+    call ActorCall
     call CornerClamp
 
     call ViewColumns        ; d the new left, e the new right
@@ -5337,50 +5312,6 @@ BoxClamp:
 IndexBit:                   ; window index 1, 3, 5, 7 -> its OpenMask bit
     db   $00, $02, $00, $08, $00, $10, $00, $40, $00
 
-; [hl] moves towards b (signed) by STEP and a pixel more for each 16 of the distance, 4 at most (a wide gap closes
-; faster, then eases in)
-StepTowards:
-    ld   a, b
-    sub  [hl]               ; the difference
-    ret  z
-    ld   c, a
-    ld   a, b               ; the way: by comparing them signed (they can be 128 or more apart: -32 to 96)
-    xor  $80
-    ld   e, a
-    ld   a, [hl]
-    xor  $80
-    cp   e
-    sbc  a, a               ; $FF: up to b, 0: down
-    ld   e, a
-    ld   a, c
-    jr   nz, .distance
-    cpl
-    inc  a
-.distance:
-    ld   d, a
-    swap a
-    and  $0F
-    ld   c, a
-    ld   a, [STEP]
-    add  a, c
-    cp   4
-    jr   c, .step
-    ld   a, 4
-.step:
-    cp   d
-    jr   c, .partway
-    ld   [hl], b            ; there
-    ret
-.partway:
-    bit  0, e
-    jr   nz, .add
-    cpl
-    inc  a
-.add:
-    add  a, [hl]
-    ld   [hl], a
-    ret
-
 ; Draw block column a, rows DRAWN_T..DRAWN_B (the current room too: after a quick room change the game does
 ; not draw it). Carry set when done.
 DrawColumn:
@@ -5759,7 +5690,7 @@ MarkGo:
     ld   [$DE04], a
     jp   $0BD7              ; (Farcall)
 
-; ACTOR_SRC's routine a (ACTOR_BANK), with bc and de: 0 RoomyPage, 3 Victim, 6 NeedsSlot, 9 KeepSprites, C PageLook, F RestStart, 12 RestRoom, 15 RoomPage, 18 BlockTable, 1B CameraRomSprites, 1E MenuDrawn, 21 ResetFloors
+; ACTOR_SRC's routine a (ACTOR_BANK), with bc and de: 0 RoomyPage, 3 Victim, 6 NeedsSlot, 9 KeepSprites, C PageLook, F RestStart, 12 RestRoom, 15 RoomPage, 18 BlockTable, 1B CameraRomSprites, 1E MenuDrawn, 21 ResetFloors, 24 Glide
 ActorCall:
     ld   [$DE03], a
     ld   a, ACTOR_BANK
@@ -12698,6 +12629,9 @@ LINK_DY   := $CE5F
 DREW      := $CE7E
 HELPERS   := $DDA9
 PARAMS    := $DDB0
+TX        := $DD31
+MOVE_X    := $DDBE
+GLIDE     := $CDF0          ; per axis 2 bytes: the glide's speed (1/16 pixels a frame), its bit 7: down/right; what is left of a pixel
 
     jp   RoomyPage          ; ActorCall
     jp   Victim             ; +3
@@ -12711,6 +12645,7 @@ PARAMS    := $DDB0
     jp   CameraRomSprites   ; +1B
     jp   MenuDrawn          ; +1E
     jp   ResetFloors        ; +21
+    jp   Glide              ; +24
 
 ; The menu, the map or the save screen opens (MenuOpens): the view stays as it was while the room fades out
 MenuDrawn:
@@ -13482,6 +13417,149 @@ TypeIn:
     dec  b
     jr   nz, .bit
     pop  bc
+    ret
+
+; The view goes towards where it should be (TX, TY). It keeps up with Link's own steps. When there is more to go (a room's lock,
+; a doorway, a turn) it glides: slow at first, then faster, and slower again as it gets there. When Link runs (the boots) or is
+; that fast, it may go faster to catch up. 4 pixels a frame at most
+Glide:
+    ld   bc, GLIDE
+    ld   de, CAM_X
+    ld   hl, TX
+    call .axis
+    ld   bc, GLIDE + 2
+    ld   de, CAM_Y
+    ld   hl, TX + 1
+.axis:
+    push hl
+    ld   a, l               ; MOVE_X/Y: his step
+    add  a, LOW(MOVE_X) - LOW(TX)
+    ld   l, a
+    ld   a, [hl]
+    ld   [PARAMS], a
+    pop  hl
+    ld   a, [de]            ; which way, and how far: compared signed (they can be 128 or more apart)
+    xor  $80
+    ld   [PARAMS + 1], a
+    ld   a, [hl]
+    xor  $80
+    ld   hl, PARAMS + 1
+    sub  [hl]
+    jp   z, .there
+    ld   h, $80             ; h = the way, l = how far
+    ld   l, a
+    jr   nc, .way
+    cpl
+    inc  a
+    ld   l, a
+    ld   h, $00
+.way:
+    ld   a, [bc]            ; another way than before: it starts anew
+    xor  h
+    bit  7, a
+    jr   z, .same
+    ld   a, h
+    ld   [bc], a
+.same:
+    push de
+    ; d = the pixels he went that way, e = how fast it can get (1/16 pixels), PARAMS + 2 how soon
+    ld   a, [PARAMS]
+    ld   d, a
+    xor  h                  ; (bit 7: the other way than his, as a step down/right is positive)
+    bit  7, a
+    ld   a, d
+    ld   d, $00
+    jr   z, .against
+    bit  7, a
+    jr   z, .his
+    cpl
+    inc  a
+.his:
+    ld   d, a
+.against:
+    ld   a, 2
+    ld   [PARAMS + 2], a
+    ld   e, 36
+    ld   a, [$C14A]         ; wIsRunningWithPegasusBoots
+    and  a
+    jr   nz, .fast
+    ld   a, d
+    cp   2
+    jr   c, .walks
+.fast:
+    ld   a, 6
+    ld   [PARAMS + 2], a
+    ld   e, 64
+.walks:
+    ld   a, l               ; near the end: 6 + 3/4 of the pixels left
+    srl  a
+    srl  a
+    cpl
+    inc  a
+    add  a, l
+    add  a, 6
+    jr   c, .far
+    cp   e
+    jr   nc, .far
+    ld   e, a
+.far:
+    ld   a, [bc]
+    and  $7F
+    push hl
+    ld   hl, PARAMS + 2
+    add  a, [hl]
+    pop  hl
+    cp   e
+    jr   c, .speed
+    ld   a, e
+.speed:
+    ld   e, a               ; the speed, with the way
+    or   h
+    ld   [bc], a
+    inc  bc
+    ld   a, [bc]            ; and what was left of a pixel
+    add  a, e
+    ld   e, a
+    and  $0F
+    ld   [bc], a
+    ld   a, e
+    swap a
+    and  $0F
+    add  a, d
+    cp   5
+    jr   c, .steps
+    ld   a, 4
+.steps:
+    pop  de
+    cp   l
+    jr   nc, .arrives
+    bit  7, h
+    jr   nz, .add
+    cpl
+    inc  a
+.add:
+    ld   l, a
+    ld   a, [de]
+    add  a, l
+    ld   [de], a
+    ret
+.arrives:                   ; a = the way left, as signed
+    ld   a, l
+    bit  7, h
+    jr   nz, .last
+    cpl
+    inc  a
+.last:
+    ld   l, a
+    ld   a, [de]
+    add  a, l
+    ld   [de], a
+    dec  bc
+.there:
+    xor  a
+    ld   [bc], a
+    inc  bc
+    ld   [bc], a
     ret
 
 ; (The Color Dungeon.) A step turns a floor tile from green to yellow, red, then into a pit. They are whole again as Link leaves the
