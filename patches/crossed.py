@@ -435,9 +435,9 @@ FloorName:
     ld   [de], a
 .arrow:
     ldh  a, [hDungeonNow]
-    add  a, LOW(FLOORS)         ; ($FF: the byte before)
+    add  a, LOW(MAP_FLOORS)     ; ($FF: the byte before)
     ld   l, a
-    ld   h, HIGH(FLOORS)
+    ld   h, HIGH(MAP_FLOORS)
     ld   a, [hl]
     dec  a
     ld   a, $7F
@@ -542,7 +542,7 @@ def addCrossed(rom, layouts):
     _setMaps(rom, layouts)
     tower = next((map_nr for map_nr, layout in layouts.items() if 0x222 in layout), TOWER)
     asm = Assembler()
-    asm.process("FLOORS := $%04X\nFLOOR_TILE := $%04X\nCOLOR_LAYOUT := $%02X\nTOWER_DOWN := $%02X\nTOWER_IS := $%02X\nTOWER_MAP := $%02X\n" % (FLOORS, FLOOR_TILE, COLOR_LAYOUT, TOWER_DOWN, tower, TOWER if TOWER in layouts else 0xFD) +
+    asm.process("MAP_FLOORS := $%04X\nFLOOR_TILE := $%04X\nCOLOR_LAYOUT := $%02X\nTOWER_DOWN := $%02X\nTOWER_IS := $%02X\nTOWER_MAP := $%02X\n" % (FLOORS, FLOOR_TILE, COLOR_LAYOUT, TOWER_DOWN, tower, TOWER if TOWER in layouts else 0xFD) +
                 CODE_ASM, base_address=CODE, bank=CROSSED_BANK)
     asm.link()
     code = list(asm.getSections())[0].data
@@ -903,6 +903,14 @@ def _setMaps(rom, layouts):
     rooms = [room for layout in layouts.values() for room in layout if room]
     wanted = set(origin) - set(SHADOWS.values())
     assert len(rooms) == len(set(rooms)) and set(rooms) == wanted, "not the rooms of these dungeons: %s" % ", ".join("%03X" % room for room in set(rooms) ^ wanted)
+
+    for map_nr in (*range(8), COLOR):  # the dungeons that stay as in the game: their pause screen's map comes from here too
+        for layout_nr, minimap in () if map_nr in layouts else ((TOWER_DOWN, TOWER_DOWN), (TOWER, TOWER)) if map_nr == TOWER else ((layoutOf(map_nr), map_nr),):
+            for n, room in enumerate(gameRooms(game[layout_nr * 64:layout_nr * 64 + 64], map_nr)):
+                if room:
+                    look[room] = minimaps[minimapAt(minimap) + n]
+                else:
+                    bank[ORIGINS - 0x4000 + layout_nr * 256 + n] = NONE
 
     for room, how in look.items():
         bank[LOOKS - 0x4000 + room - 0x100] = how

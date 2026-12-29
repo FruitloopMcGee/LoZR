@@ -36,6 +36,7 @@ def settingsFor(number, args):
         "crossdoors": r.choice(["contained", "contained", "stairs"]) if crossed else "",
         "insane": r.choice(["", "rare", "common", "many", "random"]) if crossed else "",
         "dungeonfloors": r.choice(["", "2", "4"]) if crossed else "",
+        "vanilladungeons": r.choice(["", "", "random"]),
         "doorrando": r.random() < .5, "bosssouls": r.random() < .3, "keyrings": r.random() < .2,
         "dungeon_keys": r.choice(["", "", "keysanity", "removed"]), "nightmare_keys": r.choice(["", "", "keysanity", "removed"]),
         "dungeon_maps": r.choice(["", "keysanity"]),
@@ -111,6 +112,8 @@ def problems(logic, filename, rom, settings):
         bad += lockedDoors(rom, doors, settings)
     if doors and doors.links:
         bad += walkingProblems(made, doors, rom, settings)
+    if doors and settings.vanilladungeons == "random" and settings.overworld == "normal" and not 1 <= len(doors.kinds) <= 8:
+        bad.append("%d dungeons change" % len(doors.kinds))
     if settings.freecamera and settings.overworld == "normal" and not (doors and doors.links):
         bad += noCamera(rom)
     return bad

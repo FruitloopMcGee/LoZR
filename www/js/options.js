@@ -1378,6 +1378,56 @@ var options =
   ]
  },
  {
+  "key": "vanilladungeons",
+  "category": "Entrances",
+  "short_key": "_V",
+  "label": "Vanilla dungeons",
+  "description": "Dungeons that Door rando and Crossed doors leave alone. They keep their own rooms, map and doors.\n[Random] Each seed picks from 1 to 8 dungeons.\n[Choose] Pick the dungeons that stay vanilla.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "None"
+   },
+   {
+    "key": "random",
+    "short": "r",
+    "label": "Random"
+   },
+   {
+    "key": "choose",
+    "short": "c",
+    "label": "Choose"
+   }
+  ],
+  "visible_if": [
+   [
+    "doorrando",
+    "true"
+   ],
+   [
+    "crossdoors",
+    "contained",
+    "stairs"
+   ]
+  ]
+ },
+ {
+  "key": "vanilladungeonlist",
+  "category": "Entrances",
+  "short_key": "_A",
+  "label": "Dungeons that stay vanilla",
+  "description": "Door rando and Crossed doors leave these alone.",
+  "aesthetic": false,
+  "default": "",
+  "visible_if": [
+   "vanilladungeons",
+   "choose"
+  ]
+ },
+ {
   "key": "dungeonfloors",
   "category": "Entrances",
   "short_key": "_O",

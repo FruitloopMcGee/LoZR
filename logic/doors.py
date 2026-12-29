@@ -37,9 +37,9 @@ class Beaten:
         return self.requirement in inventory if isinstance(self.requirement, str) else self.requirement.test(inventory)
 
 
-def markEnemies(r, world_setup):
-    """The requirements for a dungeon's logic: with fights, each enemy's is Beaten"""
-    if not getattr(world_setup, "doors", None) or not world_setup.doors.fights:
+def markEnemies(r, world_setup, dungeon):
+    """The requirements for a dungeon's logic: with fights, each enemy's is Beaten (crossed.join takes it out again)"""
+    if not getattr(world_setup, "doors", None) or not world_setup.doors.fights or dungeon not in world_setup.doors.links:
         return r
     r = copy.copy(r)
     for name in ("enemy_requirements", "miniboss_requirements"):
@@ -348,7 +348,7 @@ def keysFit(options, world_setup):
     def build(number, doors, r=r):
         before, world_setup.doors = world_setup.doors, doors
         try:
-            return dungeons[number](options, world_setup, markEnemies(patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), number), world_setup))
+            return dungeons[number](options, world_setup, markEnemies(patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), number), world_setup, number))
         finally:
             world_setup.doors = before
 

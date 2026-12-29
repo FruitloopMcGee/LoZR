@@ -234,6 +234,10 @@ class WorldSetup:
                 found.add(v)
 
     def randomize(self, settings, rnd):
+        doors_change = settings.doorrando or settings.crossdoors
+        if doors_change:
+            import doorrando
+        vanilla = doorrando.pickVanilla(rnd, settings) if doors_change else set()
         if settings.boss != "default":
             values = list(range(9))
             if settings.heartcontainers:
@@ -253,7 +257,7 @@ class WorldSetup:
             keys = list(self.miniboss_mapping)
             miniboss = settings.miniboss
             if miniboss == "default":
-                keys = [key for key in keys if key not in ("moblin_cave", "armos_temple")]
+                keys = [key for key in keys if key not in ("moblin_cave", "armos_temple") and (0 if key in ("c1", "c2") else key + 1) not in vanilla]
                 miniboss = "random"
                 if settings.goal.startswith("bingo") or settings.goal == "mix" and settings.mix_bingo:
                     values, miniboss = [self.miniboss_mapping[key] for key in keys], "shuffle"
@@ -314,14 +318,12 @@ class WorldSetup:
             import patches.shop
             self.shop_prices = patches.shop.pickPrices(rnd, settings.shopprices)
             self.medicine_price = patches.shop.pickMedicinePrice(rnd, settings.shopprices)
-        if settings.doorrando or settings.crossdoors:
-            import doorrando
+        if doors_change:
             import logic.doors
             fits = logic.doors.keysFit(settings, self)
-            if self.dungeon_chain is None:
-                self.doors = doorrando.pick(rnd, settings, fits=fits)
-            else:  # (only its own: a generated dungeon can be in the rooms of one that is not in the chain)
-                self.doors = doorrando.pick(rnd, settings, [dungeon for dungeon in self.dungeon_chain if isinstance(dungeon, int)], fits)
+            # (in a chain only its own: a generated dungeon can be in the rooms of one that is not in the chain)
+            dungeons = range(9) if self.dungeon_chain is None else [dungeon for dungeon in self.dungeon_chain if isinstance(dungeon, int)]
+            self.doors = doorrando.pick(rnd, settings, [dungeon for dungeon in dungeons if dungeon not in vanilla], fits)
             if self.doors.rooms:
                 self.bingo_goals = bingo.withCrossedDoors(self.bingo_goals, settings, self.doors.rooms)
             if self.doors.fights:

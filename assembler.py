@@ -479,6 +479,8 @@ class Assembler:
                 value = self.parseExpression()
                 if value.kind != 'NUMBER':
                     raise AssemblerException(start, "Can only assign numbers")
+                if CONST_MAP.get(str(start.value), value.value) != value.value:
+                    raise AssemblerException(start, "There is a const() of this name, which would be used instead")
                 self.setConstant(str(start.value), int(value.value))
             else:
                 raise AssemblerException(start, "Syntax error")

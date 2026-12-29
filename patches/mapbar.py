@@ -375,7 +375,8 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
         name = dungeon_names[n]
         data.append("DoorName%d:\n" % n + _db([len(name)] + tiles(name)))
     if show_checks:
-        addCompassCount(rom)
+        changed = getattr(logic.world_setup, "doors", None)
+        addCompassCount(rom, 0xFE if changed and 7 in changed.links else 0x06)  # (Eagle's Tower. Crossed doors shows it like the others)
     farcall = binascii.unhexlify(ASM("""
         ld   [$2100], a
         call jumpHL
@@ -538,8 +539,9 @@ COMPASS_STUB = 0x7FE0  # bank $20
 COMPASS_TILE = 0x50  # 12 tiles in VRAM bank 1 ($9500): 0-9, "/", empty
 
 
-def addCompassCount(rom):
-    """With a dungeon's compass, the pause screen shows "3/12" (checks done/checks) under its map (patches/checkcount.py)."""
+def addCompassCount(rom, split_map):
+    """With a dungeon's compass, the pause screen shows "3/12" (checks done/checks) above its map (patches/checkcount.py).
+    split_map: the map that is shown in four parts, up to that row ($FE: none). There it is between them"""
     import patches.controls
     codepoint_map = rom.banks[CODEPOINT_MAP_BANK][CODEPOINT_MAP_ADDR - 0x4000:CODEPOINT_MAP_ADDR - 0x4000 + 256]
     font = rom.banks[FONT_BANK][FONT_ADDR - 0x4000:]
@@ -550,7 +552,7 @@ def addCompassCount(rom):
     data = []
     data.append("CompassGlyphs:\n" + _db(glyphs))
     asm = Assembler()
-    asm.process("COMPASS_TILE := %d\n" % COMPASS_TILE + "CHECK_COUNT := %d\n" % banks.CHECK_COUNT + COMPASS_CODE + "\n".join(data) + "\n",
+    asm.process("COMPASS_TILE := %d\nSPLIT_MAP := %d\n" % (COMPASS_TILE, split_map) + "CHECK_COUNT := %d\n" % banks.CHECK_COUNT + COMPASS_CODE + "\n".join(data) + "\n",
                 base_address=COMPASS_ADDR, bank=COMPASS_BANK)
     asm.link()
     code = list(asm.getSections())[0].data
@@ -571,7 +573,8 @@ def addCompassCount(rom):
 
 
 COMPASS_CODE = """
-COUNT_ROW       := $9C00 + 17 * 32
+COUNT_PLACE     := $9C00 + 7 * 32 + 11
+SPLIT_PLACE     := $9C00 + 11 * 32 + 11
 COUNT_WIDTH     := 7
 
 CompassCount:
@@ -605,7 +608,7 @@ CompassCount:
     ; digits and "/" once: tiles and attributes
     ld   a, $01
     ldh  [$FF4F], a
-    ld   hl, COUNT_ROW + 11
+    call CountPlace
     call WaitVRAM
     ld   a, [hl]
     cp   $09
@@ -622,7 +625,7 @@ CompassCount:
     ld   a, b
     or   c
     jr   nz, .glyph
-    ld   hl, COUNT_ROW + 11
+    call CountPlace
     ld   b, COUNT_WIDTH
 .attr:
     call WaitVRAM
@@ -658,8 +661,10 @@ CompassCount:
     call $0BD7              ; Farcall
     pop  af
     ld   [$DE04], a
+    call CountPlace
+    ld   d, h
+    ld   e, l
     ld   hl, $DEDA
-    ld   de, COUNT_ROW + 11
     ld   b, COUNT_WIDTH
 .write:
     call WaitVRAM
@@ -668,6 +673,14 @@ CompassCount:
     inc  de
     dec  b
     jr   nz, .write
+    ret
+
+CountPlace:                 ; -> hl
+    ldh  a, [hDungeonNow]
+    cp   SPLIT_MAP
+    ld   hl, COUNT_PLACE
+    ret  nz
+    ld   hl, SPLIT_PLACE
     ret
 
 WaitVRAM:

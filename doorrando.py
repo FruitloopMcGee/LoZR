@@ -41,7 +41,7 @@ OTHER_LOCKS = {n: module.OTHER_LOCKS for n, module in DUNGEONS.items()}
 MAX_LOCKS = {n: module.MAX_LOCKS for n, module in DUNGEONS.items()}
 MOVES = {n: module.MOVES for n, module in DUNGEONS.items() if hasattr(module, "MOVES")}
 WALLS = {n: module.WALLS for n, module in DUNGEONS.items() if hasattr(module, "MOVES")}
-CROSSED = tuple(range(9))  # Crossed doors: these swap rooms (any two or more of those with MOVES)
+CROSSED = tuple(range(9))  # Crossed doors: these swap rooms (any of those with MOVES. One alone swaps its own)
 MOST_LOCKS = 9    # (the counters of the small keys have one digit)
 HOME = {room: n for n, doorways in DOORWAYS.items() for doorway in doorways for room in doorway[:2]}  # {room: the dungeon it is from}
 ORIGINAL_LOCKS = {n: KEYRING_SIZE[n] for n in DUNGEONS}  # the small keys of the item pool
@@ -197,7 +197,16 @@ class AnyDoors(Doors):
 def crossing(settings, dungeons):
     """The dungeons that swap rooms, of these"""
     crossed_ = tuple(sorted(dungeon for dungeon in CROSSED if dungeon in dungeons))
-    return crossed_ if settings.crossdoors and len(crossed_) > 1 else ()
+    return crossed_ if settings.crossdoors else ()
+
+
+def pickVanilla(rnd, settings):
+    """The dungeons that stay as they are in the game (setting vanilladungeons)"""
+    if settings.vanilladungeons == "choose":
+        return {n for n in range(9) if str(n) in settings.vanilladungeonlist}
+    if settings.vanilladungeons == "random":
+        return set(rnd.sample(range(9), rnd.randint(1, 8)))
+    return set()
 
 
 def pick(rnd, settings, dungeons=tuple(range(9)), fits=lambda dungeon, doors: True):

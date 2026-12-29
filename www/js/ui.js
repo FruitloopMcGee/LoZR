@@ -263,12 +263,14 @@ function updateSettingsVisibility() {
         var e = ID(s.key);
         if (!e) continue;
         var p = e.parentNode.parentNode;
-        var r = ID(s.visible_if[0]);
-        if (!r) continue;
-        if (s.visible_if.slice(1).includes(r.value) && !r.parentNode.parentNode.classList.contains("hidden"))
-            p.classList.remove("hidden");
-        else
-            p.classList.add("hidden");
+        // [setting, value...], or a list of these: any of them
+        var rules = (Array.isArray(s.visible_if[0]) ? s.visible_if : [s.visible_if]).filter(function (rule) { return ID(rule[0]); });
+        if (!rules.length) continue;
+        var shown = rules.some(function (rule) {
+            var r = ID(rule[0]);
+            return rule.slice(1).includes(r.value) && !r.parentNode.parentNode.classList.contains("hidden");
+        });
+        p.classList.toggle("hidden", !shown);
     }
 }
 
@@ -387,11 +389,11 @@ function loadShortSettingsString(sss)
             }
         }
     }
-    if (typeof syncSuperWeaponBoxes == 'function') syncSuperWeaponBoxes();
+    if (typeof syncTickBoxes == 'function') syncTickBoxes();
 }
 
-// Super weapons: Choose (settings superweaponitems, a letter per item, see patches/weapons.py)
-var SUPER_WEAPON_ITEMS = [
+// Settings that are a list of boxes to tick, with a letter for each. superweaponitems: see patches/weapons.py
+var TICK_BOXES = {superweaponitems: [
     ["f", "Roc's Feather: jumps higher"],
     ["b", "Pegasus Boots: charge instantly"],
     ["p", "Power Bracelet: instant pickup, faster throws"],
@@ -403,20 +405,33 @@ var SUPER_WEAPON_ITEMS = [
     ["s", "Shovel: every dig finds something"],
     ["d", "Shield: stronger push, less knockback"],
     ["o", "Ocarina: songs play faster"],
-];
+], vanilladungeonlist: [
+    ["1", "D1: Tail Cave"],
+    ["2", "D2: Bottle Grotto"],
+    ["3", "D3: Key Cavern"],
+    ["4", "D4: Angler's Tunnel"],
+    ["5", "D5: Catfish's Maw"],
+    ["6", "D6: Face Shrine"],
+    ["7", "D7: Eagle's Tower"],
+    ["8", "D8: Turtle Rock"],
+    ["0", "D0: Color Dungeon"],
+]};
 
-function syncSuperWeaponBoxes() {
-    var input = ID('superweaponitems');
-    if (!input) return;
-    for (var box of document.querySelectorAll('.superweaponitem')) {
-        box.checked = input.value.indexOf(box.dataset.letter) >= 0;
-        box.onchange = function() {
-            var letters = "";
-            for (var b of document.querySelectorAll('.superweaponitem')) if (b.checked) letters += b.dataset.letter;
-            input.value = letters;
-            updateSettingsString();
-        };
-    }
+function syncTickBoxes() {
+    Object.keys(TICK_BOXES).forEach(function (key) {
+        var input = ID(key);
+        if (!input) return;
+        var boxes = document.querySelectorAll(".tick-" + key);
+        for (var box of boxes) {
+            box.checked = input.value.indexOf(box.dataset.letter) >= 0;
+            box.onchange = function() {
+                var letters = "";
+                for (var b of boxes) if (b.checked) letters += b.dataset.letter;
+                input.value = letters;
+                updateSettingsString();
+            };
+        }
+    });
 }
 
 // Sections can be closed: tap a heading. collapsible: they all start closed.
@@ -465,11 +480,11 @@ function buildUI(filter_function, collapsible) {
                 html += `<option value='custom'>Custom...</option>`;
             }
             html += `</select>`;
-        } else if (s.key == 'superweaponitems') {
+        } else if (TICK_BOXES[s.key]) {
             html += `<input type='hidden' id='${s.key}' name='${s.key}'>`;
             html += `<div style='display:flex;flex-direction:column;align-items:flex-start;flex:1 1 100%'>`;
-            for (var w of SUPER_WEAPON_ITEMS) {
-                html += `<label style='display:flex;align-items:center;gap:6px;font-weight:normal;margin:2px 0;white-space:normal;text-align:left'><input type='checkbox' class='superweaponitem' data-letter='${w[0]}' style='margin:0'>${w[1]}</label>`;
+            for (var w of TICK_BOXES[s.key]) {
+                html += `<label style='display:flex;align-items:center;gap:6px;font-weight:normal;margin:2px 0;white-space:normal;text-align:left'><input type='checkbox' class='tick-${s.key}' data-letter='${w[0]}' style='margin:0'>${w[1]}</label>`;
             }
             html += `</div>`;
         } else {
@@ -484,7 +499,7 @@ function buildUI(filter_function, collapsible) {
     html += `</div>`;
     ID("settings").innerHTML += html;
     loadSettingsString();
-    syncSuperWeaponBoxes();
+    syncTickBoxes();
     for(var s of options) {
         if (ID(s.key)) {
             ID(s.key).oninput = function() { updateSettingsString(); updateSettingsVisibility(); updateCoreNotes(); }

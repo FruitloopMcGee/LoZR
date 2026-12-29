@@ -37,7 +37,7 @@ class Logic:
             return patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), dungeon)
 
         def _own(dungeon):  # and for its own logic
-            return markEnemies(_dr(dungeon), world_setup)
+            return markEnemies(_dr(dungeon), world_setup, dungeon)
 
         if configuration_options.overworld == "dungeondive":
             world = overworld.DungeonDiveOverworld(configuration_options, r)

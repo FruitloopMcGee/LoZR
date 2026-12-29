@@ -299,6 +299,13 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description="""Dungeons swap rooms, so one can be small and the next big. A room's keys, map and items belong to the dungeon it is in now. Each dungeon keeps its entrance, its boss and its instrument. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere. In Dungeon chain, the dungeons of the chain swap rooms.
 [Self-contained] Each entrance is a dungeon of its own.
 [Stairs can lead to other dungeons] The game's stairs lead where they do in the game, new ones anywhere, even into another dungeon."""),
+            Setting('vanilladungeons', 'Entrances', '_V', 'Vanilla dungeons', options=[('', '', 'None'), ('random', 'r', 'Random'), ('choose', 'c', 'Choose')], default='',
+                description="""Dungeons that Door rando and Crossed doors leave alone. They keep their own rooms, map and doors.
+[Random] Each seed picks from 1 to 8 dungeons.
+[Choose] Pick the dungeons that stay vanilla.""",
+                visible_if=[['doorrando', 'true'], ['crossdoors', 'contained', 'stairs']]),
+            Setting('vanilladungeonlist', 'Entrances', '_A', 'Dungeons that stay vanilla', default='',
+                description='Door rando and Crossed doors leave these alone.', visible_if=['vanilladungeons', 'choose']),
             Setting('dungeonfloors', 'Entrances', '_O', 'Dungeon floors (test)', options=[('', '', 'One'), ('2', '2', 'Up to 2'), ('4', '4', 'Up to 4')], default='',
                 description="""How many floors a dungeon can have. One holds 64 rooms, and stairs lead to the others. Up and Down on a dungeon's map show its other floors.
 [One] No dungeon has more than 64 rooms.
@@ -708,6 +715,9 @@ X, Y, L and R need the extra item buttons.''',
             req("doorrando", False, "Door rando needs the normal overworld or Dungeon chain")
         if self.overworld not in ("normal", "dungeonchain"):
             req("crossdoors", "", "Crossed doors need the normal overworld or Dungeon chain")
+        if self.vanilladungeons == "choose" and set(self.vanilladungeonlist) >= set("012345678"):
+            req("doorrando", False, "All dungeons are vanilla: no Door rando")
+            req("crossdoors", "", "All dungeons are vanilla: no Crossed doors")
         if not self.crossdoors:
             req("insane", "", "Insane Mode needs Crossed doors")
             req("dungeonfloors", "", "Dungeon floors need Crossed doors")
