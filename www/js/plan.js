@@ -1,7 +1,7 @@
 "use strict";
 // The plan of the plando maker, kept in the browser's storage between plando.html and the main page:
 // {seed: its world (plandoMaker.py), settings: what it was made with, items: {place: item}, world: {bosses: {D2: "HOT_HEAD"}, ...} (planworld.py),
-// ok: it can be won}
+// areas: {place: the area it was in then}, ok: it can be won}
 var lozrPlan = {
     WORLD: {Boss: "bosses", Miniboss: "minibosses", Vanilla: "vanilla", Entrance: "entrances", Mix: "mix", Door: "doors"},
     load: function () {
@@ -30,10 +30,11 @@ var lozrPlan = {
         return lines.join("\n") + "\n";
     },
     parse: function (text) {
-        var plan = {seed: "", settings: null, items: {}, world: {}};
+        var plan = {seed: "", settings: null, items: {}, world: {}, areas: {}}, said = "";
         text.split(/\r?\n/).forEach(function (line) {
             var settings = line.match(/^Settings:\s*(.*)$/i);
             if (settings) { plan.settings = settings[1].trim(); return; }  // (a settings string can have ; and # in it)
+            if (/^;/.test(line)) said = line;  // (";Area: place", as text writes it)
             line = line.replace(/[;#].*$/, "").trim();
             var seed = line.match(/^Seed:\s*(\S+)$/i), place = line.match(/^Location:\s*([^:]+?)\s*:\s*(\w+)$/i);
             var choice = line.match(/^(Boss|Miniboss|Vanilla|Entrance|Mix|Door):\s*([\w-]+?)\s*:\s*(\w+)$/i);
@@ -43,7 +44,11 @@ var lozrPlan = {
                 plan.world[name][kind == "Entrance" ? choice[2].toLowerCase() : choice[2].toUpperCase()] =
                     kind == "Entrance" ? choice[3].toLowerCase() : kind == "Mix" ? +choice[3] : choice[3].toUpperCase();
             } else if (seed) plan.seed = seed[1];
-            else if (place) plan.items[place[1]] = place[2].toUpperCase();
+            else if (place) {
+                plan.items[place[1]] = place[2].toUpperCase();
+                if (/^;[^:]+: /.test(said)) plan.areas[place[1]] = said.slice(1, said.indexOf(": "));
+                said = "";
+            }
         });
         return plan;
     },

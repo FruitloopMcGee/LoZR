@@ -50,6 +50,8 @@ function opened(world, message) {
     delete D.map; delete D.icons; delete D.bossPictures;
     $('[data-tab="map"]').hidden = !S.map;
     keepItems();
+    if (D.gone) S.lost.push(D.gone === 1 ? "1 door you chose came off: its room is not in that dungeon now." : D.gone + " doors you chose came off: their rooms are not in those dungeons now.");
+    note(S.lost.join(" "));
     if (D.lost.length) W.refused = "Some of your choices don't work with these settings and were taken off your plan. " + D.why;
     plan = {seed: D.seed, settings: S.settings, items: plan.items, world: D.world};  // (made: the main page's worldSettings)
     changed();
@@ -60,16 +62,20 @@ function keepItems(fitted) {  // fitted: the places whose item could be there be
     items = {}; placeOf = {};
     for (const item of D.items) items[item.id] = item;
     for (const c of D.checks) placeOf[c.id] = c;
-    const all = Object.keys(plan.items), kept = {};
+    const all = Object.keys(plan.items), kept = {}, areas = plan.areas || {}, inside = (area) => D.dungeons.includes(area);
+    let moved = 0;
     for (const place of all) {
         const c = placeOf[place] || D.checks.find((x) => x.id.toUpperCase() === place.toUpperCase());
+        if (c && areas[place] && areas[place] !== c.area && (inside(areas[place]) || inside(c.area))) { moved++; continue; }  // (its room is in another dungeon now)
         if (c && items[plan.items[place]] && (!fitted || !fitted.includes(place) || fitsThere(place))) kept[c.id] = plan.items[place];
     }
-    const lost = all.length - Object.keys(kept).length;
-    note("");
+    const lost = all.length - Object.keys(kept).length - moved;
+    S.lost = [];
+    if (moved) S.lost.push(moved === 1 ? "1 thing you placed came off: its room is in another dungeon now." : moved + " things you placed came off: their rooms are in other dungeons now.");
     const why = fitted ? "no longer fit" : "not in the game with these settings";
-    if (lost) note(lost === 1 ? `1 thing you placed ${fitted ? "no longer fits" : "is " + why}. It was taken off your plan.` : `${lost} things you placed ${fitted ? why : "are " + why}. They were taken off your plan.`);
+    if (lost) S.lost.push(lost === 1 ? `1 thing you placed ${fitted ? "no longer fits" : "is " + why}. It was taken off your plan.` : `${lost} things you placed ${fitted ? why : "are " + why}. They were taken off your plan.`);
     plan.items = kept;
+    note(S.lost.join(" "));
 }
 function picture(data) {
     const bin = atob(data), canvas = document.createElement("canvas");
@@ -83,6 +89,8 @@ function note(text) { $("#note").textContent = text; $("#note").hidden = !text; 
 
 function changed() {
     plan.ok = null;
+    plan.areas = {};
+    for (const place of Object.keys(plan.items)) plan.areas[place] = placeOf[place].area;
     lozrPlan.save(plan);
     S.state = null; S.bad = [];
     draw();

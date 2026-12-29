@@ -119,6 +119,11 @@ class Doors:
         dungeon = HOME[a]  # (the other end of a doorway can be of another)
         return next(kind for (first, second, *_), kind in zip(DOORWAYS[dungeon], self.kinds[dungeon]) if (first, second) == (a, b))
 
+    def isThere(self, home, n):
+        """Does this one of DOORWAYS exist, and decide what kind a doorway is?"""
+        a, b = DOORWAYS[home][n][:2]
+        return (home in self.links or n < len(self.doorways(home))) and not self.walled(home, a, b) and self.joint(home, a, b) == (a, b)
+
     def moves(self, dungeon, a, b):
         """Does this doorway lead elsewhere (or nowhere)?"""
         return dungeon in self.links and ((a, b) in MOVES[dungeon] or (b, a) in MOVES[dungeon])
@@ -298,8 +303,7 @@ def chooseDoors(rnd, settings, doors, wanted, dungeons, fits):
     where = {}  # {the dungeon a doorway is in now: {doorway: kind}}
     for (home, n), kind in wanted.items():
         a, b = DOORWAYS[home][n][:2]
-        if home not in dungeons or home not in doors.links and n >= len(doors.doorways(home)) or \
-                doors.walled(home, a, b) or doors.joint(home, a, b) != (a, b):
+        if home not in dungeons or not doors.isThere(home, n):
             raise ChoiceError("A doorway you chose is not on the map now: %03X-%03X" % (a, b))
         if kind == BOMBABLE and (a, b) in getattr(DUNGEONS[home], "NO_BOMB_WALL", ()) and home in doors.links:
             raise ChoiceError("The doorway %03X-%03X can't be a bomb wall" % (a, b))

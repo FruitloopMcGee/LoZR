@@ -75,20 +75,25 @@ maker = None
 
 def openWorld(short, seed, rom_filename, world="{}"):
     """The places and items for these settings, as JSON. seed: the plan's, or empty: a new one. Its world must have room for its items.
-    world: what the plan chooses about it (planworld.Choices). Choices that don't fit the settings are left out"""
+    world: what the plan chooses about it (planworld.Choices). Choices that don't fit the settings are left out ("lost"), and doors whose
+    room is in another dungeon now ("gone": how many)"""
     global maker
     maker, problem, asked = None, None, seed
-    world, lost = json.loads(world), []
+    world, lost, gone = json.loads(world), [], 0
     while seed and any(world.values()):
         try:
             maker = PlanRandomizer(short, seed, rom_filename, world)
             break
         except (Error, RuntimeError, ValueError, AssertionError) as e:
+            if getattr(e, "gone", ()):
+                gone += len(e.gone)
+                world["doors"] = {name: kind for name, kind in world["doors"].items() if name not in e.gone}
+                continue
             name = next(name for name in ("doors", "mix", "vanilla", "entrances", "minibosses", "bosses") if world.get(name))
             lost.append(name)
             problem, world = str(e), {**world, name: {}}
     if maker:
-        return json.dumps({**_describe(maker, rom_filename, False), "world": world, "lost": lost, "why": problem})
+        return json.dumps({**_describe(maker, rom_filename, False), "world": world, "lost": lost, "gone": gone, "why": problem})
     for _ in range(30):
         seed = seed or "".join(random.SystemRandom().choice("BCDFGHJKLMNPQRSTVWXZ") for _ in range(8))
         try:
@@ -100,7 +105,7 @@ def openWorld(short, seed, rom_filename, world="{}"):
             problem, seed = str(e), None
     if maker is None:
         return json.dumps({"error": problem or "No seed can be made with these settings"})
-    return json.dumps({**_describe(maker, rom_filename, bool(asked) and maker.seed != asked), "world": {}, "lost": lost, "why": problem})
+    return json.dumps({**_describe(maker, rom_filename, bool(asked) and maker.seed != asked), "world": {}, "lost": lost, "gone": gone, "why": problem})
 
 
 def changeWorld(world):
@@ -235,7 +240,7 @@ def _floors(number):
         here = {room: (x - left, y - top) for room, (x, y) in here.items()}
         ways = []
         for (a, b), (home, n) in doorrando.WHERE.items():
-            if a not in here or home not in doors.links and n >= len(doors.doorways(home)) or doors.walled(home, a, b) or doors.joint(home, a, b) != (a, b):
+            if a not in here or not doors.isThere(home, n):
                 continue
             (x, y), (way, at) = here[a], doorrando.DOORWAYS[home][n][2:4]
             ways.append(((a, b), *((x + 1, y + (at + 1) / 8) if way == "h" else (x + (at + 1) / 10, y + 1))))
@@ -252,7 +257,7 @@ def _doorwayPlaces(dungeons):
             for (a, b), x, y in ways:
                 across, down = min(2, int(x / width * 3)), min(2, int(y / height * 3))
                 words = " ".join(word for word in (("top", "", "bottom")[down], ("left", "", "right")[across]) if word) or "middle"
-                result["%03X-%03X" % (a, b)] = [number, "%s doorway" % words + (", floor %d" % floor if len(floors) > 1 else "")]
+                result["D%d-%03X-%03X" % (number, a, b)] = [number, "%s doorway" % words + (", floor %d" % floor if len(floors) > 1 else "")]
     return result
 
 
@@ -271,7 +276,7 @@ def dungeonMap(number):
         data = io.BytesIO()
         image.save(data, "PNG")
         floors.append({"picture": base64.b64encode(data.getvalue()).decode(), "doors": [
-            {"id": "%03X-%03X" % way, "x": round(x / width * 100, 2), "y": round(y / height * 100, 2),
+            {"id": "D%d-%03X-%03X" % (number, *way), "x": round(x / width * 100, 2), "y": round(y / height * 100, 2),
              "bomb": doorrando.HOME[way[0]] not in doors.links or way not in getattr(doorrando.DUNGEONS[doorrando.HOME[way[0]]], "NO_BOMB_WALL", ())} for way, x, y in ways]})
     return json.dumps({"dungeon": number, "floors": floors, "locks": doors.locks(number) if number in doors.kinds else doorrando.Doors.original().locks(number),
                        "blocks": doorrando.OTHER_LOCKS[number] if number not in doors.links else doors.lockRooms(number)[1]})

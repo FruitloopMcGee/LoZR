@@ -55,7 +55,7 @@ def worldInRom(chosen, there, made):
     bad += ["miniboss of %s" % n for n, who in chosen.get("minibosses", {}).items() if there.miniboss_mapping[planworld.minibossKeys()[n]] != who]
     bad += ["door of %s" % door for door, to in chosen.get("entrances", {}).items() if there.entrance_mapping[door] != to + ":inside"]
     for name, kind in chosen.get("doors", {}).items():
-        home, n = doorrando.WHERE[tuple(int(room, 16) for room in name.split("-"))]
+        home, n = doorrando.WHERE[tuple(int(room, 16) for room in name.split("-")[1:])]
         if there.doors.kinds[home][n] != planworld.KINDS[kind]:
             bad.append("doorway %s" % name)
     if made.doors and (made.doors.layouts, made.doors.kinds) != (there.doors.layouts, there.doors.kinds):

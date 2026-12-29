@@ -6,7 +6,8 @@ open stays the same whatever is chosen: a boss does not move the entrances, and 
 A choice that does not fit raises ChoiceError. Lines in the plan file:
     Boss:D2:HOT_HEAD            Miniboss:D2:HINOX          Vanilla:D3:YES
     Entrance:shop:d1            (the shop's door leads to Tail Cave, and back unless the settings have one-way doors)
-    Door:123-124:KEY            (OPEN, KEY, BOMB, NIGHTMARE: a doorway by its two rooms, doorrando.DOORWAYS)
+    Door:D2-123-124:KEY         (OPEN, KEY, BOMB, NIGHTMARE: a doorway by its two rooms, doorrando.DOORWAYS, and the dungeon they are in.
+                                With Crossed doors they can be elsewhere in another world. The choice was for that dungeon, so then it is gone)
     Mix:ALL:2, Mix:D3:1         (Crossed doors: other maps than the ones the seed rolled first)"""
 import random
 import re
@@ -52,7 +53,7 @@ def _shuffled(mapping, wanted):
 class Choices:
     def __init__(self, seed="", data=None):
         """data: {"bosses": {"D2": "HOT_HEAD"}, "minibosses": {...}, "vanilla": {"D3": "YES"}, "entrances": {"shop": "d1"},
-        "doors": {"123-124": "KEY"}, "mix": {"ALL": 2, "D3": 1}}, all as in a plan file"""
+        "doors": {"D2-123-124": "KEY"}, "mix": {"ALL": 2, "D3": 1}}, all as in a plan file"""
         self.seed = seed or ""
         for name in ("bosses", "minibosses", "vanilla", "entrances", "doors", "mix"):
             setattr(self, name, dict((data or {}).get(name) or {}))
@@ -220,13 +221,19 @@ class Choices:
             return
         if settings.overworld not in ("normal", "dungeonchain"):
             raise ChoiceError("The doors of dungeons need the normal overworld or Dungeon chain")
-        wanted = {}
+        wanted, now, gone = {}, world_setup.doors or doorrando.Doors({}, {}), []
         for name, kind in self.doors.items():
-            rooms = re.fullmatch(r"([0-3][0-9A-F]{2})-([0-3][0-9A-F]{2})", name)
-            where = doorrando.WHERE.get((int(rooms[1], 16), int(rooms[2], 16))) if rooms else None
+            rooms = re.fullmatch(r"D([0-8])-([0-3][0-9A-F]{2})-([0-3][0-9A-F]{2})", name)
+            where = doorrando.WHERE.get((int(rooms[2], 16), int(rooms[3], 16))) if rooms else None
             if where is None or kind not in KINDS:
                 raise ChoiceError("The plan has no doorway %s:%s" % (name, kind))
             wanted[where] = KINDS[kind]
+            if not now.isThere(*where) or now.now(where[0], int(rooms[2], 16)) != int(rooms[1]):
+                gone.append(name)
+        if gone:
+            error = ChoiceError("Doors you chose are not in their dungeon any more. Open the plan in the plando maker again")
+            error.gone = gone
+            raise error
         world_setup.doors = doorrando.chooseDoors(lambda *what: self._rnd("doors", *what), settings, world_setup.doors, wanted, dungeons, fits)
 
 
