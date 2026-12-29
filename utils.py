@@ -7,6 +7,10 @@ class Error(Exception):
     pass
 
 
+class ChoiceError(Error):
+    """Something that a plan chooses does not fit (planworld.py). The text is for the player"""
+
+
 _NAMES = {
     SWORD: "Sword",
     BOMB: "Bomb Bag",

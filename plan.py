@@ -1,10 +1,11 @@
-
+import planworld
 
 # Helper class to read and store planomizer data
 class Plan:
     def __init__(self, filename):
         self.forced_items = {}
         self.item_pool = {}
+        self.world = planworld.Choices()  # bosses, entrances, doors...
         self.seed = None  # the world the plan is for (plandoMaker.py): which places there are can depend on the seed
         item_group = {}
         if filename is None:
@@ -21,6 +22,9 @@ class Plan:
             entry_type, params = map(str.strip, line.upper().split(":", 1))
             if entry_type == "SEED":
                 self.seed = params or None
+                self.world.seed = params
+                continue
+            if self.world.readLine(entry_type, params):
                 continue
 
             if entry_type == "LOCATION" and ":" in params:

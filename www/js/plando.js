@@ -4,11 +4,12 @@
 
 const S = {tab: "places", open: new Set(), search: "", only: false, cell: null, dungeon: null, place: null, item: null, find: "", state: null, bad: []};
 const $ = (s) => document.querySelector(s), esc = (s) => s.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
-let D = null, plan = lozrPlan.load() || {seed: "", items: {}}, items = {}, placeOf = {}, icons = {}, worker = null;
+let D = null, plan = lozrPlan.load() || {seed: "", items: {}, world: {}}, items = {}, placeOf = {}, icons = {}, worker = null;
 const MOST_ROWS = 150;
+plan.world = plan.world || {};  // (plans of older versions)
 
 // ---- The worker: one question at a time. The thorough check (seconds) comes once nothing changed for a while
-let asked = null, timer = null;
+let asked = null, askedOf = 0, timer = null;
 function start() {
     const page = new URLSearchParams(location.search), settings = page.get("settings");
     if (settings !== null) { S.settings = settings; history.replaceState(null, "", location.pathname); }
@@ -27,35 +28,46 @@ function start() {
         if (d.type === "progress" && !D) wait(d.text, true);
         else if (d.type === "plandoWorld") opened(d.result, d.message);
         else if (d.type === "plandoCheck") checked(d);
+        else if (d.type === "plandoChange") worldChanged(d);
+        else if (d.type === "plandoDungeon") dungeonMapped(d);
     };
     openWorld(bytes);
 }
-function openWorld(bytes) { worker.postMessage({type: "plandoOpen", settings: S.settings, seed: plan.seed, rom: bytes}); }
+function openWorld(bytes) { worker.postMessage({type: "plandoOpen", settings: S.settings, seed: plan.seed, rom: bytes, world: JSON.stringify(plan.world)}); }
 function wait(text, busy) { $("#body").innerHTML = `<div class="wait"><p>${esc(text)}</p>${busy ? "<progress></progress>" : ""}</div>`; }
 
 function opened(world, message) {
     if (!world || world.error) return wait(world ? world.error : "Something went wrong: " + message, false);
     D = world;
     for (const [name, data] of Object.entries(D.icons)) icons[name] = picture(data);
-    for (const item of D.items) items[item.id] = item;
-    for (const c of D.checks) placeOf[c.id] = c;
+    W.bosses = D.bossPictures.map(bossPicture);
     if (D.map) {
         const bin = atob(D.map), bytes = new Uint8Array(bin.length);
         for (let n = 0; n < bin.length; n++) bytes[n] = bin.charCodeAt(n);
         S.map = URL.createObjectURL(new Blob([bytes], {type: "image/png"}));
         document.documentElement.style.setProperty("--map", `url(${S.map})`);
     }
-    delete D.map; delete D.icons;
+    delete D.map; delete D.icons; delete D.bossPictures;
     $('[data-tab="map"]').hidden = !S.map;
+    keepItems();
+    if (D.lost.length) W.refused = "Some of your choices don't work with these settings and were taken off your plan. " + D.why;
+    plan = {seed: D.seed, settings: S.settings, items: plan.items, world: D.world};  // (made: the main page's worldSettings)
+    changed();
+}
+// The world is another one: the plan keeps what still has its place and its item
+function keepItems() {
+    items = {}; placeOf = {};
+    for (const item of D.items) items[item.id] = item;
+    for (const c of D.checks) placeOf[c.id] = c;
     const all = Object.keys(plan.items), kept = {};
     for (const place of all) {
         const c = placeOf[place] || D.checks.find((x) => x.id.toUpperCase() === place.toUpperCase());
         if (c && items[plan.items[place]]) kept[c.id] = plan.items[place];
     }
     const lost = all.length - Object.keys(kept).length;
+    note("");
     if (lost) note(lost === 1 ? "1 thing you placed is not in the game with these settings. It was taken off your plan." : lost + " things you placed are not in the game with these settings. They were taken off your plan.");
-    plan = {seed: D.seed, settings: S.settings, items: kept};  // (made: the main page's worldSettings)
-    changed();
+    plan.items = kept;
 }
 function picture(data) {
     const bin = atob(data), canvas = document.createElement("canvas");
@@ -74,22 +86,24 @@ function changed() {
     draw();
     ask(false);
 }
-function ask(thorough) {
+function ask(thorough, start) {
     clearTimeout(timer);
-    if (asked) return;  // (its answer asks again)
+    if (asked || W.busy) return;  // (its answer asks again)
     asked = JSON.stringify(plan.items);
-    worker.postMessage({type: "plandoCheck", items: asked, thorough: thorough});
+    askedOf = changes;
+    worker.postMessage({type: "plandoCheck", items: asked, thorough: thorough, start: start || 0});
 }
 function checked(d) {
-    const old = asked !== JSON.stringify(plan.items);
+    const old = asked !== JSON.stringify(plan.items) || askedOf !== changes;
     asked = null;
     if (old) return ask(false);
+    if (d.result && d.result.again) return ask(true, d.result.again);
     const r = d.result || {ok: null, text: "The check failed: " + d.message};
     S.state = r; S.bad = r.places || []; S.thorough = d.thorough;
     plan.ok = r.ok;
     lozrPlan.save(plan);
     draw();
-    if (r.ok && !d.thorough && lozrPlan.count(plan) && D.checks.length < 450) timer = setTimeout(() => ask(true), 1500);
+    if (r.ok && !d.thorough && lozrPlan.size(plan) && D.checks.length < 450) timer = setTimeout(() => ask(true), 1500);
 }
 
 // ---- What is shown
@@ -149,14 +163,14 @@ function itemList() {
 // The sheet: the items for a place, or the places for an item
 function sheet() {
     const box = $("#sheet"), c = placeOf[S.place], item = items[S.item];
-    box.hidden = !c && !item;
+    box.hidden = !c && !item && !W.pick;
     if (box.hidden) { box.innerHTML = ""; return; }
-    const title = c ? [c.name, c.area] : [item.name, item.dungeon !== null ? D.dungeons[item.dungeon] : "Pick a place for it"];
+    const title = W.pick ? worldTitle() : c ? [c.name, c.area] : [item.name, item.dungeon !== null ? D.dungeons[item.dungeon] : "Pick a place for it"];
     if (!box.firstChild) {
-        box.innerHTML = `<div role="dialog" aria-label="${c ? "Pick an item" : "Pick a place"}"><div class="head"><div><h2>${esc(title[0])}</h2><p>${esc(title[1])}</p></div><button data-close="1">Close</button></div>
-            <div class="search"><input id="sheetfind" placeholder="${c ? "Find an item" : "Find a place"}" autocomplete="off"></div><div class="pick"></div></div>`;
+        box.innerHTML = `<div role="dialog" aria-label="${W.pick ? "Choose" : c ? "Pick an item" : "Pick a place"}"><div class="head"><div><h2>${esc(title[0])}</h2><p>${esc(title[1])}</p></div><button data-close="1">Close</button></div>
+            <div class="search"><input id="sheetfind" placeholder="${W.pick ? "Find" : c ? "Find an item" : "Find a place"}" autocomplete="off"></div><div class="pick"></div></div>`;
     }
-    box.querySelector(".pick").innerHTML = c ? itemsFor(c) : placesFor(item);
+    box.querySelector(".pick").innerHTML = W.pick ? worldSheet() : c ? itemsFor(c) : placesFor(item);
 }
 function itemsFor(c) {
     const now = plan.items[c.id], find = S.find.trim().toLowerCase(), fits = new Set(D.fits[c.fits]), groups = {};
@@ -180,26 +194,32 @@ function placesFor(item) {
 }
 function draw() {
     if (!D) return;
-    const n = lozrPlan.count(plan), state = $("#state"), r = S.state;
+    const n = lozrPlan.count(plan), more = lozrPlan.choices(plan), state = $("#state"), r = S.state, entrances = S.tab === "world" && W.page === "entrances";
     document.body.classList.toggle("wide", S.tab === "map");
     for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("on", b.dataset.tab === S.tab);
-    $("#searchbar").hidden = S.tab === "map";
-    $("#only").hidden = S.tab !== "places"; $("#only").classList.toggle("on", S.only);
-    $("#body").innerHTML = S.tab === "places" ? places() : S.tab === "map" ? map() : itemList();
-    const count = `${n} placed, ${D.checks.length - n} random`;
-    const say = !n ? ["", "Nothing placed yet", "Everything is random"] : !r ? ["", "Checking", count] : r.ok ? ["good", r.text || (S.thorough ? "This can be won" : "Looks good so far"), count] : ["warn", "This can't be won yet", r.text];
+    $("#searchbar").hidden = S.tab === "map" || S.tab === "world" && !entrances;
+    $("#find").placeholder = entrances ? "Find a door" : "Find a place or item";
+    $("#only").hidden = S.tab !== "places" && !entrances; $("#only").classList.toggle("on", entrances ? W.chosenOnly : S.only);
+    $("#only").textContent = entrances ? "Chosen" : "Placed";
+    document.body.classList.toggle("busy", W.busy);
+    $("#body").innerHTML = S.tab === "places" ? places() : S.tab === "map" ? map() : S.tab === "world" ? worldTab() : itemList();
+    const count = `${n} placed${more ? `, ${more} chosen` : `, ${D.checks.length - n} random`}`;
+    const say = W.busy ? ["", "Making the world", "One moment"] : W.refused ? ["warn", "That does not work", W.refused] : !n && !more ? ["", "Nothing placed yet", "Everything is random"] : !r ? ["", "Checking", count] : r.ok ? ["good", r.text || (S.thorough ? "This can be won" : "Looks good so far"), count] : ["warn", "This can't be won yet", r.text];
     state.className = say[0]; state.innerHTML = `<b>${esc(say[1])}</b>${esc(say[2])}`;
-    $("#make").disabled = !n || !r;
-    $("#save").disabled = !n;
+    $("#make").disabled = !n && !more || !r || W.busy;
+    $("#save").disabled = !n && !more;
     sheet();
+    askMap();
 }
 
 // ---- Taps
 document.addEventListener("click", (e) => {
     const b = e.target.closest("button"), d = b ? b.dataset : {};
-    if (e.target.id === "sheet" || d.close) { S.place = S.item = null; S.find = ""; return sheet(); }
-    if (!b || !D) return;
-    if (d.tab) { S.tab = d.tab; S.search = $("#find").value = ""; window.scrollTo(0, 0); }
+    if (e.target.id === "sheet" || d.close) { S.place = S.item = W.pick = null; S.find = ""; return sheet(); }
+    if (!b || !D || W.busy) return;
+    W.refused = "";
+    if (worldTap(d)) { if (!W.busy) draw(); return; }
+    if (d.tab) { S.tab = d.tab; W.page = null; S.search = $("#find").value = ""; window.scrollTo(0, 0); }
     else if (d.area) { if (S.open.has(d.area)) S.open.delete(d.area); else S.open.add(d.area); }
     else if (d.place) S.place = d.place;
     else if (d.item) S.item = d.item;
@@ -211,7 +231,7 @@ document.addEventListener("click", (e) => {
     }
     else if (d.put) { plan.items[d.put] = S.item; S.item = null; S.find = ""; return changed(); }
     else if (d.take) { delete plan.items[d.take]; return changed(); }
-    else if (b.id === "only") S.only = !S.only;
+    else if (b.id === "only") { if (S.tab === "world") W.chosenOnly = !W.chosenOnly; else S.only = !S.only; }
     else if (b.id === "clear") { plan.items = {}; S.only = false; return changed(); }
     else if (b.id === "save") return savePlan();
     else if (b.id === "make") return make();
@@ -223,7 +243,7 @@ document.addEventListener("input", (e) => {
     else if (e.target.id === "sheetfind") { S.find = e.target.value; sheet(); }
 });
 document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && (S.place || S.item)) { S.place = S.item = null; S.find = ""; sheet(); }
+    if (e.key === "Escape" && (S.place || S.item || W.pick)) { S.place = S.item = W.pick = null; S.find = ""; sheet(); }
     if ((e.key === "Enter" || e.key === " ") && e.target.htmlFor === "planfile") { e.preventDefault(); $("#planfile").click(); }
 });
 
@@ -240,7 +260,7 @@ $("#planfile").onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
     const loaded = lozrPlan.parse(await file.text());
-    if (!lozrPlan.count(loaded)) return note("That file has no plan in it.");
+    if (!lozrPlan.size(loaded)) return note("That file has no plan in it.");
     lozrPlan.save(loaded);
     // (with its own settings; an older plan has none: with these)
     location.href = "plando.html?settings=" + encodeURIComponent(loaded.settings !== null ? loaded.settings : S.settings);

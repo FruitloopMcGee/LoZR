@@ -39,17 +39,21 @@ self.onmessage = async (event) => {
         }
         return;
     }
-    if (event.data.type == "plandoOpen" || event.data.type == "plandoCheck") {  // (plandoMaker.py, for js/plando.js)
-        const opens = event.data.type == "plandoOpen", answer = {type: opens ? "plandoWorld" : "plandoCheck", thorough: event.data.thorough};
+    if ((event.data.type || "").startsWith("plando")) {  // (plandoMaker.py, for js/plando.js)
+        const type = event.data.type, opens = type == "plandoOpen", answer = {type: opens ? "plandoWorld" : type, thorough: event.data.thorough, dungeon: event.data.dungeon, id: event.data.id};
         try {
             await pyodideReadyPromise;
             if (opens) reportProgress(3, "Looking at the world");
             if (!self.pyplando) self.pyplando = self.pyodide.pyimport("plandoMaker");
             if (opens) {
                 self.pyodide.FS.writeFile("/input.gbc", event.data.rom);
-                answer.result = JSON.parse(self.pyplando.openWorld(event.data.settings, event.data.seed, "/input.gbc"));
+                answer.result = JSON.parse(self.pyplando.openWorld(event.data.settings, event.data.seed, "/input.gbc", event.data.world));
+            } else if (type == "plandoChange") {
+                answer.result = JSON.parse(self.pyplando.changeWorld(event.data.world));
+            } else if (type == "plandoDungeon") {
+                answer.result = JSON.parse(self.pyplando.dungeonMap(event.data.dungeon));
             } else {
-                answer.result = JSON.parse(self.pyplando.check(event.data.items, !!event.data.thorough));
+                answer.result = JSON.parse(self.pyplando.check(event.data.items, !!event.data.thorough, event.data.start || 0));
             }
         } catch (error) {
             answer.message = error.message || String(error);

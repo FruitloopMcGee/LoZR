@@ -8,8 +8,9 @@ import crossed
 import fights
 import logic.doors0, logic.doors1, logic.doors2, logic.doors3, logic.doors4, logic.doors5, logic.doors6, logic.doors7, logic.doors8
 from locations.items import KEYRING_SIZE
+from locations.pot import DUNGEON_NAMES
 from logic.doorkinds import OPEN, KEY, BOMBABLE, KINDS, NIGHTMARE
-from utils import Error
+from utils import ChoiceError, Error
 
 # What each logic/doors*.py lists:
 # DOORWAYS: [(room, room right of or below it, "h" or "v", start of the doorway in the first room, in the second, kind in the game)].
@@ -47,6 +48,8 @@ HOME = {room: n for n, doorways in DOORWAYS.items() for doorway in doorways for 
 ORIGINAL_LOCKS = {n: KEYRING_SIZE[n] for n in DUNGEONS}  # the small keys of the item pool
 
 
+# {(room, room): (the dungeon a doorway is from, its number in DOORWAYS)}
+WHERE = {doorway[:2]: (n, number) for n, doorways in DOORWAYS.items() for number, doorway in enumerate(doorways)}
 # {(room, x, y): (the dungeon it is from, its place in the logic)}
 SPOTS = {(room, x, y): (n, place) for n in MOVES for room, spots in getattr(DUNGEONS[n], "SPOTS", {}).items() for x, y, place in spots}
 
@@ -90,6 +93,7 @@ class Doors:
         self.stairs = stairs or {}    # and {dungeon: [n]}: which ends its STAIRS have now, two each: numbers in the list of all ends (stairways)
         self.new_stairs = new_stairs or []  # and stairs that the game does not have: [((room, x, y) of those that go down, of those that go up)]
         self.fights = fights or {}    # and with Insane Mode {room: the boss or miniboss in it} (fights.py): it shuts as one of kill_rooms, which it need not be
+        self.plans = []               # and what the picker knows of its dungeons (crossed.Plan): not in the ROM
         self.__to, self.__from = {}, {}
         if self.links:
             moves = linked(sorted(self.links))
@@ -225,30 +229,175 @@ def pick(rnd, settings, dungeons=tuple(range(9)), fits=lambda dungeon, doors: Tr
                 if settings.nightmare_keys != "removed":  # (then every nightmare door is open)
                     _pickNightmare(rnd, dungeon, Doors({dungeon: kinds[dungeon]}, {dungeon: kill_rooms[dungeon]}), lambda doors: fits(dungeon, doors))
                 break
-    return Doors(kinds, kill_rooms, links, layouts, stairs, new_stairs, fights_)
+    result = Doors(kinds, kill_rooms, links, layouts, stairs, new_stairs, fights_)
+    if links:
+        result.plans = doors.plans
+    return result
 
 
 def _pickCrossed(rnd, settings, dungeons, fits):
-    leads = fits.leads(dungeons)
-    most = {dungeon: min(MOST_LOCKS, ORIGINAL_LOCKS[dungeon]) if settings.keyrings else MOST_LOCKS for dungeon in dungeons}
+    leads, most = fits.leads(dungeons), _mostLocks(settings, dungeons)
     for _ in range(10):
         plans = crossed.pick(rnd, dungeons, settings.crossdoors == "contained", leads, most, lambda plans: _pickPlans(rnd, settings, plans, leads, most), int(settings.dungeonfloors or 1))
         if plans is None:
             break
-        kinds, kill_rooms = {dungeon: [OPEN] * len(DOORWAYS[dungeon]) for dungeon in dungeons}, {}
-        for plan in plans:
-            for (home, n), kind in plan.kinds.items():
-                kinds[home][n] = kind
-        shut = {room for plan in plans for room in plan.shut}
-        for dungeon in dungeons:  # (without door rando: those of the game)
-            kill_rooms[dungeon] = [room for room in KILL_ROOMS[dungeon] if room in shut] if settings.doorrando else list(ORIGINAL_KILL_ROOMS[dungeon])
-        parts = crossed.parts(plans, dungeons)
         for _ in range(FIGHT_TRIES if settings.insane else 1):
             fights_ = fights.pick(rnd, settings.insane, plans) if settings.insane else {}
-            doors = Doors(kinds, kill_rooms, *parts, fights_)
+            doors = _crossedDoors(settings, plans, dungeons, fights_)
             if fits.crossed(doors):  # (as the logic itself has it: hardly ever another answer. But a fight can open a way in its room: leads know nothing of that)
                 return doors
     raise Error("No dungeon maps fit these settings")  # (another roll, as when items find no place: never a seed without crossed doors in silence)
+
+
+def _mostLocks(settings, dungeons):
+    """How many small keys a crossed dungeon can take"""
+    return {dungeon: min(MOST_LOCKS, ORIGINAL_LOCKS[dungeon]) if settings.keyrings else MOST_LOCKS for dungeon in dungeons}
+
+
+def _crossedDoors(settings, plans, dungeons, fights_):
+    kinds, kill_rooms = {dungeon: [OPEN] * len(DOORWAYS[dungeon]) for dungeon in dungeons}, {}
+    for plan in plans:
+        for (home, n), kind in plan.kinds.items():
+            kinds[home][n] = kind
+    shut = {room for plan in plans for room in plan.shut}
+    for dungeon in dungeons:  # (without door rando: those of the game)
+        kill_rooms[dungeon] = [room for room in KILL_ROOMS[dungeon] if room in shut] if settings.doorrando else list(ORIGINAL_KILL_ROOMS[dungeon])
+    doors = Doors(kinds, kill_rooms, *crossed.parts(plans, dungeons), fights_)
+    doors.plans = plans
+    return doors
+
+
+# ---- What a plan chooses (planworld.py)
+
+def _joined(doors, others):
+    """These doors, with the dungeons of others that are not crossed"""
+    for dungeon in others.kinds:
+        if dungeon not in doors.links:
+            doors.kinds[dungeon], doors.kill_rooms[dungeon] = others.kinds[dungeon], others.kill_rooms[dungeon]
+    return doors
+
+
+def mixAgain(rnd, settings, doors, dungeon, fits):
+    """Another map for one dungeon of a self-contained seed. The others stay"""
+    dungeons = tuple(sorted(doors.links))
+    leads, most = fits.leads(dungeons), _mostLocks(settings, dungeons)
+    for _ in range(10):
+        plans = [crossed.again(rnd, plan, leads, lambda plans: _pickPlans(rnd, settings, plans, leads, most)) if plan.number == dungeon else plan for plan in doors.plans]
+        if None in plans:
+            break
+        other = _crossedDoors(settings, plans, dungeons, doors.fights)
+        if fits.crossed(other):
+            return _joined(other, doors)
+    raise ChoiceError("No other map of %s was found" % DUNGEON_NAMES[dungeon])
+
+
+def chooseDoors(rnd, settings, doors, wanted, dungeons, fits):
+    """wanted: {(home dungeon, number in DOORWAYS): kind}. The doorways around these change until the keys add up, but only where
+    door rando picks them. rnd(...): a random.Random for that. dungeons: those of the seed"""
+    doors = doors or Doors({}, {})
+    where = {}  # {the dungeon a doorway is in now: {doorway: kind}}
+    for (home, n), kind in wanted.items():
+        a, b = DOORWAYS[home][n][:2]
+        if home not in dungeons or home not in doors.links and n >= len(doors.doorways(home)) or \
+                doors.walled(home, a, b) or doors.joint(home, a, b) != (a, b):
+            raise ChoiceError("A doorway you chose is not on the map now: %03X-%03X" % (a, b))
+        if kind == BOMBABLE and (a, b) in getattr(DUNGEONS[home], "NO_BOMB_WALL", ()) and home in doors.links:
+            raise ChoiceError("The doorway %03X-%03X can't be a bomb wall" % (a, b))
+        if kind == KEY and settings.dungeon_keys == "removed":
+            raise ChoiceError("There are no small keys with these settings")
+        now = doors.now(home, a)
+        if kind == NIGHTMARE and (not 1 <= now <= 8 or settings.nightmare_keys == "removed"):
+            raise ChoiceError("%s has no boss door to move" % DUNGEON_NAMES[now])
+        where.setdefault(now, {})[home, n] = kind
+    for dungeon, kinds in where.items():
+        if list(kinds.values()).count(NIGHTMARE) > 1:
+            raise ChoiceError("%s has two boss doors" % DUNGEON_NAMES[dungeon])
+    inside = {dungeon: kinds for dungeon, kinds in where.items() if dungeon in doors.links}
+    if inside:
+        doors = _chooseCrossed(rnd, settings, doors, inside, fits)
+    for dungeon, kinds in where.items():
+        if dungeon not in doors.links:
+            doors = _choosePlain(rnd("D%d" % dungeon), settings, doors, dungeon, {n: kind for (_, n), kind in kinds.items()}, fits)
+    return doors
+
+
+CHOICE_TRIES = 30
+
+
+def _tooMany(dungeon, most):
+    return ChoiceError("%s can have %s" % (DUNGEON_NAMES[dungeon], "at most %d small key doors" % most if most > 1 else "one small key door at most" if most else "no more small key doors"))
+
+
+def _withChoices(rnd, kinds, chosen, most):
+    """kinds {doorway: kind} with the chosen ones, one nightmare door and at most so many locked ones (chosen ones stay)"""
+    kinds = {**kinds, **chosen}
+    if NIGHTMARE in chosen.values():
+        kinds = {doorway: OPEN if kind == NIGHTMARE and doorway not in chosen else kind for doorway, kind in kinds.items()}
+    locked = [doorway for doorway, kind in kinds.items() if kind == KEY and doorway not in chosen]
+    rnd.shuffle(locked)
+    for doorway in locked[max(0, most - list(chosen.values()).count(KEY)):]:
+        kinds[doorway] = OPEN
+    return kinds
+
+
+def _choosePlain(rnd, settings, doors, dungeon, chosen, fits):
+    """One dungeon that is not crossed"""
+    rolled = settings.doorrando and dungeon in doors.kinds
+    count = len(doors.doorways(dungeon))
+    base = doors.kinds.get(dungeon) or [doorway[5] for doorway in DOORWAYS[dungeon][:count]]
+    shut = doors.kill_rooms.get(dungeon, ORIGINAL_KILL_ROOMS[dungeon])
+    most = (min(MAX_LOCKS[dungeon], ORIGINAL_LOCKS[dungeon]) if settings.keyrings else MAX_LOCKS[dungeon]) - OTHER_LOCKS[dungeon]
+    keys = list(chosen.values()).count(KEY) + (0 if rolled else sum(kind == KEY and n not in chosen for n, kind in enumerate(base)))
+    if keys > most:
+        raise _tooMany(dungeon, most)
+    for tries in range(CHOICE_TRIES if rolled else 1):
+        if tries:
+            base, shut = _pickDungeon(rnd, settings, dungeon)
+        picked = _withChoices(rnd, dict(enumerate(base)), chosen, max(0, most - tries // 5) if rolled else 99)
+        picked = [picked[n] for n in range(count)]
+        rooms = _canShut(Doors({dungeon: picked}, {}), dungeon, shut)
+        if fits(dungeon, Doors({dungeon: picked}, {dungeon: rooms})):
+            result = Doors({**doors.kinds, dungeon: picked}, {**doors.kill_rooms, dungeon: rooms}, doors.links, doors.layouts, doors.stairs, doors.new_stairs, doors.fights)
+            result.plans = doors.plans
+            return result
+    raise _noFit([dungeon], chosen)
+
+
+def _noFit(dungeons, chosen):
+    names = " and ".join(DUNGEON_NAMES[dungeon] for dungeon in dungeons)
+    if NIGHTMARE in chosen.values():
+        return ChoiceError("The boss door can't be there: %s would not work with it" % names)
+    return ChoiceError("%s would not work with these doors: a small key could end up behind its own door" % names)
+
+
+def _chooseCrossed(rnd, settings, doors, where, fits):
+    dungeons = tuple(sorted(doors.links))
+    leads, most = fits.leads(dungeons), _mostLocks(settings, dungeons)
+    before = {plan.number: (dict(plan.kinds), list(plan.shut)) for plan in doors.plans}
+    failed, all_chosen = sorted(where), {k: v for chosen in where.values() for k, v in chosen.items()}
+    for tries in range(CHOICE_TRIES if settings.doorrando else 1):
+        for plan in doors.plans:
+            if plan.number not in where or tries and plan.number not in failed:
+                continue
+            chosen, roll = where[plan.number], rnd("D%d" % plan.number, tries)
+            kinds, shut = before[plan.number]
+            free = sum(leads.free_in.get(room, 0) for room in plan.rooms) - leads.others - crossed.SPARE
+            limit = (most[plan.number] if "dungeon_keys" not in leads.stay or settings.keyrings else min(most[plan.number], free)) - plan.key_blocks
+            keys = list(chosen.values()).count(KEY) + (0 if settings.doorrando else sum(kind == KEY and doorway not in chosen for doorway, kind in kinds.items()))
+            if keys > most[plan.number] - plan.key_blocks:
+                raise _tooMany(plan.number, most[plan.number] - plan.key_blocks)
+            if tries:
+                _pickPlan(roll, settings, plan, max(0, limit - tries // 5))
+                kinds, shut = plan.kinds, plan.shut
+            plan.kinds = _withChoices(roll, kinds, chosen, max(0, limit - tries // 5) if settings.doorrando else 99)
+            plan.shut = [room for room in shut if plan.canShut(room)] if settings.doorrando else shut
+        wrong = leads.fits(doors.plans)
+        if not wrong:
+            result = _crossedDoors(settings, doors.plans, dungeons, doors.fights)
+            if fits.crossed(result):
+                return _joined(result, doors)
+        failed = [dungeon for dungeon in wrong if dungeon in where] or sorted(where)
+    raise _noFit(failed, all_chosen)
 
 
 KIND_TRIES = 12         # doors for one map of a crossed dungeon, before it gets another map

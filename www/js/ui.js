@@ -676,7 +676,7 @@ async function startRomGeneration()
 function activePlan()
 {
     var plan = typeof lozrPlan == "undefined" || !ID("planrow") ? null : lozrPlan.load();
-    return plan && plan.seed && lozrPlan.count(plan) ? plan : null;
+    return plan && plan.seed && lozrPlan.size(plan) ? plan : null;
 }
 
 // The settings that decide which places and items a seed has
@@ -700,7 +700,8 @@ function showPlan()
         lozrPlan.save(plan);
     }
     var n = lozrPlan.count(plan), text = document.createElement("span"), edit = document.createElement("a"), off = document.createElement("a");
-    text.textContent = "Your plan: " + n + " placed. " + (plan.made != worldSettings() ? "Your settings changed since, so open it again before you randomize. " :
+    var more = lozrPlan.choices(plan);
+    text.textContent = "Your plan: " + n + " placed" + (more ? ", " + more + " chosen" : "") + ". " + (plan.made != worldSettings() ? "Your settings changed since, so open it again before you randomize. " :
         plan.ok === false ? "It can't be won, but you can still make it. " : "");
     edit.textContent = "Open";
     edit.href = "plando.html";

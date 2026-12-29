@@ -85,3 +85,29 @@ html.dark .go { color: #0b1b2a; }
 .go:disabled { opacity: .45; }
 .pick .row { padding-left: 0; padding-right: 0; }
 [hidden] { display: none !important; }
+
+/* The World tab (js/plandoworld.js) */
+.row.flat { padding-left: 16px; }
+.boss { height: 34px; width: 44px; object-fit: contain; image-rendering: pixelated; }
+.row:not(.set) .boss { opacity: .6; }
+.grid .boss { height: 44px; width: 60px; }
+.back { color: var(--a-link-color, #0277bd); padding: 14px 16px 0; font-size: 15px; }
+.switch { display: flex; margin: 2px 16px 10px; border: 1px solid var(--lozr-field-border); border-radius: 6px; overflow: hidden; }
+.switch button { flex: 1; text-align: center; padding: 10px; }
+.switch button.on { background: var(--plan-tint); font-weight: 600; }
+.floor { margin: 8px 16px 4px; font-size: 14px; color: var(--lozr-muted); }
+.dmap { position: relative; margin: 4px 16px 10px; background: #000; border-radius: 4px; line-height: 0; }
+.dmap .rooms { width: 100%; image-rendering: pixelated; filter: brightness(.62); border-radius: 4px; }
+.dmap button { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; border-radius: 50%; background: rgba(0,0,0,.6); border: 2px solid rgba(255,255,255,.6); color: #fff; font-size: 14px; line-height: 1; display: flex; align-items: center; justify-content: center; }
+.dmap button img { height: 16px; image-rendering: pixelated; }
+.dmap button.set { background: #1b3d63; border-color: #2f8ff0; }
+.dmap button.on { outline: 3px solid #ffca28; z-index: 1; }
+.kinds { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin: 4px 16px 10px; }
+.kinds button { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; font-size: 13px; line-height: 1.2; text-align: center; padding: 10px 2px; min-height: 72px; border: 1px solid var(--lozr-field-border); border-radius: 6px; }
+.kinds button.on { border-color: var(--plan-accent); background: var(--plan-tint); }
+.kinds img { height: 32px; image-rendering: pixelated; }
+.kinds i { font-style: normal; font-size: 20px; }
+.mix { display: flex; gap: 8px; margin: 4px 16px 6px; }
+.mix button { flex: 1; text-align: center; padding: 12px 6px; border: 1px solid var(--lozr-select-border); border-radius: 6px; font-size: 15px; }
+.hint { margin: 0 16px 14px; font-size: 13px; color: var(--lozr-muted); }
+.busy #body { opacity: .5; pointer-events: none; }

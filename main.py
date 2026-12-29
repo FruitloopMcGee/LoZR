@@ -7,7 +7,7 @@ import spoilerLog
 import progress
 import seedname
 import argparse
-from utils import Error
+from utils import ChoiceError, Error
 from settings import Settings
 from typing import Optional, List
 
@@ -163,7 +163,7 @@ def main(mainargs: Optional[List[str]] = None) -> None:
             break
         except Error as e:
             retry_count += 1  # (a typed seed: each try's rolls come from it, so it always gives the same game)
-            if args.plan and retry_count > 15:
+            if args.plan and (retry_count > 60 or isinstance(e, ChoiceError)):
                 print("This plan can't be made with these settings: %s" % e)
                 sys.exit(1)
             if retry_count > 100:

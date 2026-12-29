@@ -1,4 +1,5 @@
 """Makes seeds from random plans (plandoMaker.py) with all kinds of settings, and reads the ROM: is every item where the plan has it?
+And the bosses, minibosses, entrances and doors that some of the plans choose (planworld.py)?
 
     python3 tests/plans.py zelda.gbc
     python3 tests/plans.py zelda.gbc --seconds 300 -s crossdoors=contained
@@ -11,7 +12,55 @@ import os
 import random
 
 import common
-from random_seeds import settingsFor
+from random_seeds import checksOf, lockedDoors, settingsFor, walkingProblems
+
+
+def pickWorld(r, world):
+    """Random choices, one after the other, as on the World tab: {what the maker accepted}, how many it refused"""
+    import plandoMaker
+    chosen, refused, c = {}, 0, world["choices"]
+    for _ in range(r.choice((0, 1, 3, 6, 10))):
+        name = r.choice(("bosses", "minibosses", "entrances", "doors", "doors", "mix", "vanilla"))
+        if name == "bosses" and c["bosses"]:
+            what, value = r.choice(c["bosses"])["id"], r.choice(c["bossList"])["id"]
+        elif name == "minibosses" and c["minibosses"]:
+            what, value = r.choice(c["minibosses"])["id"], r.choice(c["minibossList"])["id"]
+        elif name == "entrances" and c["entrances"]:
+            what, value = r.choice(c["entrances"])["id"], r.choice(c["places"])["id"]
+        elif name == "doors" and c["doorDungeons"]:
+            ways = [d["id"] for floor in json.loads(plandoMaker.dungeonMap(r.choice(c["doorDungeons"])))["floors"] for d in floor["doors"]]
+            what, value = r.choice(ways), r.choice(("OPEN", "KEY", "BOMB", "NIGHTMARE"))
+        elif name == "mix" and c["crossed"] and not chosen.get("doors"):
+            what, value = "D%d" % r.choice(c["crossed"]) if c["mixAlone"] and r.random() < .7 else "ALL", r.randint(1, 5)
+        elif name == "vanilla" and (c["crossedOn"] or c["doorsRandom"]) and not chosen.get("doors") and not chosen.get("mix"):
+            what, value = "D%d" % r.choice(c["doorDungeons"]), r.choice(("YES", "NO"))
+        else:
+            continue
+        others = {k: v for k, v in chosen.get(name, {}).items() if name not in ("bosses", "entrances") or v != value}
+        answer = json.loads(plandoMaker.changeWorld(json.dumps({**chosen, name: {**others, what: value}})))
+        if "error" in answer:
+            refused += 1
+            continue
+        chosen[name] = {**others, what: value}
+        world.update(answer)
+        c = world["choices"]
+    return chosen, refused
+
+
+def worldInRom(chosen, there, made):
+    """What of the plan's world is not in the ROM. there: the ROM's WorldSetup, made: the maker's"""
+    import doorrando
+    import planworld
+    bad = ["boss of %s" % n for n, boss in chosen.get("bosses", {}).items() if there.boss_mapping[int(n[1]) - 1] != planworld.BOSSES.index(boss)]
+    bad += ["miniboss of %s" % n for n, who in chosen.get("minibosses", {}).items() if there.miniboss_mapping[planworld.minibossKeys()[n]] != who]
+    bad += ["door of %s" % door for door, to in chosen.get("entrances", {}).items() if there.entrance_mapping[door] != to + ":inside"]
+    for name, kind in chosen.get("doors", {}).items():
+        home, n = doorrando.WHERE[tuple(int(room, 16) for room in name.split("-"))]
+        if there.doors.kinds[home][n] != planworld.KINDS[kind]:
+            bad.append("doorway %s" % name)
+    if made.doors and (made.doors.layouts, made.doors.kinds) != (there.doors.layouts, there.doors.kinds):
+        bad.append("other dungeons than in the maker")
+    return bad
 
 
 def test(number, args):
@@ -36,6 +85,7 @@ def test(number, args):
         return None, world["error"]
     if options.overworld == "random":  # (its ROM can't be read back)
         return None, "random overworld"
+    chosen, refused = pickWorld(r, world)
     # A few places get an item each, as long as the check says it can be won. Sometimes one that can't is made, too
     plan, force = {}, r.random() < .15
     spots = [c for c in world["checks"] if world["fits"][c["fits"]]]
@@ -52,9 +102,11 @@ def test(number, args):
         left[item] -= 1
     with contextlib.redirect_stdout(quiet):
         answer = json.loads(plandoMaker.check(plan, len(spots) < 450))
+    made = plandoMaker.maker.made.world_setup
+    kinds = {"bosses": "Boss", "minibosses": "Miniboss", "vanilla": "Vanilla", "entrances": "Entrance", "mix": "Mix", "doors": "Door"}
     base = "test_plan%d" % number
     with open(base + ".txt", "w") as f:
-        f.write("Seed: %s\n" % world["seed"] + "".join("Location:%s: %s\n" % place for place in plan.items()))
+        f.write("Seed: %s\n" % world["seed"] + "".join("%s:%s: %s\n" % (kinds[name], *choice) for name, some in chosen.items() for choice in some.items()) + "".join("Location:%s: %s\n" % place for place in plan.items()))
     try:
         with contextlib.redirect_stdout(quiet):
             try:
@@ -66,6 +118,13 @@ def test(number, args):
             log = spoilerLog.SpoilerLog(options, argparse.Namespace(dump=None, test=False, spoilerformat="console"), ROMWithTables(f))
         there = {ii.nameId: ii.item for ii in log.logic.iteminfo_list}
         bad = ["%s: %s in the plan, %s in the ROM" % (place, item, there.get(place)) for place, item in plan.items() if there.get(place) != item]
+        bad += worldInRom(chosen, log.logic.world_setup, made)
+        if made.doors and answer["ok"]:  # (can Link walk everywhere, and does he always find a key for the next door?)
+            with open(base + ".gbc", "rb") as f:
+                rom = ROMWithTables(f)
+            bad += lockedDoors(rom, log.logic.world_setup.doors, options)
+            if made.doors.links:
+                bad += walkingProblems(checksOf(log.logic), log.logic.world_setup.doors, rom, options)
         if "no such location" in quiet.getvalue():
             bad.append("places that the seed does not have")
         if answer["ok"] and options.accessibility == "all" and options.logic != "nologic" and log.inaccessibleItems:
@@ -74,7 +133,7 @@ def test(number, args):
         for end in (".txt", ".gbc"):
             if os.path.exists(base + end):
                 os.remove(base + end)
-    return not bad, "%s %s" % ("; ".join(bad) or "%d placed%s" % (len(plan), "" if answer["ok"] else ", can't be won"), common.describe(settings))
+    return not bad, "%s %s" % ("; ".join(bad) or "%d placed, %d chosen, %d refused%s" % (len(plan), sum(map(len, chosen.values())), refused, "" if answer["ok"] else ", can't be won (%s)" % answer["text"]), common.describe(settings))
 
 
 if __name__ == "__main__":

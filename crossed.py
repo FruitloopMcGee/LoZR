@@ -243,6 +243,7 @@ def pick(rnd, dungeons, contained, leads, most, doors, floors=1):
         while todo and again < TRIES * (1 if contained else 2):
             plan = _plan(rnd, p, todo[0], blocks[todo[0]], pairs[todo[0]], alone, levels[todo[0]])
             if plan and (not contained or not _newStairs(rnd, p, [plan], leads, alone) and doors([plan])):
+                plan.deal = blocks[todo[0]], pairs[todo[0]], levels[todo[0]]
                 plans[todo.pop(0)] = plan
                 again = 0 if contained else again
             else:
@@ -258,6 +259,18 @@ def pick(rnd, dungeons, contained, leads, most, doors, floors=1):
         joints = [(joint, there) for plan in plans for joint, there in plan.across.items()]
         if sum(there == joint[::-1] for joint, there in joints) <= len(p.moves):
             return plans  # (else much is as in the game)
+    return None
+
+
+def again(rnd, plan, leads, doors):
+    """Contained: another map of a dungeon with the rooms it has, or None"""
+    blocks, pairs, levels = plan.deal
+    alone = set()
+    for _ in range(ROUNDS):
+        other = _plan(rnd, plan.p, plan.number, blocks, pairs, alone, levels)
+        if other and not _newStairs(rnd, plan.p, [other], leads, alone) and doors([other]):
+            other.deal = plan.deal
+            return other
     return None
 
 

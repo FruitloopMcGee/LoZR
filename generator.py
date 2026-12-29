@@ -479,11 +479,13 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
 
     # Patch the generated logic into the rom
     patches.chest.setMultiChest(rom, world_setup.multichest)
+    doors_moved = settings.entranceshuffle != "none" or settings.dungeonshuffle or \
+        any(there != door + ":inside" for door, there in (world_setup.entrance_mapping or {}).items() if not door.endswith(":inside"))  # (a plan's)
     if settings.overworld not in {"dungeondive", "dungeonchain", "random", "alttp"}:
         patches.entrances.changeEntrances(rom, world_setup.entrance_mapping)
-        if settings.entranceshuffle != "none" or settings.dungeonshuffle:
+        if doors_moved:
             patches.warplog.addWarpLog(rom)  # the tracker follows the doors taken
-    elif settings.overworld == "dungeondive" and settings.dungeonshuffle:
+    elif settings.overworld == "dungeondive" and doors_moved:
         patches.entrances.changeDiveDoors(rom, world_setup.entrance_mapping)
     for spot in item_list:
         if spot.item and spot.item.startswith("*"):
