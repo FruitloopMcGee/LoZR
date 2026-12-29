@@ -1,15 +1,6 @@
-**New in v0.27**
-- Zoom map: A on the map zooms in on the real rooms, Start shows the dungeons
-- Free camera in the Color Dungeon
-- ALttP, Dungeon Dive and Random have a map of their own world
-- Dungeon Chain has its own map page
+**New in v0.28**
+- Plando maker: choose what is where, the randomizer fills in the rest. It's next to Tracker on the main page
+- It tells you if your plan can be won, and what's in the way if not
+- Save and load plans as files
 
-**Changed**
-- The free camera glides more smoothly and speeds up when Link sprints
-- The map shows area names in a bar at the top
-
-**Fixed**
-- No free camera in Eagle's Tower with random bosses
-- Hoppers and some big enemies showed as garbage for a moment
-
-Zoom map needs the new core. It's in the downloads.
+No new core needed since v0.27.
