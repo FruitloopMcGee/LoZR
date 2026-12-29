@@ -308,6 +308,7 @@ function updateSettingsString(filter_function) {
     var sss = generateSettingsString(filter_function);
     document.location.hash = sss.replace(/%/g, "%25"); // (decodeSettingsHash reads it back)
     if (ID("settingscheck")) scheduleSettingsCheck();
+    if (ID("planrow") && ID("planrow").firstChild) showPlan();
     return sss;
 }
 
@@ -639,6 +640,13 @@ async function startRomGeneration()
         args.push('/plan.txt');
         data['plan.txt'] = new Uint8Array(await e.files[0].arrayBuffer());
     }
+    var plan = activePlan();
+    if (plan) {  // (made on plando.html)
+        args.push("--plan", "/plan.txt");
+        if (plan.ok === false) args.push("--planforce");
+        data['plan.txt'] = new TextEncoder().encode(lozrPlan.text(plan));
+    }
+    if (ID("sharerow")) ID("sharerow").style.display = plan ? "none" : "flex";  // (a link has the settings and the seed, not the plan)
     e = ID("gfxmod")
     if (e.value == "custom" && ID('customgfxfile').value) {
         args.push("-s");
@@ -647,6 +655,55 @@ async function startRomGeneration()
     }
 
     await postToWorker(data);
+}
+
+// The plando maker's plan (js/plan.js): the row under the Randomize button, as long as there is one
+function activePlan()
+{
+    var plan = typeof lozrPlan == "undefined" || !ID("planrow") ? null : lozrPlan.load();
+    return plan && plan.seed && lozrPlan.count(plan) ? plan : null;
+}
+
+// The settings that decide which places and items a seed has
+function worldSettings()
+{
+    return generateSettingsString(function (s) { return s.key != "seed" && !s.aesthetic; });
+}
+
+function showPlan()
+{
+    var row = ID("planrow");
+    if (!row) return;
+    ID("plandolink").onclick = function () {
+        this.href = "plando.html?settings=" + encodeURIComponent(generateSettingsString());
+    };
+    row.innerHTML = "";
+    var plan = activePlan();
+    if (!plan) return;
+    if (!plan.made) {  // (just back from the plando maker: these are its settings)
+        plan.made = worldSettings();
+        lozrPlan.save(plan);
+    }
+    var n = lozrPlan.count(plan), text = document.createElement("span"), edit = document.createElement("a"), off = document.createElement("a");
+    text.textContent = "Your plan: " + n + " placed. " + (plan.made != worldSettings() ? "Your settings changed since, so open it again before you randomize. " :
+        plan.ok === false ? "It can't be won, but you can still make it. " : "");
+    edit.textContent = "Open";
+    edit.href = "plando.html";
+    edit.onclick = ID("plandolink").onclick;
+    off.textContent = "Remove";
+    off.href = "#";
+    off.style.marginLeft = "14px";
+    off.onclick = function (event) { event.preventDefault(); lozrPlan.save(null); showPlan(); };
+    row.className = "col-sm-12 planrow";
+    row.append(text, edit, off);
+}
+
+// "Make the seed" on plando.html comes here
+function makePlannedSeed()
+{
+    var asked = null;
+    try { asked = sessionStorage.getItem("lozrMakePlan"); sessionStorage.removeItem("lozrMakePlan"); } catch (e) {}
+    if (asked && activePlan() && !ID("submitbutton").disabled) startRomGeneration();
 }
 
 // The settings check (settingsCheck.py, in the worker): red text under the Randomize button when no seed can be made

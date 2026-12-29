@@ -15,6 +15,7 @@ picked          bosses, pots...     which item    there are       where they fit
 - `generator.py` calls every patch. The order matters, and notes there say where.
 - `main.py` is the command line. The web page, the Android app and the PC app all run the same Python code.
 - `spoilerLog.py` and `trackerData.py` read everything back from the finished ROM.
+- `plandoMaker.py` tells the plando maker (`www/plando.html`) which places and items there are, and whether a plan can be won. `plan.py` reads the plan file.
 
 ## Folders
 
@@ -25,7 +26,7 @@ picked          bosses, pots...     which item    there are       where they fit
 | `patches/` | Changes to the game, one file per feature |
 | `patches/bank3e.asm/` | Shared game code that many features use (items, messages, main loop) |
 | `mapgen/`, `dungeongen/` | Random overworld, and made-up dungeons for Dungeon chain |
-| `www/` | The web page and the tracker |
+| `www/` | The web page, the plando maker and the tracker |
 | `android/`, `desktop/` | The Android app and the PC app, both built around `www/` |
 | `emulator-core/` | The LoZR core: a patch for SameBoy, and its tests |
 | `oracles/` | Oracle of Seasons and Ages (on hold) |

@@ -167,3 +167,10 @@ header .logo {
 select option {
     font-weight: normal;
 }
+.planrow {
+    background: var(--lozr-bar-back);
+    border: solid 1px var(--lozr-bar-border);
+    border-radius: 5px;
+    padding: 8px 12px;
+    margin: 4px 0;
+}

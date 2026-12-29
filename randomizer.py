@@ -26,6 +26,11 @@ from settings import Settings
 from utils import Error
 
 
+def planRnd(seed: str) -> random.Random:
+    """What a plan's world is rolled with"""
+    return random.Random(b"plan" + seed.strip().upper().encode("utf-8"))
+
+
 class Randomizer:
     def __init__(self, args: argparse.Namespace, settings: Settings, *, seed: Optional[bytes] = None, attempt: int = 0) -> None:
         self.seed = seed
@@ -42,7 +47,47 @@ class Randomizer:
             self.rnd.random()  # Just pull 1 random number so race seeds are different then from normal seeds but still stable.
         if args.plan:
             self.plan = Plan(args.plan)
+        if self.plan and self.plan.seed:  # its world, whatever the seed: only the items it leaves open are rolled
+            rolls = self.rnd
+            self.rnd = planRnd(self.plan.seed)
+            self._makeWorld(args, settings, 0)
+            self.rnd = rolls
+        else:
+            self._makeWorld(args, settings, tries)
+        item_placer = self._itemPlacer(settings, tries, force=bool(self.plan and args.planforce))
+        item_placer.run(self.rnd)
+        patches.traps.rollMinusDrops(self.__logic.iteminfo_list, settings, self.rnd)
+        try:
+            patches.nothing.emptyChecks(self.__logic, settings, self.rnd)
+        except RuntimeError as e:  # another roll
+            raise Error(str(e))
 
+        if args.input_filename != "SKIP_ROM_GENERATION":
+            rom = generator.generateRom(args, settings, self.seed, self.__logic, rnd=self.rnd, seed_name=self.name)
+            filename = args.output_filename
+            if filename is None:
+                filename = "LADXR_%s.gbc" % seedname.fileName(self.name)
+            progress.report(97, "Saving the ROM")
+            try:
+                rom.save(filename, name="LADXR")
+            except StorageFull as e:  # (random enemies: more kinds of sprite sets than the game's table holds) another roll
+                raise Error(str(e))
+
+        if (args.spoilerformat != "none" or args.log_directory) and not settings.race:
+            log = spoilerLog.SpoilerLog(settings, args, rom, self.__logic.world_setup.map, self.name)
+            if args.log_directory:
+                filename = "LADXR_%s_%s.json" % (datetime.now().strftime("%Y-%m-%d_%H-%M-%S"), seedname.fileName(log.seed))
+                log_path = os.path.join(args.log_directory, filename)
+                log.outputJson(log_path)
+            if args.spoilerformat != "none":
+                log.output(args.spoiler_filename)
+
+    @property
+    def made(self) -> "logic.main.Logic":
+        return self.__logic
+
+    def _makeWorld(self, args: argparse.Namespace, settings: Settings, tries: int) -> None:
+        """Entrances, dungeons, pots...: the world, and its logic"""
         small_pools = 0
         for n in range(1000):  # Try the world setup in case entrance randomization generates unsolvable logic
             world_setup = worldSetup.WorldSetup()
@@ -80,6 +125,8 @@ class Randomizer:
         if settings.logic == "casual" and world_setup.shop_prices and not self.plan:
             self.__fitPrices(settings, world_setup)
 
+    def _itemPlacer(self, settings: Settings, tries: int, force: bool = False) -> "ItemPlacer":
+        """With the plan's items in place, and the other spots and items to place. force: wherever, as without logic"""
         if self.plan:
             for ii in self.__logic.iteminfo_list:
                 item = self.plan.forced_items.get(ii.nameId.upper(), None)
@@ -97,7 +144,7 @@ class Randomizer:
                 if type(ii).__name__ == "ShopItem" and ii.forced_item is None and self.rnd.random() < 0.25:
                     ii.OPTIONS = ii.IMPORTANT_OPTIONS
 
-        if settings.logic == 'nologic':
+        if settings.logic == 'nologic' or force:
             item_placer = NoLogicItemPlacer(self.__logic, settings.dungeon_keys, settings.nightmare_keys, settings.dungeon_beaks, settings.dungeon_maps, settings.owlstatues, settings.accessibility, settings.shopsanity)
         elif settings.forwardfactor > 0.0 or settings.overworld in {'dungeonchain'}:
             item_placer = ForwardItemPlacer(self.__logic, settings.forwardfactor, settings.accessibility)
@@ -106,32 +153,7 @@ class Randomizer:
         for item, count in self.readItemPool(settings, item_placer, tries).items():
             if count > 0:
                 item_placer.addItem(item, count)
-        item_placer.run(self.rnd)
-        patches.traps.rollMinusDrops(self.__logic.iteminfo_list, settings, self.rnd)
-        try:
-            patches.nothing.emptyChecks(self.__logic, settings, self.rnd)
-        except RuntimeError as e:  # another roll
-            raise Error(str(e))
-
-        if args.input_filename != "SKIP_ROM_GENERATION":
-            rom = generator.generateRom(args, settings, self.seed, self.__logic, rnd=self.rnd, seed_name=self.name)
-            filename = args.output_filename
-            if filename is None:
-                filename = "LADXR_%s.gbc" % seedname.fileName(self.name)
-            progress.report(97, "Saving the ROM")
-            try:
-                rom.save(filename, name="LADXR")
-            except StorageFull as e:  # (random enemies: more kinds of sprite sets than the game's table holds) another roll
-                raise Error(str(e))
-
-        if (args.spoilerformat != "none" or args.log_directory) and not settings.race:
-            log = spoilerLog.SpoilerLog(settings, args, rom, self.__logic.world_setup.map, self.name)
-            if args.log_directory:
-                filename = "LADXR_%s_%s.json" % (datetime.now().strftime("%Y-%m-%d_%H-%M-%S"), seedname.fileName(log.seed))
-                log_path = os.path.join(args.log_directory, filename)
-                log.outputJson(log_path)
-            if args.spoilerformat != "none":
-                log.output(args.spoiler_filename)
+        return item_placer
 
     def __itemPool(self, settings: Settings, tries: int) -> Dict[str, int]:
         try:
@@ -177,11 +199,14 @@ class Randomizer:
         for item, count in item_pool.items():
             if count < 0:
                 need_to_remove -= count
-        for item in (RUPEES_50, RUPEES_20, RUPEES_200, MESSAGE, MEDICINE, GEL, SEASHELL):
+        for item in (RUPEES_50, RUPEES_20, RUPEES_200, MESSAGE, MEDICINE, GEL, SEASHELL, RUPEES_100, RUPEES_5, RUPEES_1, ARROWS_10, SINGLE_ARROW, BOMBS_10,
+                     POWDER_10, HEARTS_3, RUPEES_500, RUPEES_999, HEART_PIECE, MAX_POWDER_UPGRADE, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, HEART_CONTAINER):
             remove = min(need_to_remove, item_pool.get(item, 0))
-            if remove:
+            if remove > 0:
                 item_pool[item] -= remove
                 need_to_remove -= remove
+        if need_to_remove:
+            raise Error("The plan has more extra items than there is room for")
         self.__ensureRupees(item_pool, settings)
         return item_pool
 

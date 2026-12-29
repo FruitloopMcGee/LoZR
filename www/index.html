@@ -31,7 +31,7 @@
             <button id="spoilerButton" class="primary large" onclick="downloadSpoilers()">Download Spoiler Log</button>
             <a class="button large primary" style="" id="magpieLink">Open in Magpie</a>
         </p>
-        <p class="section" style="display: flex; align-items: center;">
+        <p class="section" id="sharerow" style="display: flex; align-items: center;">
             Share:
             <input id="shareseed" style="flex-grow: 1; margin-right: 0px" readonly/>
             <button id="shareseedbutton" style="margin-left: 0px" onclick="ID('shareseed').select(); navigator.clipboard.writeText(ID('shareseed').value); alert('Link copied to clipboard', 'LoZR')"><span class="icon-link"></span></button>
@@ -92,13 +92,15 @@
         </div>
     </div>
     <div class="row"><div class="col-sm-12" id="settingscheck"></div></div>
-    <div class="row"><div class="col-sm-12" style="text-align: right"><a href="tracker.html">Tracker</a></div></div>
+    <div class="row"><div class="col-sm-12" style="text-align: right"><a href="plando.html" id="plandolink" style="margin-right: 16px">Plando maker</a><a href="tracker.html">Tracker</a></div></div>
+    <div class="row"><div class="col-sm-12" id="planrow"></div></div>
 </div>
 
 
 <script src="js/options.js"></script>
 <script src="js/itembar.js"></script>
 <script src="js/preview.js"></script>
+<script src="js/plan.js"></script>
 <script src="js/ui.js"></script>
 <script>"use strict";
 var roms = [];
@@ -111,6 +113,8 @@ options.splice(idx, 0, {
     options: [{key: 'none', label: 'None'}, {key: "text", label: 'Text'}, {key: 'json', label: 'JSON'}], default: 'none',
     description: "Affects how the spoiler log is generated.\n[None] No spoiler log is generated. One can still be manually dumped later.\n[Text] Creates a .txt file meant for a human to read.\n[JSON] Creates a .json file with a little more information and meant for a computer to read."});
 buildUI(function(s) { return s.key != 'forwardfactor'; }, true);
+showPlan();
+makePlannedSeed();
 
 </script>
 </body>

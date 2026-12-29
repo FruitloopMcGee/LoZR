@@ -2683,6 +2683,16 @@ var options =
   "needs_core": true
  },
  {
+  "key": "zoommap",
+  "category": "Map",
+  "short_key": "_Z",
+  "label": "Zoom map",
+  "description": "See the real rooms on the map: A zooms in, B zooms out. Rooms you have not seen stay dark.\nStart shows the dungeons: all rooms with the map, else the ones you have been in. Opened chests, doors and caves show too.",
+  "aesthetic": true,
+  "default": true,
+  "needs_core": true
+ },
+ {
   "key": "mapnotes",
   "category": "Map",
   "short_key": "_N",

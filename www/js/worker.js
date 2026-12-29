@@ -39,6 +39,24 @@ self.onmessage = async (event) => {
         }
         return;
     }
+    if (event.data.type == "plandoOpen" || event.data.type == "plandoCheck") {  // (plandoMaker.py, for js/plando.js)
+        const opens = event.data.type == "plandoOpen", answer = {type: opens ? "plandoWorld" : "plandoCheck", thorough: event.data.thorough};
+        try {
+            await pyodideReadyPromise;
+            if (opens) reportProgress(3, "Looking at the world");
+            if (!self.pyplando) self.pyplando = self.pyodide.pyimport("plandoMaker");
+            if (opens) {
+                self.pyodide.FS.writeFile("/input.gbc", event.data.rom);
+                answer.result = JSON.parse(self.pyplando.openWorld(event.data.settings, event.data.seed, "/input.gbc"));
+            } else {
+                answer.result = JSON.parse(self.pyplando.check(event.data.items, !!event.data.thorough));
+            }
+        } catch (error) {
+            answer.message = error.message || String(error);
+        }
+        self.postMessage(answer);
+        return;
+    }
     try {
         await pyodideReadyPromise;
     } catch (error) {

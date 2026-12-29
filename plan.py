@@ -5,7 +5,10 @@ class Plan:
     def __init__(self, filename):
         self.forced_items = {}
         self.item_pool = {}
+        self.seed = None  # the world the plan is for (plandoMaker.py): which places there are can depend on the seed
         item_group = {}
+        if filename is None:
+            return
 
         for line in open(filename, "rt"):
             line = line.strip()
@@ -16,6 +19,9 @@ class Plan:
             if ":" not in line:
                 continue
             entry_type, params = map(str.strip, line.upper().split(":", 1))
+            if entry_type == "SEED":
+                self.seed = params or None
+                continue
 
             if entry_type == "LOCATION" and ":" in params:
                 location, item = map(str.strip, params.split(":", 1))
