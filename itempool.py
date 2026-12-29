@@ -478,6 +478,15 @@ class ItemPool:
                 else:  # generated dungeon
                     required_item_count += dungeon.get_reward_count()
                     dungeon.get_logic_requirements(required_items)
+            if logic.world_setup.doors and logic.world_setup.doors.fights:  # Insane Mode: a check for each boss, and what beats them all
+                import fights
+                from patches.bossfights import bossItems
+                required_item_count += len(bossItems(logic.world_setup))
+                numbers = [dungeon for dungeon in logic.world_setup.dungeon_chain if isinstance(dungeon, int) and 1 <= dungeon <= 8]
+                there = [*logic.world_setup.doors.fights.values(), *(logic.world_setup.boss_mapping[n - 1] for n in numbers), *(logic.world_setup.miniboss_mapping.get(n - 1) for n in numbers)]
+                for name in there:
+                    for item, amount in fights.TAKES.get(name, {}).items():
+                        required_items[item] = max(required_items.get(item, 0), amount)
             if logic.world_setup.doors and any("bomb" in kinds for kinds in logic.world_setup.doors.kinds.values()):
                 required_items[BOMB] = max(required_items.get(BOMB, 0), 1)
             for item, amount in required_items.items():

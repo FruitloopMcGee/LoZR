@@ -296,7 +296,7 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('doorrando', 'Entrances', '_z', 'Door rando (test)', default=False,
                 description='In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten. The nightmare door can be any doorway.'),
             Setting('crossdoors', 'Entrances', '_X', 'Crossed doors (test)', options=[('', '', 'Off'), ('contained', 'c', 'Self-contained'), ('stairs', 's', 'Stairs can lead to other dungeons')], default='',
-                description="""Dungeons swap rooms, so one can be small and the next big. A room's keys, map and items belong to the dungeon it is in now. Each dungeon keeps its entrance, its boss and its instrument. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere.
+                description="""Dungeons swap rooms, so one can be small and the next big. A room's keys, map and items belong to the dungeon it is in now. Each dungeon keeps its entrance, its boss and its instrument. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere. In Dungeon chain, the dungeons of the chain swap rooms.
 [Self-contained] Each entrance is a dungeon of its own.
 [Stairs can lead to other dungeons] The game's stairs lead where they do in the game, new ones anywhere, even into another dungeon."""),
             Setting('dungeonfloors', 'Entrances', '_O', 'Dungeon floors (test)', options=[('', '', 'One'), ('2', '2', 'Up to 2'), ('4', '4', 'Up to 4')], default='',
@@ -702,8 +702,8 @@ X, Y, L and R need the extra item buttons.''',
             req("bombcaves", False, "Bombable caves need the normal overworld")
         if self.overworld not in ("normal", "dungeonchain"):
             req("doorrando", False, "Door rando needs the normal overworld or Dungeon chain")
-        if self.overworld != "normal":
-            req("crossdoors", "", "Crossed doors need the normal overworld")
+        if self.overworld not in ("normal", "dungeonchain"):
+            req("crossdoors", "", "Crossed doors need the normal overworld or Dungeon chain")
         if not self.crossdoors:
             req("insane", "", "Insane Mode needs Crossed doors")
             req("dungeonfloors", "", "Dungeon floors need Crossed doors")

@@ -215,6 +215,22 @@ def _dungeonsNow(cuts, home, doors):
     return now
 
 
+def inChain(dungeons):
+    """Dungeon chain: Link starts in the first of these dungeons, and only the last room of each (final_room) leads into the next. With stairs into
+    other dungeons: does he get everywhere like that?"""
+    todo, onward = [dungeons[0].entrance], {}
+    for dungeon, after in zip(dungeons, dungeons[1:]):
+        onward[dungeon.final_room], onward[after.entrance] = after.entrance, dungeon.final_room
+    seen = set(todo)
+    while todo:
+        place = todo.pop()
+        for other in [other for other, _ in place.connections] + ([onward[place]] if place in onward else []):
+            if other not in seen:
+                seen.add(other)
+                todo.append(other)
+    return all(place in seen for dungeon in dungeons for place in dungeon.places if place.items or place is dungeon.final_room)
+
+
 def addSpots(dungeon_obj, number, world_setup, r, requirements):
     """Pot and enemy sanity in a crossed dungeon: those of the rooms that are in it now. requirements(dungeon): with its enemy swaps, which
     stay with the rooms. And the bosses with an item (Insane Mode, fights.py)"""

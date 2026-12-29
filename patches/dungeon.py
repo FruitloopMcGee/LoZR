@@ -150,7 +150,44 @@ def patchNoDungeons(rom):
     setMinimap(11, 3, 6, 0x01)
 
 
+# Dungeon chain: SIGN, how many, then what the chain is made of: a dungeon's number, SINGLE + one of SINGLE_ROOMS, or GENERATED and the 4 bytes that
+# make it again (dungeongen.seededDungeon). Bank $3D: where patches/mapbar.py's code is, which a chain has not
+CHAIN_BANK, CHAIN_ADDR, CHAIN_SIGN = 0x3D, 0x3F00, b"CHAIN"
+SINGLE_ROOMS = ("shop", "mamu", "trendy", "dream", "chestcave")
+SINGLE, GENERATED = 0x10, 0x20
+
+
+def _writeChain(rom, chain):
+    data = CHAIN_SIGN + bytes([len(chain)])
+    for step in chain:
+        if isinstance(step, dungeongen.dungeongen.Generator):
+            data += bytes([GENERATED]) + step.seed.to_bytes(4, "little")
+        else:
+            data += bytes([step if isinstance(step, int) else SINGLE + SINGLE_ROOMS.index(step)])
+    bank = rom.banks[CHAIN_BANK]
+    assert not any(bank[CHAIN_ADDR:CHAIN_ADDR + len(data)]), "bank $3D in use"
+    bank[CHAIN_ADDR:CHAIN_ADDR + len(data)] = data
+
+
+def readChain(rom):
+    """world_setup.dungeon_chain of a ROM with Dungeon chain, else None"""
+    data = bytes(rom.banks[CHAIN_BANK][CHAIN_ADDR:CHAIN_ADDR + 0x80])
+    if data[:len(CHAIN_SIGN)] != CHAIN_SIGN:
+        return None
+    chain, at = [], len(CHAIN_SIGN) + 1
+    for _ in range(data[at - 1]):
+        code = data[at]
+        at += 1
+        if code == GENERATED:
+            chain.append(dungeongen.dungeongen.seededDungeon(int.from_bytes(data[at:at + 4], "little")))
+            at += 4
+        else:
+            chain.append(code if code < SINGLE else SINGLE_ROOMS[code - SINGLE])
+    return chain
+
+
 def patchDungeonChain(rom, world_setup):
+    _writeChain(rom, world_setup.dungeon_chain)
     entrance_rooms = {
         1: 0x117, 2: 0x136, 3: 0x152, 4: 0x17A, 5: 0x1A1, 6: 0x1D4, 7: 0x20E, 8: 0x25D, 0: 0x312, "egg": 0x274,
         "shop": 0x2A1, "mamu": 0x2FB, "trendy": 0x2A0, "dream": 0x2AA, "chestcave": 0x2CD,
@@ -226,7 +263,7 @@ def patchDungeonChain(rom, world_setup):
                 x, y = chain_step.start.template.get_stairs_position()
                 re.objects.append(ObjectWarp(1, maps[chain_step], entrance_rooms[chain_step], x * 16 + 8, y * 16 + 16))
             else:
-                re.objects.append(ObjectWarp(1, maps[chain_step], entrance_rooms[chain_step], 80, 124))
+                re.objects.append(ObjectWarp(1, maps[chain_step], entrance_rooms[chain_step], 80, 96 if chain_step == 0 else 124))
             if last_exit_chain != "start" and not isinstance(last_exit_chain, dungeongen.dungeongen.Generator):
                 re.entities = []
                 re.objects.append(ObjectHorizontal(4, 2, 0x1D, 2))

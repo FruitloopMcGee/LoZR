@@ -3,11 +3,15 @@ Link until he has won, once and for all. A boss has an item (a check of its own)
 
 Doors.fights (doorrando.py) has them: {room: name}, a number of patches/enemies.py BOSS_ENTITIES or a name of MINIBOSS_ENTITIES. Here is
 which rooms can have one, and which; patches/fights.py puts them in."""
+from locations.items import *
 from patches.enemies import MINIBOSS_ENTITIES
 
 BOSSES = {0: "Moldorm", 1: "Genie", 2: "Slime Eye", 3: "Angler Fish", 4: "Slime Eel", 5: "Facade", 6: "Evil Eagle", 7: "Hot Head", 8: "Hardhit Beetle"}
 MINIBOSSES = [name for name in MINIBOSS_ENTITIES if not name.startswith("NIGHTMARE")]
 NAMES = [*BOSSES, *MINIBOSSES]
+# What beats them, for the item pool of Dungeon chain, which has a sword, powder and a bow or a boomerang anyway (logic/requirements.py has all the ways)
+TAKES = {1: {POWER_BRACELET: 1}, 2: {PEGASUS_BOOTS: 1}, 3: {FLIPPERS: 1}, 4: {HOOKSHOT: 1}, 5: {BOMB: 1}, 6: {SHIELD: 2}, 7: {MAGIC_ROD: 1},
+         "DODONGO": {BOMB: 1}, "SMASHER": {POWER_BRACELET: 1}}
 
 # The rooms that can have a fight: {room: {"floor": (x, y, x, y): the first and the last cell of a rectangle of free floor for it,
 #   "cuts": {tile: "xy xy..."}: what goes for the fight (blocks, pits, statues; patches/fights.py fightRoom), "owl": True: an owl statue is there}}

@@ -385,6 +385,9 @@ def keysFit(options, world_setup):
     def crossed(doors):
         joined = {dungeon: build(dungeon, doors) for dungeon in doors.links}
         logic.crossed.join(joined, doors)
+        chain = getattr(world_setup, "dungeon_chain", None)
+        if chain and not logic.crossed.inChain([joined[number] for number in chain if number in joined]):
+            return False
         return logic.crossed.fits(joined, doors, options)
 
     fits.crossed = crossed

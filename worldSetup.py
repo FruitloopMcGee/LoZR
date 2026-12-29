@@ -343,8 +343,7 @@ class WorldSetup:
         self.dungeon_chain = self.dungeon_chain[:chainlength]
         # Check if we randomly replace one of the dungeons with a cavegen
         if rnd.randrange(0, 100) < 80:
-            random_dungeon = dungeongen.dungeongen.Generator(rnd)
-            random_dungeon.generate()
+            random_dungeon = dungeongen.dungeongen.seededDungeon(rnd.getrandbits(32))
             dungeongen.dungeongen.dump("cave.svg", random_dungeon)
             self.dungeon_chain[rnd.randint(0, len(self.dungeon_chain) - 2)] = random_dungeon
         # Check if we want a random extra insert.
@@ -377,8 +376,9 @@ class WorldSetup:
         self.shop_prices = patches.shop.readPrices(rom)
         self.medicine_price = patches.shop.readMedicinePrice(rom)
         import patches.doors
+        import patches.dungeon
         self.doors = patches.doors.readDoors(rom)
-        self.dungeon_chain = [0, 1, 2, 3, 4, 5, 6, 7, 8]  # TODO Actually read this from rom
+        self.dungeon_chain = patches.dungeon.readChain(rom) or [0, 1, 2, 3, 4, 5, 6, 7, 8]
 
 
 def pickPots(settings, rnd):

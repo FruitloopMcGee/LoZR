@@ -1356,7 +1356,7 @@ var options =
   "category": "Entrances",
   "short_key": "_X",
   "label": "Crossed doors (test)",
-  "description": "Dungeons swap rooms, so one can be small and the next big. A room's keys, map and items belong to the dungeon it is in now. Each dungeon keeps its entrance, its boss and its instrument. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere.\n[Self-contained] Each entrance is a dungeon of its own.\n[Stairs can lead to other dungeons] The game's stairs lead where they do in the game, new ones anywhere, even into another dungeon.",
+  "description": "Dungeons swap rooms, so one can be small and the next big. A room's keys, map and items belong to the dungeon it is in now. Each dungeon keeps its entrance, its boss and its instrument. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere. In Dungeon chain, the dungeons of the chain swap rooms.\n[Self-contained] Each entrance is a dungeon of its own.\n[Stairs can lead to other dungeons] The game's stairs lead where they do in the game, new ones anywhere, even into another dungeon.",
   "aesthetic": false,
   "default": "",
   "options": [
