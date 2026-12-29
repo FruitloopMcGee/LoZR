@@ -82,3 +82,47 @@ def readEntrances(rom):
                          and other_info.y == warp.target_y))):
                 result[f"{key}:inside"] = other_key
     return result
+
+
+# Dungeon dive: the room of each dungeon's door
+DIVE_DOORS = {0: 0xA3, 1: 0xA1, 2: 0x91, 3: 0x93, 4: 0x81, 5: 0x83, 6: 0x73, 7: 0x62, 8: 0x71}
+
+
+def _diveTargets():
+    return {n: worldSetup.ENTRANCE_INFO["d%d" % n].target for n in DIVE_DOORS}
+
+
+def changeDiveDoors(rom, mapping):
+    """As changeEntrances, for Dungeon dive's 9 doors. The dungeons' side doors stay"""
+    inside, outside = {}, {}
+    for n, room in DIVE_DOORS.items():
+        target = _diveTargets()[n]
+        inside[n] = next(warp for warp in RoomEditor(rom, room).getWarps() if warp.room == target).copy()
+        outside[n] = next(warp for warp in RoomEditor(rom, target).getWarps() if warp.room == room).copy()
+    leads = {n: int(mapping["d%d" % n][1:-len(":inside")]) for n in DIVE_DOORS}
+
+    def replace(room, old, new):
+        re = RoomEditor(rom, room)
+        for index, obj in enumerate(re.objects):
+            if isinstance(obj, ObjectWarp) and obj.room == old:
+                re.objects[index] = new.copy()
+        re.store(rom)
+    for n, dungeon in leads.items():
+        replace(DIVE_DOORS[n], _diveTargets()[n], inside[dungeon])
+        info = worldSetup.ENTRANCE_INFO["d%d" % dungeon]
+        for room in {info.target, info.instrument_room} - {None}:
+            replace(room, DIVE_DOORS[dungeon], outside[n])
+
+
+def readDiveDoors(rom):
+    """changeDiveDoors' mapping, from the ROM. Another world without Koholint's doors: each door leads to its own dungeon"""
+    dungeon_of, leads = {target: n for n, target in _diveTargets().items()}, {}
+    for n, room in DIVE_DOORS.items():
+        for warp in RoomEditor(rom, room).getWarps():
+            if warp.room in dungeon_of:
+                leads[n] = dungeon_of[warp.room]
+    if sorted(leads.values()) != sorted(DIVE_DOORS):
+        leads = {n: n for n in DIVE_DOORS}
+    mapping = {"d%d" % n: "d%d:inside" % dungeon for n, dungeon in leads.items()}
+    mapping.update({"d%d:inside" % dungeon: "d%d" % n for n, dungeon in leads.items()})
+    return mapping

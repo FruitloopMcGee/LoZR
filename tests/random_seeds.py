@@ -85,6 +85,8 @@ def problems(logic, filename, rom, settings):
 
     log = readBack(rom, settings)
     doors, made, read = patches.doors.readDoors(rom), checksOf(logic), checksOf(log.logic)
+    if settings.overworld == "dungeondive" and log.logic.world_setup.entrance_mapping != logic.world_setup.entrance_mapping:
+        bad.append("the dungeons' doors lead elsewhere in the ROM")
     if picks(doors) != picks(logic.world_setup.doors):
         bad.append("other doors in the ROM")
     if not settings.nothing:

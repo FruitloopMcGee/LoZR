@@ -4,6 +4,7 @@ The LoZR core draws it (emulator-core, lozr_zoom), over the map's picture and un
 nothing says so in wZoomCore, and the map is as it was. This file writes what the core draws from:
 
   ZOOM_MAP    SIGN, the pages (PAGES), where each room's record is (ROOMS), and the buttons' code (CODE)
+  ZOOM_CHECKS the rooms' checks (addZoomChecks), with Checks on map
   ZOOM_ROOMS  a record per room (roomRecord): which tiles and colors, its 10x8 objects, and which of them change with its status:
               opened chests, doors and caves. What Link cuts or lifts grows back in the game, and is as new here"""
 from patches import banks, crossed, freecamera
@@ -510,6 +511,72 @@ PageOpen:
     pop  bc
     ret
 """
+
+
+CHECKS_SIGN = b"LoZR zoom checks"
+CHECKS_RAM, CHECKS_INDEX, CHECKS_LISTS = 0x10, 0x100, 0x900
+
+
+def addZoomChecks(rom, logic, koholint, skip_fishing=False):
+    """The rooms' checks, so that the core can mark those that have some left. In bank ZOOM_CHECKS:
+    CHECKS_SIGN; CHECKS_RAM as in patches/checksleft.py; per room at CHECKS_INDEX where its groups are (0: no checks).
+    The groups: how many; each: how many rooms (0: it always counts, else once Link was in one of them) and the addresses of their
+    status; how many flags and spots; the flags (address, mask, another address), the spots' numbers.
+    A cave's checks count for the squares of its doors. With shuffled entrances only once he was in it"""
+    from entranceInfo import ENTRANCE_INFO
+    from locations.keyLocation import KeyLocation
+    from locations.overworldTrees import treeTiles
+    from locations.pot import Pot
+    from patches.checksleft import _roomsOf
+    from patches.fishingMinigame import FISH_JUNK, FISH_STATUS
+    from patches.mapbar import checkDoors, checkFlag
+    through = {}
+    cells = checkDoors(rom, logic, koholint=koholint, through=through, shuffled=True)
+    mapping = getattr(logic.world_setup, "entrance_mapping", None) or {}
+    shuffled = {target[:-7] for source, target in mapping.items() if target.endswith(":inside") and target != source + ":inside"}
+    rooms = {}  # room -> {rooms that have to be known: (flags, spots)}
+    def add(room, known, item):
+        flags, spots = rooms.setdefault(room, {}).setdefault(known, (set(), set()))
+        if isinstance(item, Pot):
+            spots.add(item.index)
+            return
+        flags.add(checkFlag(item.nameId))
+        if skip_fishing and item.nameId == "0x2B1":
+            flags.update((FISH_STATUS, mask, 0) for mask in FISH_JUNK)
+    for item in logic.iteminfo_list:
+        if isinstance(item, KeyLocation) or item.room is None or not isinstance(item, Pot) and checkFlag(item.nameId) is None:
+            continue
+        if item.location is not None and item.location.dungeon is not None:
+            for room in _roomsOf(rom, item):
+                add(room, (), item)
+        elif isinstance(item, Pot) and item.kind == "tree":  # (one on the line between two rooms: in both)
+            for room in {tile[0] for tile in treeTiles(item.room, item.x, item.y)}:
+                add(room, (), item)
+        elif item.room < 0x100:
+            add(item.room, (), item)
+        else:
+            for cell in cells.get(item, ()):
+                names = through.get((item, cell), set())
+                secret = names & shuffled if names - shuffled == set() else set()
+                add(cell, tuple(sorted({ENTRANCE_INFO[name].target for name in secret} | ({item.room} if secret else set()))), item)
+    data = bytearray(CHECKS_LISTS)
+    data[:len(CHECKS_SIGN)] = CHECKS_SIGN
+    for n, address in enumerate((0xB300, 0xB400, 0xB500, 0xB501, 0xD9DE)):  # (patches/checksleft.py)
+        data[CHECKS_RAM + n * 2:CHECKS_RAM + n * 2 + 2] = address.to_bytes(2, "little")
+    for room, groups in sorted(rooms.items()):
+        body = []
+        for known, (flags, spots) in sorted(groups.items()):
+            flags, spots = sorted(flags), sorted(spots)
+            for n in range(0, max(len(flags), len(spots)), 255):
+                part = bytes([len(known)]) + b"".join(_status(r).to_bytes(2, "little") for r in known) + bytes([len(flags[n:n + 255]), len(spots[n:n + 255])])
+                part += b"".join(address.to_bytes(2, "little") + bytes([mask]) + (other or 0).to_bytes(2, "little") for address, mask, other in flags[n:n + 255])
+                body.append(part + b"".join(spot.to_bytes(2, "little") for spot in spots[n:n + 255]))
+        data[CHECKS_INDEX + room * 2:CHECKS_INDEX + room * 2 + 2] = (0x4000 + len(data)).to_bytes(2, "little")
+        data += bytes([len(body)]) + b"".join(body)
+    bank = rom.banks[banks.ZOOM_CHECKS]
+    assert len(data) <= 0x4000 and not any(bank), "zoom map: %d bytes of checks" % len(data)
+    bank[:len(data)] = data
+    return rooms
 
 
 def addZoomMap(rom, dungeons=True):

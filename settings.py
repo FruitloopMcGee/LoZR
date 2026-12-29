@@ -472,7 +472,7 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
             Setting('warpmenu', 'Map', '_M', 'Warp menu', options=[('', '', 'Off'), ('holes', 'h', 'Warp holes'), ('dungeons', 'd', 'Warp holes + dungeons')], default='',
                 description="Manbo's Mambo opens the map: pick a warp hole or dungeon you've found."),
             Setting('checksonmap', 'Map', '_C', 'Checks on map', default=False,
-                description='The map shows how many checks are left in the area under the cursor.'),
+                description='The map shows how many checks are left in the area under the cursor. With Zoom map, a chest marks each room you know that still has some.'),
             Setting('checksleft', 'Map', '_i', 'Checks left in room', default=False,
                 description="The status bar shows how many checks are left in the room you're in, then a green check. With keysanity, the pause screen counts them for each dungeon whose compass you have.",
                 needs_core=True),

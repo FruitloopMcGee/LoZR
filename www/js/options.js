@@ -2668,7 +2668,7 @@ var options =
   "category": "Map",
   "short_key": "_C",
   "label": "Checks on map",
-  "description": "The map shows how many checks are left in the area under the cursor.",
+  "description": "The map shows how many checks are left in the area under the cursor. With Zoom map, a chest marks each room you know that still has some.",
   "aesthetic": false,
   "default": false
  },

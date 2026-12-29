@@ -6,6 +6,7 @@ import contextlib
 import io
 from dataclasses import dataclass
 from assembler import ASM
+from entranceInfo import ENTRANCE_INFO
 from patches import banks
 from roomEditor import RoomEditor
 
@@ -56,12 +57,20 @@ class World:
     secret: bool   # only show a door's dungeon with that dungeon's map
 
 
-def readWorld(rom, overworld, secret):
+def readWorld(rom, overworld, mapping):
+    """mapping: the shuffled entrances (patches/entrances.py puts them in the ROM later)"""
     names = [ALTTP_NAMES[c] for c in "".join(ALTTP.split())] if overworld == "alttp" else ["Koholint Island"] * 256
     assert len(names) == 256
-    doors = {(room, DUNGEON_OF_MAP[warp.map_nr]) for room in range(256) for warp in RoomEditor(rom, room).getWarps()
-             if warp.warp_type == 1 and warp.map_nr in DUNGEON_OF_MAP}
-    return World(names, sorted(doors), secret)
+    def leadsTo(dungeon):
+        return int(mapping.get("d%d" % dungeon, "d%d:inside" % dungeon)[1:-len(":inside")])
+    doors = set()
+    for room in range(256):
+        for warp in RoomEditor(rom, room).getWarps():
+            if warp.warp_type == 1 and warp.map_nr in DUNGEON_OF_MAP:
+                dungeon = DUNGEON_OF_MAP[warp.map_nr]  # (a dungeon's side doors are not shuffled)
+                doors.add((room, leadsTo(dungeon) if warp.room == ENTRANCE_INFO["d%d" % dungeon].target else dungeon))
+    shuffled = any(leadsTo(dungeon) != dungeon for dungeon in range(9))
+    return World(names, sorted(doors), overworld == "random" or shuffled)
 
 
 def _picture(rom):

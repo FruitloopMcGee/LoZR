@@ -345,9 +345,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     map_pages = settings.overworld == "normal" or settings.overworld == "nodungeons" and bool(settings.checksonmap or settings.warpmenu or zoom)
     other_world = settings.overworld in ("dungeondive", "random", "alttp")  # (its map: patches/worldmap.py)
     if other_world:
-        secret = settings.overworld == "random" or bool(settings.dungeonshuffle) or settings.entranceshuffle != "none"
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, notes=bool(settings.mapnotes), skip_fishing=bool(settings.skipfishing),
-                                 world=patches.worldmap.readWorld(rom, settings.overworld, secret), zoom=zoom)
+                                 world=patches.worldmap.readWorld(rom, settings.overworld, logic.world_setup.entrance_mapping or {}), zoom=zoom)
     if settings.overworld == "dungeonchain":
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, world=patches.worldmap.World([""] * 256, [], False),
                                  chain=patches.dungeon.chainPage(logic.world_setup.dungeon_chain), zoom=zoom,
@@ -484,6 +483,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.entrances.changeEntrances(rom, world_setup.entrance_mapping)
         if settings.entranceshuffle != "none" or settings.dungeonshuffle:
             patches.warplog.addWarpLog(rom)  # the tracker follows the doors taken
+    elif settings.overworld == "dungeondive" and settings.dungeonshuffle:
+        patches.entrances.changeDiveDoors(rom, world_setup.entrance_mapping)
     for spot in item_list:
         if spot.item and spot.item.startswith("*"):
             spot.item = spot.item[1:]
@@ -564,6 +565,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.worldmap.addWorldMap(rom)
     if zoom:
         patches.zoommap.addZoomMap(rom, dungeons=settings.overworld != "nodungeons")
+        if settings.checksonmap:
+            patches.zoommap.addZoomChecks(rom, logic, settings.overworld in ("normal", "nodungeons"), bool(settings.skipfishing))
     if settings.freecamera:  # last: it copies the final overworld rooms
         patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, spots, chest_entries))
     patches.sprites.moreSprites(rom, settings.freecamera)

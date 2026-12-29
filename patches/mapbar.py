@@ -104,8 +104,19 @@ def checkCells(rom, logic):
     return {item: min(cells) for item, cells in checkDoors(rom, logic, drops=False).items()}
 
 
-def checkDoors(rom, logic, drops=True):
-    """The map cells of every check: its own, or all doors and pits that lead to it"""
+def doorsInRom(rom, mapping):
+    """[(cell, an interior its door leads to)], for worlds that are not Koholint. mapping: the shuffled entrances, not in the ROM yet"""
+    names = {}
+    for name, info in ENTRANCE_INFO.items():
+        if info.target is not None:
+            names.setdefault(info.target, []).append(name + ":inside")
+    return sorted({(room, mapping.get(name[:-7], name)) for room in range(0x100) for warp in RoomEditor(rom, room).getWarps() for name in names.get(warp.room, ())})
+
+
+def checkDoors(rom, logic, drops=True, koholint=True, through=None, shuffled=False):
+    """The map cells of every check: its own, or all doors and pits that lead to it. koholint: the doors are where the game has them.
+    through: gets {(check, cell): the interiors that this cell's doors lead to} (patches/zoommap.py). shuffled: the ROM's doors are, by now"""
+    through = {} if through is None else through
     world = logic.world
     entrances = getattr(world, "entrances", {})
     mapping = getattr(logic.world_setup, "entrance_mapping", None) or {}
@@ -118,6 +129,8 @@ def checkDoors(rom, logic, drops=True):
     beyond = {}  # check -> the cell of the first door that leads there through other interiors
     ways = [(ENTRANCE_INFO[source].room, target) for source, target in mapping.items()
             if source in ENTRANCE_INFO and target.endswith(":inside")]
+    if not koholint:
+        ways, drops = [(door, target) for door, target in doorsInRom(rom, {} if shuffled else mapping) if target in entrances], False
     for door, target in sorted(ways) + ([(cell, name + ":inside") for cell, name in DROPS.items()] if drops else []):
         door_of_target.setdefault(target[:-7], door)
         start = entrances[target].location if target in entrances else None
@@ -129,6 +142,7 @@ def checkDoors(rom, logic, drops=True):
             while todo:
                 location = todo.pop()
                 for item in location.items:
+                    through.setdefault((item, door), set()).add(target[:-7])
                     if past:
                         beyond.setdefault(item, door)
                     else:
@@ -155,6 +169,8 @@ def checkDoors(rom, logic, drops=True):
                     result[item] = {door_of_target[name]}
                     break
             else:
+                if not koholint:
+                    continue
                 for name, info in ENTRANCE_INFO.items():
                     if info.target == item.room:
                         result[item] = {info.room}
@@ -256,7 +272,7 @@ def warpDestinations(rom, logic, dungeons):
 
 def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fishing=False, world=None, chain=None, zoom=False, page_names=None):
     """show_checks: show the bar. warps: None, "holes" or "dungeons": Manbo's Mambo opens the map to warp. notes: map notes are on
-    world: patches/worldmap.py World, when it is not Koholint: always with the bar (the checks: only the dungeons')
+    world: patches/worldmap.py World, when it is not Koholint: always with the bar
     zoom: with patches/zoommap.py. The names are in the bar then, as A zooms in. page_names: other names of dungeons
     chain: Dungeon chain's steps (patches/dungeon.py chainPage), whose page takes the world map's place"""
     if world:
@@ -270,7 +286,7 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
 
     checks = [Checks() for _ in group_names]
     dungeon_checks = {n: Checks() for n in COLUMN_DUNGEONS}
-    cells = checkDoors(rom, logic) if show_checks and not world else {}
+    cells = checkDoors(rom, logic, koholint=not world) if show_checks else {}
     for item in logic.iteminfo_list if show_checks else ():
         if isinstance(item, KeyLocation) or item.room is None:
             continue

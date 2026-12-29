@@ -358,8 +358,8 @@ class WorldSetup:
             import patches.bombcaves
             self.bomb_caves = patches.bombcaves.read(rom)
         else:
-            self.entrance_mapping = {"d%d" % (n): "d%d:inside" % (n) for n in range(9)}
-            self.entrance_mapping.update({"d%d:inside" % (n): "d%d" % (n) for n in range(9)})
+            import patches.entrances
+            self.entrance_mapping = patches.entrances.readDiveDoors(rom)
         self.boss_mapping = patches.enemies.readBossMapping(rom)
         self.miniboss_mapping = patches.enemies.readMiniBossMapping(rom)
         self.goal = 8 # Better then nothing
