@@ -273,5 +273,6 @@ FFF3:hWaveSfx
 FFF4:hNoiseSfx
 FFF6:hMapRoom
 FFF7:hMapId
+FFF7:hDungeonNow ; (patches/crossed.py: the dungeon the room is in now, with crossed dungeons at an address of its own)
 FFF8:hRoomStatus
 FFF9:hIsSideScrolling

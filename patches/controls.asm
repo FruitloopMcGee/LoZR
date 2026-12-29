@@ -1,28 +1,19 @@
-; Extra item buttons
-; ==================
-; Lets up to 6 extra buttons (X, Y, L1, R1, L2, R2) each use an item, on top of A and B.
+; Extra item buttons: X, Y, L1, R1, L2, R2 each use an item, on top of A and B.
 ;
-; How the game sees the extra buttons:
-;  * With the "SameBoy (Extra Buttons)" RetroArch core (or a Super Game Boy), the game asks for
-;    2 controllers with the SGB MLT_REQ command. Controller 1's X/Y/L/R/L2/R2 then arrive as
-;    controller 2's A/B/Left/Right/Up/Down.
-;  * Everywhere else: hold Select and press A/B/Left/Right/Up/Down instead. Tapping Select on
-;    its own still opens the map (and the status screen on the pause screen).
+; Where the buttons come from:
+; * LoZR core, "SameBoy (Extra Buttons)" or a Super Game Boy: as a second controller (SGB MLT_REQ).
+;   X/Y/L/R/L2/R2 arrive as its A/B/Left/Right/Up/Down
+; * Anywhere else: hold Select and press A/B/Left/Right/Up/Down. Tapping Select still opens the map
 ;
-; How an extra button uses an item:
-;  The game only knows how to use the items in the B ($DB00) and A ($DB01) slots. When an extra
-;  button is pressed, its item is "borrowed" into one of those slots (swapped with the inventory
-;  slot it sits in) and that game button is pressed for as long as the extra button is held.
-;  The borrowed item is swapped back as soon as A/B need their own item again, or when the
-;  game leaves normal gameplay (pause screen, map, saving...), so the inventory layout never changes.
+; How an item is used:
+; The game can only use the items in B ($DB00) and A ($DB01). So the button's item is "borrowed" into one of those slots,
+; and that game button is held for as long as the extra one is. It goes back when A or B need their own item, or when the game
+; leaves normal play (pause, map, saving...), so the inventory never changes.
 ;
-; Binding: on the pause screen, highlight an item and press the extra button (or Select+button).
-; Bindings are stored per save file in cartridge RAM bank 1 (which the original game never uses),
-; together with the file's name so a new file in the same slot starts without bindings.
-; During gameplay the HUD's "B" and "A" labels are redrawn as "Y" and "X".
+; Binding: highlight an item on the pause screen and press the button. Bindings are kept per save file in cartridge RAM bank 1,
+; with the file's name, so a new file starts without any. In the game the HUD's "B" and "A" become "Y" and "X".
 ;
-; Lives in bank $37 at $5D00 (unused in the original game; patches/controls.py CONTROLS_ADDR). Entered once per frame from
-; ReadJoypadState through the FarCall37 trampoline in bank 0.
+; Bank $37 at $5D00 (patches/controls.py CONTROLS_ADDR). ReadJoypadState calls it every frame through FarCall37 in bank 0.
 
 wCtlInit        := $DE20  ; CTL_MAGIC1 when initialized
 wP2Raw          := $DE21  ; extra buttons held (controller 2 layout: R1=$01 L1=$02 L2=$04 R2=$08 X=$10 Y=$20)
@@ -145,8 +136,8 @@ ControlsReadJoypad:
     ret
 
 #IF TRAPS
-; a: buttons. While a trap has the controls inverted (patches/traps.py, $C504 bit 1), in the world and with no text open:
-; right and left swapped, up and down. Keeps c, e, hl.
+; a: buttons. Swap the directions while a trap inverts them ($C504 bit 1, patches/traps.py), in the world without a text.
+; Keeps c, e, hl
 InvertDirs:
     ld   b, a
     ld   a, [$C504]
@@ -688,8 +679,7 @@ StartRun:
     jp   $1705              ; UsePegasusBoots: full charge, start running
 #ENDIF
 
-; Stopping a run: a run started with a double tap stops when its direction is let go, a run with the boots
-; button when the button is let go (also with the super boots, which start running at once).
+; End a run: one started by a double tap ends with its direction, one by the boots button with the button
 RunControl:
     ld   a, [$C14A]         ; wIsRunningWithPegasusBoots
     and  a
@@ -699,8 +689,7 @@ RunControl:
     ld   [wRunByTap], a
     ret
 .running:
-    ; A run that starts in the frame a room change begins has no speed after it: the change stops Link, and the boots
-    ; set the speed only as the run starts. He ran on the spot until it ended: the boots' speed now
+    ; A run started just as a room change begins lost its speed: Link ran on the spot. Give him the boots' speed now
     ld   a, [$C124]         ; wRoomTransitionState
     ld   hl, $C11C          ; wLinkMotionState: walking around
     or   [hl]
@@ -762,9 +751,8 @@ RunControl:
     jp   $0CB6              ; ResetPegasusBoots
 
 #IF STEER_DASH
-; Steering a run (setting steerdash): a direction to the side pulls Link that way as well, where the game stops the run
-; (however he runs: RunControl). On the ground in top view only: a jump goes straight, as the logic knows it. A wall at his
-; side is no crash (02:74B8, patches/controls.py).
+; Steering a run (setting steerdash): pressing to the side pulls Link that way. Only on the ground in top view:
+; the logic expects straight jumps. A wall at his side is no crash (02:74B8, patches/controls.py)
 STEER_SPEED     := $14      ; (the run: $20, walking: $10)
 SteerRun:
     ld   a, [$C14A]         ; wIsRunningWithPegasusBoots
@@ -829,9 +817,8 @@ IsSingleDirection:
     cp   $08
     ret
 
-; Pushing against a heavy rock for a moment lifts it, if you own the power bracelet.
-; The game lifts when the bracelet's button is held while pulling away from the rock for 8 frames;
-; this does that for the player.
+; Pushing a heavy rock for a moment lifts it, if Link has the power bracelet. The game wants the bracelet's button
+; held while pulling away for 8 frames, so this does that
 QuickLift:
     ld   a, [wLiftPull]
     and  a
@@ -895,8 +882,7 @@ QuickLift:
     or   c
     ldh  [hPressedMask], a
 .pull:
-    ; Replace the d-pad with the direction away from where Link faces; for the first frames, toward
-    ; it: the bracelet must take hold before Link pulls, or he turns around (on stairs he does)
+    ; Press away from the rock. The first frames press towards it: the bracelet must grab first, or Link just turns around
     ldh  a, [$FF9E]         ; hLinkDirection
     and  $03
     ld   e, a
@@ -1646,9 +1632,8 @@ ControlsAfterFrame:
     jp   nz, .marker
     ret
 
-; The labels' 8x16 sprite pairs in VRAM bank 1: tiles nothing else uses, so they stay after the pause screen (the
-; wallet's digits have $F4-$F6, patches/wallets.asm; the enemy star $D8-$E3, the question mark $E4; the follower $E8-$EF).
-; Listed in patches/enemydrops.py WRITTEN_TILES too
+; The labels' sprites in VRAM bank 1: tiles nobody else uses. (Others there: wallet digits $F4-$F6, enemy star $D8-$E3,
+; question mark $E4, follower $E8-$EF.) Also listed in patches/enemydrops.py WRITTEN_TILES
 MarkerTileIds:
     db   $88, $E6, $F8, $FA, $FC, $FE
 

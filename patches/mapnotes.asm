@@ -1,15 +1,11 @@
-; Map notes: a note of up to 2 lines of 15 characters on every cell of the overworld map.
+; Map notes: a note of 2 lines with 15 characters for every cell of the overworld map. Game Boy Color only.
 ;
-; On the map screen (WorldMapInteractiveHandler calls MapNotesHook every frame, through a bank 0 trampoline):
-;  - when the cursor rests on a cell with a note, the note is shown in a text box; a direction or Select closes it
-;  - Select opens the editor for the cell under the cursor (B still closes the map)
-;  - cells with a note get a small dot (up to 32 dots)
-; The editor is a screen of its own: a keyboard (lowercase, digits, arrows, symbols, icons), Space/Del/Line/OK.
-; A types, B deletes, Start saves, Select cancels. Afterwards the map screen is loaded again.
+; On the map (MapNotesHook runs every frame of WorldMapInteractiveHandler):
+; - cells with a note have a small dot (up to 32), and show the note when the cursor rests there
+; - Select opens the editor: a screen with a keyboard. A types, B deletes, Start saves, Select cancels
 ;
-; Notes are kept in cartridge RAM, one bank per save slot (slot n: bank n + 1), next to the item button
-; bindings in bank 1. A header with the file name clears the notes when a new file is started in the slot.
-; Game Boy Color only.
+; Notes are in cartridge RAM, one bank per save slot (slot n: bank n + 1). A header with the file name clears them when a new
+; file starts in that slot.
 
 ; RAM ($DE0C-$DFFF is the stack area of the original game; it never grows down this far.
 ; controls.asm uses $DE20-$DE3E.)
@@ -105,8 +101,7 @@ MapNotesHook:
     cp   $02
     jp   z, EditorFrame
 
-    ; A new visit of the map? The select button counter that opened it is still set
-    ; (back in the game it is reset), or the editor set it.
+    ; Did the map just open? Then the counter of the Select button that opened it is still set
     ld   a, [wSelectHeld]
     and  a
     jr   z, .sameVisit
@@ -136,6 +131,9 @@ MapNotesHook:
     jr   nz, .edit
     bit  5, a               ; J_B closes the map
     jr   nz, .hide
+    ld   a, [$DEF2]         ; wMapPage: a dungeon's map (patches/mapbar.py)
+    and  a
+    jr   nz, .hide
     call HoverLogic
     ld   a, [wDialogState]
     and  a
@@ -161,7 +159,7 @@ MapNotesHook:
     jr   nz, .done
     ; Our note is shown: a direction or Select closes it, once it is fully open
     ldh  a, [hJoypad]
-    and  J_RIGHT | J_LEFT | J_UP | J_DOWN | J_SELECT
+    and  J_RIGHT | J_LEFT | J_UP | J_DOWN | J_SELECT | J_START
     jr   z, .done
     ld   b, a
     ld   a, [wDialogState]
@@ -866,6 +864,8 @@ ExitEditor:
     ld   [wNoteRestore], a
     ld   a, $01
     ld   [wSelectHeld], a   ; makes the next call a new visit of the map
+    ld   a, $80
+    ld   [$DEF3], a         ; wPageDirty = PAGE_BACK (patches/mapbar.py): the world map, not the dungeon's page
     ld   a, $04
     ld   [wTransition], a
     ld   a, $01

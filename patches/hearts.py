@@ -1,14 +1,11 @@
-"""Layered hearts (setting layeredhearts): the blue mail gives a blue heart on top of each heart container (no half
-damage any more), the Guardian Acorn gold ones on top of everything (until they are used up, no 3 hits limit).
-Hits take the gold first, then the blue, then the red; healing fills the red, then the blue. With both mails they
-are one, the purple mail, for good: the red's power and the blue's hearts (purple in the LoZR core, blue elsewhere).
-A half heart with a layer behind shows it in its other half in the LoZR core (command 12), a plain half elsewhere.
-See hearts.asm.
+"""Layered hearts (setting layeredhearts).
 
-Hooks: UpdateHealth's tick (02:6342) and LoadHeartsCount (02:6414) go to hearts.asm (bank $36, $7300) through rst 8
-$32/$33 (bank $3E extra.asm) and FarCall37 (from its bank switch, for bank $36). The STAT interrupt (00:03FC, the world's case) goes to heartsstat.asm in
-WRAM bank 4 at $DC00 through 00:005B (no ROM bank switch: the game switches banks itself while it is on).
-"""
+The blue mail adds a blue heart on top of each container (instead of half damage), the Guardian Acorn gold ones on top of all.
+Hits take gold, then blue, then red. Healing fills red, then blue. Both mails together become the purple mail.
+Half hearts show the layer behind them in the LoZR core only (command 12).
+
+hearts.asm (bank $36, $7300) replaces UpdateHealth's tick (02:6342) and LoadHeartsCount (02:6414), through rst 8 $32 and $33.
+heartsstat.asm (WRAM bank 4, $DC00) is the STAT interrupt (00:03FC) that colors the bar."""
 import binascii
 import os
 import assembler
@@ -16,8 +13,7 @@ from assembler import ASM, Assembler
 import patches.controls
 
 BANK, ADDR, END = 0x36, 0x7300, 0x7F00  # bank $36: free from $7300 in the original game (patches/enemies.py has $7F00)
-# The STAT interrupt's code in WRAM: the game uses banks 1-3 and 5, the free camera bank 4 to $D5FF (its entity
-# pages), bank 6 to $DEFF (its records) and parts of bank 7; the stack is at the top of each bank
+# Where the STAT code lives in WRAM. Taken: banks 1-3 and 5 (game), 4 to $D5FF, 6 to $DEFF, parts of 7 (free camera), the top of each (stack)
 STAT_BANK, STAT_ADDR, STAT_END = 0x04, 0xDC00, 0xDF00
 PAL_SAVE = 0x7EC0  # bank $21: PalSave (after CopyPalettesToVRAM)
 
@@ -68,17 +64,14 @@ def addLayeredHearts(rom):
     asm.process(stat, base_address=STAT_ADDR)
     asm.link()
     image = bytearray(list(asm.getSections())[0].data)
-    # Its first two bytes tell HeartsTick that the code is there: this very code (a save state made with another version
-    # has that one's, whose SAVE is elsewhere: the rooms' colours came out wrong)
+    # The first two bytes tell HeartsTick that this very version is loaded. A save state from another one would show wrong colors
     assert image[:2] == b"\x4C\x5A"
     sign = binascii.crc32(bytes(image[2:])) & 0xFFFF
     image[0], image[1] = sign & 0xFF | 0x01, sign >> 8 | 0x01  # (never 0)
     assert len(image) <= STAT_END - STAT_ADDR, "heartsstat.asm: %d bytes" % len(image)
     save = {name: addr for name, addr, _ in asm.getLabels()}["SAVE"]
-    # CopyPalettesToVRAM (21:4000, in VBlank, WRAM bank 1 on): its two ends ("xor a / ld [wPaletteDataFlags], a / ret")
-    # go to PalSave, which also puts the game's colour sets 6 and 7 (wBGPal7, wBGPal8; and set 1's colour 0) in the bar's SAVE, for it to
-    # put them back after the bar: the room's colours as the game last copied them, whenever it did (patches/
-    # chestcolors.py comes back to its $4005: the same ends)
+    # CopyPalettesToVRAM (21:4000) ends in PalSave now, which saves the room's color sets 6 and 7 (and color 0 of set 1) in SAVE.
+    # The bar puts them back once it is drawn. Same ends as before for patches/chestcolors.py ($4005)
     pal_save = ASM("""
     PalSave:
         xor  a
@@ -137,23 +130,21 @@ def addLayeredHearts(rom):
     assert not any(bank[ADDR - 0x4000:ADDR - 0x4000 + len(code)]), "bank $36 space for the layered hearts is not free"
     bank[ADDR - 0x4000:ADDR - 0x4000 + len(code)] = code
 
-    # The STAT interrupt: in the world, the game's handler would only clear SCX (it is off there): ours, in WRAM bank
-    # STAT_BANK (heartsstat.asm), once HeartsTick put it there and STAT_ON ($FF95, unused, cleared at start) to it. In
-    # the free bytes between the interrupt vectors (the joypad one is never on; patches/instanttext.py has $0051-$0056):
+    # The STAT interrupt: run ours (WRAM bank STAT_BANK) once HeartsTick has set STAT_ON ($FF95).
+    # The stub is in free bytes between the interrupt vectors
     rom.patch(0x00, 0x03FC, "AFE043", "CD5B00")                      # xor a / ldh [rSCX], a -> call $005B
     rom.patch(0x00, 0x005B, "0000000000D900", "47F095A7C818E9")     # ld b, a (wGameplayType) / ldh a, [STAT_ON] / and a / ret z / jr $004B
     rom.patch(0x00, 0x004B, "0000000000", "E070C3%02X%02X" % ((STAT_ADDR + 2) & 0xFF, (STAT_ADDR + 2) >> 8))  # ldh [rSVBK], a / jp STAT_ADDR + 2
     rom.patch(0x00, 0x0043, "00000000", "AFE070C9")                 # $0043, the way back: xor a / ldh [rSVBK], a / ret
-                                                                     # (WRAM bank 1: the stack is in banked WRAM)
-    # LCDOff waits for line 145: the STAT interrupt off as well as the VBlank one meanwhile (00:28D3)
+                                                                     # WRAM bank 1, because of the stack.
+                                                                     # LCDOff waits for line 145: turn the STAT interrupt off meanwhile, too (00:28D3)
     rom.patch(0x00, 0x28D3, "CB87", "E6FC")                          # res 0, a -> and $FC
-    # LoadRoom (00:30F4) turns the interrupts off but VBlank: the STAT one stays on (the bar keeps its colours
-    # through room changes, when UpdateHealth does not run; it switches no ROM bank)
+    # LoadRoom (00:30F4) only leaves VBlank on: keep STAT on too, so the bar keeps its colors through room changes
     rom.patch(0x00, 0x30F4, "3E01", "3E03")                          # ld a, IEF_VBLANK -> ld a, IEF_VBLANK | IEF_STAT
     # UpdateHealth (02:6342-63A2): the health tick, e = 1 when the health ran out (02:63A3)
     rom.patch(0x02, 0x2342, "F0E7E601285AFA00D6", "3E32CF7BA7C8C3A363")  # -> ld a, $32 / rst 8 / ld a, e / and a / ret z / jp $63A3
-    # LoadHeartsCount (02:6414): the hearts and their colour sets. rst 8 comes back to wCurrentBank, which is not 2 when
-    # the caller switched banks itself (00:3E3F LoadHeartsAndRupeesCount, from bank 1 on map loads): 2 meanwhile
+    # LoadHeartsCount (02:6414): hearts and their colors. rst 8 returns to wCurrentBank, so set that to 2 meanwhile:
+    # callers in other banks don't (00:3E3F)
     rom.patch(0x02, 0x2414, "FA00D65F1600C614EA00D62101D619D501", ASM("""
         ld   a, [$DBAF]
         push af

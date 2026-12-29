@@ -1,11 +1,9 @@
 import assembler
 from patches.enemydrops import QUESTION_TILE, _putTiles, _tileData
 
-# Mystery items (setting mysteryitems): what lies on the ground or hangs in the air shows as a "?" until Link has it: bank
-# $3E RenderChestItem (chest.asm), where every item is drawn. Chests (what comes out is his already) and the shop show their
-# items. What Link does not hold up (from a bush, a pot, an enemy, a seashell's spot) shows over his head for a moment
-# (MysteryReveal). A trap stays a "?" when he has it, a rupoor turns black. The enemies' item marker
-# (patches/enemydrops.py) becomes its question mark.
+# Mystery items (setting mysteryitems): an item on the ground or in the air shows as "?" until Link has it (RenderChestItem,
+# patches/bank3e.asm/chest.asm). Chests and the shop show theirs. Items he does not hold up show over his head for a moment (MysteryReveal).
+# A trap stays "?", a rupoor turns black. The enemies' item marker (patches/enemydrops.py) is the "?", too.
 
 MYSTERY_TILE = QUESTION_TILE  # sprite tiles in VRAM bank 1: the enemies' question mark is this one then
 MYSTERY_ATTR = 0x1C  # VRAM bank 1, palette 4 (gold), as the keys

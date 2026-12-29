@@ -128,6 +128,7 @@ class MapExport:
         for room in range(0x100, 0x2FF):
             if self.room_map_info(room).map_id is None:
                 print(f"Missing map_id info for: {room:03x}")
+                self.room_map_info(room).map_id = 0x0A if room >= 0x200 else 0x10  # (a randomized ROM: nothing leads there)
 
     def export(self):
         os.makedirs("_map/img", exist_ok=True)
@@ -136,7 +137,23 @@ class MapExport:
             self.buildOverworld().save("_map/img/overworld.png")
             f.write("<img src='img/overworld.png'><br><br>")
 
+        from patches import crossed
+        layouts = {crossed.layoutOf(n): layout for n, layout in crossed.readLayouts(self.__rom).items()}  # Crossed doors: rooms of any dungeon, on up to 4 floors
         for n in self.__dungeons:
+            if n in layouts:
+                layout = layouts[n]
+                result = PIL.Image.new("RGB", (8 * 161, len(layout) // 8 * 129))
+                map_data = {}
+                for i, room in enumerate(layout):
+                    if room:
+                        map_data[i % 8 + i // 8 * 16] = room
+                        self.room_map_info(room).x = i % 8
+                        self.room_map_info(room).y = i // 8
+                        result.paste(self.buildRoom(room), (i % 8 * 161, i // 8 * 129))
+                self.__json_data["maps"][f"dungeon_{n}"] = map_data
+                result.save(f"_map/img/dungeon_{n}.png")
+                f.write(f"<img src='img/dungeon_{n}.png' map='dungeon_{n}'><br><br>")
+                continue
             addr = 0x0220 + n * 8 * 8
             result = PIL.Image.new("RGB", (8 * 161, 8 * 129))
             map_data = {}
@@ -149,6 +166,8 @@ class MapExport:
                         room += 0x100
                     addr += 1
                     if (room & 0xFF) == 0 and (n != 11 or x != 1 or y != 3):  # ignore room nr 0, except on a very specific spot in the color dungeon.
+                        continue
+                    if room >= 0x316:  # (patches/enemies.py has $FF where the Color Dungeon has no room)
                         continue
                     map_data[x+y*16] = room
                     self.room_map_info(room).x = x

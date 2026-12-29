@@ -1,6 +1,7 @@
 from .requirements import *
 from .location import Location
 from locations.all import *
+from .doors import cutDungeon
 
 
 class Dungeon4:
@@ -95,7 +96,7 @@ class Dungeon4:
         outside_b_passage_keyblock.connect(before_b_passage, FOUND(KEY4, 5))
         before_b_passage.connect(after_b_passage, AND(FLIPPERS, AND(r.enemy_requirements["CHEEP_CHEEP_HORIZONTAL"], r.enemy_requirements["CHEEP_CHEEP_VERTICAL"])))
         # boss
-        after_b_passage.connect(pre_boss, NIGHTMARE_KEY4, back=None) # you don't need a nightmare key to leave this room, if you arrived here in the unimplemented stair shuffle
+        after_b_passage.connect(pre_boss, bossDoor(options, world_setup, 4), back=None) # you don't need a nightmare key to leave this room, if you arrived here in the unimplemented stair shuffle
         pre_boss.connect(boss_room)
         boss_room.connect(boss_room_drop2, r.boss_requirements[world_setup.boss_mapping[3]], back=False)
         pre_boss.connect(instrument, "D4_BOSS_CLEAR", back=False)
@@ -159,6 +160,7 @@ class Dungeon4:
             
         self.entrance = entrance
         self.final_room = instrument
+        cutDungeon(self, 4, options, world_setup, r)
 
 
 class NoDungeon4:

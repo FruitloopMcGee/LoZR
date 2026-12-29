@@ -1,6 +1,7 @@
 from .requirements import *
 from .location import Location
 from locations.all import *
+from .doors import cutDungeon
 
 
 class Dungeon8:
@@ -185,7 +186,7 @@ class Dungeon8:
         nw_zamboni_room.connect(nw_zamboni_room_chest13, back=False)
         # boss
         before_c_passage.connect(after_c_passage, AND(FEATHER, MAGIC_ROD), back=MAGIC_ROD)
-        after_c_passage.connect(boss_room, NIGHTMARE_KEY8, back=False)
+        after_c_passage.connect(boss_room, bossDoor(options, world_setup, 8), back=False)
         boss_room.connect(boss_room_drop5, r.boss_requirements[world_setup.boss_mapping[7]], back=False)
         boss_room.connect(instrument, AND(FEATHER, r.boss_requirements[world_setup.boss_mapping[7]]), back=False)
         # owl statues
@@ -283,6 +284,7 @@ class Dungeon8:
 
         self.entrance = entrance
         self.final_room = instrument
+        cutDungeon(self, 8, options, world_setup, r)
 
 
 class NoDungeon8:

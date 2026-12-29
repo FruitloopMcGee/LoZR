@@ -6,6 +6,8 @@ import patches.witch
 import patches.lostwoods
 import patches.enemizer
 import patches.eggpath
+import patches.bombcaves
+import patches.doors
 import patches.shop
 import patches.nothing
 import seedname
@@ -23,7 +25,7 @@ class SpoilerItemInfo:
         self.area = ii.metadata.area
         self.locationName = ii.metadata.name
         self.sphere = ii.sphere if hasattr(ii, "sphere") else None
-        self.itemName = str(ii.read(rom))
+        self.itemName = "BOWWOW" if getattr(ii, "give_bowwow", False) else str(ii.read(rom))
 
     def __repr__(self):
         itemName = self.itemName
@@ -65,13 +67,15 @@ class SpoilerLog:
         self.lostWoods = patches.lostwoods.spoilerLines(rom)
         self.enemySwaps = patches.enemizer.spoilerLines(rom)
         self.eggPath = patches.eggpath.spoilerLines(rom)
+        self.bombCaves = patches.bombcaves.spoilerLines(rom) if self.settings.bombcaves else []
+        self.crossedDoors = patches.doors.spoilerLines(rom) if self.settings.crossdoors or self.settings.doorrando else []
         self.shopPrices = patches.shop.spoilerLines(rom, self.settings.shopsanity != '')
 
     def _loadItems(self, settings, rom):
         remainingItems = set(self.logic.iteminfo_list)
 
         currentSphere = 0
-        lastAccessibleLocations = set()
+        accessible = set()
         itemContents = {}
         for ii in self.logic.iteminfo_list:
             itemContents[ii] = ii.read(rom)
@@ -81,7 +85,8 @@ class SpoilerLog:
             e = explorer.Explorer()
             e.visit(self.logic.start)
 
-            newLocations = e.getAccessableLocations() - lastAccessibleLocations
+            # (what an earlier sphere reached stays reached: this one can spend the rupees on something else)
+            newLocations = e.getAccessableLocations() - accessible
 
             if not newLocations:
                 # Some locations must be inaccessible, stop counting spheres
@@ -94,17 +99,24 @@ class SpoilerLog:
                     if ii in remainingItems:
                         remainingItems.remove(ii)
             
-            lastAccessibleLocations = e.getAccessableLocations()
+            accessible |= newLocations
             currentSphere += 1
 
         for ii in remainingItems:
             ii.item = itemContents[ii]
 
-        for location in e.getAccessableLocations():
+        # The spheres can stop early when another purchase took the rupees first. The randomizer looks with all items in place: so here, too
+        e = explorer.Explorer()
+        e.visit(self.logic.start)
+        for location in e.getAccessableLocations() - accessible:
+            for ii in location.items:
+                ii.sphere = currentSphere
+        accessible |= e.getAccessableLocations()
+
+        for location in accessible:
             for ii in location.items:
                 self.accessibleItems.append(SpoilerItemInfo(ii, rom))
 
-        accessible = set(e.getAccessableLocations())
         if any(loc not in accessible for loc in self.logic.check_locations):  # (events nothing reaches: not checks)
             self.inaccessibleItems = []
             for loc in self.logic.check_locations:
@@ -148,6 +160,8 @@ class SpoilerLog:
             "lostWoods": self.lostWoods,
             "enemySwaps": self.enemySwaps,
             "eggPath": self.eggPath,
+            "bombCaves": self.bombCaves,
+            "crossedDoors": self.crossedDoors,
             "shopPrices": self.shopPrices,
             "seed": self.seed
         }, indent="  ")
@@ -170,6 +184,8 @@ class SpoilerLog:
             lines += self.lostWoods
             lines += self.enemySwaps
             lines += self.eggPath
+            lines += self.bombCaves
+            lines += self.crossedDoors
             lines += self.shopPrices
             lines += [str(x) for x in sorted(self.accessibleItems, key=lambda x: (x.sphere if x.sphere is not None else sys.maxsize, x.area, x.locationName, x.id, x.itemName))]
 

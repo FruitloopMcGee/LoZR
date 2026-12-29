@@ -1,6 +1,7 @@
-# Pot sanity (settings potsanity): the pots world_setup.pots picked (worldSetup.py), each a check in the logic.
-# A pot in a room with another check is reached with that check (and the Power Bracelet, to lift it); a pot in a
-# room with none, once every check of its dungeon can be reached (safe: never too soon).
+# Pot sanity in the logic: the pots of world_setup.pots (worldSetup.py).
+# A pot in a room with another check is reached like that check, plus the Power Bracelet. In a room without one it waits for all checks
+# of its dungeon, so it is never too early. spots_at: rooms whose check can also be reached from elsewhere, and where
+# their pots are. room_places (door rando): the places of rooms that can be behind a door and have no check.
 from .requirements import AND, OR, POWER_BRACELET, FLIPPERS, SWORD, BOOMERANG, MAGIC_ROD, HOOKSHOT, PEGASUS_BOOTS, FEATHER, ROOSTER, TRADING_ITEM_SCALE
 from .location import Location
 from locations.pot import Pot
@@ -27,25 +28,33 @@ SPLIT_ROOMS = {0x122, 0x139, 0x171, 0x176, 0x188, 0x18E, 0x199, 0x1BE, 0x1CE, 0x
 
 def dungeonRooms(dungeon_obj, dungeon):
     # The dungeon's Locations, and per room the Location of a check there
-    locs = dungeonLocations(dungeon_obj.entrance, dungeon)
+    locs = getattr(dungeon_obj, "places", None) or dungeonLocations(dungeon_obj.entrance, dungeon)  # (places: logic/crossed.py)
     by_room = {}
     for loc in sorted(locs, key=lambda l: repr(l.items)):
         for ii in loc.items:
             if ii.room is not None and not isinstance(ii, KeyLocation):
                 by_room.setdefault(ii.room, loc)
+    by_room.update(getattr(dungeon_obj, "spots_at", {}))
+    by_room.update(getattr(dungeon_obj, "spot_rooms", {}))
     return locs, by_room
 
 
-def dungeonClear(dungeon_obj, dungeon, locs):
-    # The safe rule: every check of the dungeon can be reached (a mark at each; shared by pots and enemies)
+def dungeonClear(dungeon_obj, dungeon, locs, room):
+    # The safe rule: every check of the dungeon can be reached, and the room (a mark at each; shared by pots and enemies)
     if getattr(dungeon_obj, "spot_clear", None) is None:
         names = []
-        for n, loc in enumerate(sorted((l for l in locs if any(not isinstance(ii, KeyLocation) for ii in l.items)), key=lambda l: repr(l.items))):
+        aside = getattr(dungeon_obj, "spot_rooms", {})  # (rooms with no way on: nothing else lies behind them)
+        for n, loc in enumerate(sorted((l for l in locs if any(not isinstance(ii, KeyLocation) and ii.room not in aside for ii in l.items)), key=lambda l: repr(l.items))):
             name = "D%d_POT_CLEAR%d" % (dungeon, n)
             loc.add(KeyLocation(name))
             names.append(name)
         dungeon_obj.spot_clear = AND(*names)
-    return dungeon_obj.spot_clear
+    marks = []
+    for n, place in enumerate(dict.fromkeys(getattr(dungeon_obj, "room_places", {}).get(room, ()))):
+        marks.append("D%d_POT_CLEAR_%03X_%d" % (dungeon, room, n))
+        if not any(isinstance(ii, KeyLocation) and ii.nameId == marks[-1] for ii in place.items):
+            place.add(KeyLocation(marks[-1]))
+    return AND(dungeon_obj.spot_clear, *marks)
 
 
 def addDungeonPots(dungeon_obj, dungeon, pots, r):
@@ -58,7 +67,7 @@ def addDungeonPots(dungeon_obj, dungeon, pots, r):
         if source is not None:
             req = r.pot
         else:
-            source, req = dungeon_obj.entrance, AND(r.pot, dungeonClear(dungeon_obj, dungeon, locs))
+            source, req = dungeon_obj.entrance, AND(r.pot, dungeonClear(dungeon_obj, dungeon, locs, room))
         source.connect(Location(dungeon=dungeon).add(Pot(room, x, y, index, d, "pot")), req, back=False)
 
 
@@ -74,12 +83,9 @@ def addHouses(world, pots):
 
 
 def addOverworldSpots(world, r, pots, options):
-    # A bush or rock of the overworld, or a pot, rock or bush of a cave or house: reached from the outside of the
-    # entrances locations/overworldSpots.py lists (the inside of those locations/indoorSpots.py lists)
-    # (found by flooding the overworld's tiles), with what the way there takes (level 1: bushes cut, 2: rocks lifted
-    # too, 3: swimming, 4: all of them; 5: a bush across a gap, cut and its item fetched from afar, in hard logic; the
-    # others: locations/moreSpots.py)
-    # and what the spot takes (a bush cut, a rock lifted, a tree rammed: locations/overworldTrees.py)
+    # A spot of the overworld, or of a cave or house: reached from the entrances listed for it (locations/overworldSpots.py,
+    # indoorSpots.py, overworldTrees.py, moreSpots.py), with what the way takes and what the spot takes.
+    # Levels of the way: 1 bushes cut, 2 rocks lifted too, 3 swimming, 4 all of them, 5 across a gap (hard logic)
     from locations.overworldSpots import overworldSpots
     from locations.indoorSpots import INDOOR_SPOTS
     from locations.overworldTrees import overworldTrees

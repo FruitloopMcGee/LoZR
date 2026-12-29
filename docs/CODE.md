@@ -1,0 +1,93 @@
+# How the code fits together
+
+LoZR is built on [LADXR](https://github.com/daid/LADXR). This page shows where things are and how a seed is made. Each file starts with a note
+on what it does.
+
+## How a seed is made
+
+```
+settings.py  ->  worldSetup.py  ->  logic/  ->  itempool.py  ->  randomizer.py  ->  generator.py  ->  the ROM
+what you        entrances, doors,   what takes    which items     puts the items     runs patches/
+picked          bosses, pots...     which item    there are       where they fit     one by one
+```
+
+- `randomizer.py` runs all of it. If a roll does not work out, it rolls again.
+- `generator.py` calls every patch. The order matters, and notes there say where.
+- `main.py` is the command line. The web page, the Android app and the PC app all run the same Python code.
+- `spoilerLog.py` and `trackerData.py` read everything back from the finished ROM.
+
+## Folders
+
+| Where | What |
+|---|---|
+| `logic/` | Places, what connects them, and what each way takes |
+| `locations/` | Kinds of checks, and how an item is written into each |
+| `patches/` | Changes to the game, one file per feature |
+| `patches/bank3e.asm/` | Shared game code that many features use (items, messages, main loop) |
+| `mapgen/`, `dungeongen/` | Random overworld, and made-up dungeons for Dungeon chain |
+| `www/` | The web page and the tracker |
+| `android/`, `desktop/` | The Android app and the PC app, both built around `www/` |
+| `emulator-core/` | The LoZR core: a patch for SameBoy, and its tests |
+| `oracles/` | Oracle of Seasons and Ages (on hold) |
+| `tests/` | Tests, see `tests/README.md` |
+
+## Features and their files
+
+**Dungeons**
+
+| Feature | Picks it | Logic | In the ROM |
+|---|---|---|---|
+| Door rando | `doorrando.py` | `logic/doors.py`, `logic/doors0.py` to `doors8.py` | `patches/doors.py` |
+| Crossed doors, floors | `crossed.py` | `logic/crossed.py` | `patches/crossed.py` |
+| New stairs | `crossed.py` | `logic/crossed.py` | `patches/stairs.py` |
+| Slides between different rooms | - | - | `patches/slide.py`, `slidecolors.py` |
+| Insane Mode | `fights.py` | `logic/doors.py` (fights) | `patches/fights.py`, `bossfights.py`, `sidefights.py` (fish, eagle) |
+| Boss souls, nightmare doors | `doorrando.py` | `logic/requirements.py` | `patches/bossdoors.py`, `bosssouls.py` |
+| Dungeon chain | `worldSetup.py` | `logic/dungeonChain.py` | `patches/dungeon.py` |
+
+**More checks**
+
+| Feature | Files |
+|---|---|
+| Pots, bushes, rocks | `locations/pot.py`, `logic/pots.py`, `patches/pots.py`, `swordpots.py` |
+| Trees | `locations/overworldTrees.py`, `patches/trees.py` |
+| Enemies | `locations/enemy.py`, `logic/enemies.py`, `patches/enemydrops.py` |
+| Checks never get lost | `patches/lostchecks.py` |
+| Colors of checks | `patches/spotcolors.py`, `chestcolors.py`, `tilecolors.py` |
+| Minimal Items | `patches/nothing.py` |
+
+**Playing**
+
+| Feature | Files |
+|---|---|
+| Free camera | `patches/freecamera.py` |
+| Extra buttons | `patches/controls.py`, `controls.asm` |
+| Items on the status bar, checks left | `patches/itembar.py`, `checksleft.py` |
+| Map: areas, dungeon pages, warps, notes | `patches/mapbar.py`, `checkcount.py`, `mapnotes.py`, `mapnotes.asm` |
+| Layered hearts | `patches/hearts.py`, `hearts.asm`, `heartsstat.asm` |
+| Wallets and rupees | `patches/wallets.py`, `wallets.asm`, `rupees.py` |
+| Traps, mystery items | `patches/traps.py`, `mystery.py` |
+| Enemizer, enemy strength | `patches/enemizer.py`, `enemystats.py`, `stalfos.py` |
+| Lost Woods, egg, sign maze, bombable caves | `patches/lostwoods.py`, `eggpath.py`, `signmaze.py`, `bombcaves.py` |
+| Stats in the ending | `patches/runstats.py` |
+
+## Crossed doors, step by step
+
+1. `crossed.py` deals out the rooms, gives each dungeon a map of its own and adds stairs. The result is a `Plan`.
+2. `doorrando.py` picks the doors, and `fights.py` the fights. All of it goes into one `Doors` object: `world_setup.doors`.
+3. `logic/crossed.py` checks that nobody gets stuck. `Leads` is the fast check while picking, `join` builds the real logic.
+4. `patches/doors.py` writes `Doors` into the ROM, and `readDoors` reads it back.
+5. In the game, `hMapRoom` still says which room it is, and `hDungeonNow` says which dungeon Link is in (`patches/crossed.py`).
+
+## Rules for changes to the game
+
+- **Every feature has a ROM bank of its own**, listed in `patches/banks.py`. The game's full banks only get a few bytes that jump there.
+- **Addresses** like `02:6240` mean bank 02, address $6240. Names like `wIndoorRoom` are from the
+  [LADX disassembly](https://github.com/zladx/LADX-Disassembly).
+- `rom.patch(bank, address, old, new)` checks that the old bytes are there, so two patches can't silently overwrite each other.
+  Its address counts from the start of the bank: `02:6240` is `rom.patch(0x02, 0x2240, ...)`.
+- `#IF` and `#INCLUDE` in assembly are handled by `assembler.py`.
+- **Some features need the LoZR core.** It finds their tables in the ROM by a signature. Without it the game must still work, just plainer.
+- After changing a setting's text: `python3 main.py x --settingjson > www/js/options.js`
+- Some files have Windows line ends (CRLF). Keep them.
+- Never put a ROM, or anything taken from one, into this repository.

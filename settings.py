@@ -175,7 +175,7 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('trapminus', 'Items', '-m', 'Minus drops', default=False,
                 visible_if=['traps', 'few', 'many'],
                 description='Bombs, arrows and powder (1 to 60) or hearts (1 to 3) that you lose instead of get.'),
-            Setting('nothing', 'Items', '-n', 'Only what you need', default=False,
+            Setting('nothing', 'Items', '-n', 'Minimal Items', default=False,
                 visible_if=['accessibility', 'goal'],
                 description='Only the items you need to win are left, plus all swords, the mails and a few heart containers. Every other check is empty, and some places never open. Very hard!'),
             Setting('nothingsound', 'Items', '-s', 'Empty checks', options=[('', '', 'Silent'), ('wrong', 'w', 'Wrong answer'), ('cucco', 'c', 'Cucco'), ('monkey', 'm', 'Monkey'), ('seagull', 'g', 'Seagull'), ('ocarina', 'o', 'Off-key ocarina'), ('poof', 'p', 'Poof'), ('fall', 'f', 'Falling Link'), ('secret', 's', 'Secret'), ('random', 'r', 'Random')], default='',
@@ -217,10 +217,10 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                                                                                    ('keysanity', 'k', 'Keysanity'),
                                                                                    ('removed', 'r', 'Removed')],
                     default='',
-                    description="""Sets if dungeon keys can only be in their respective dungeon, or everywhere.
+                    description="""Sets if nightmare keys can only be in their respective dungeon, or everywhere.
 [Standard] Nightmare keys are only in their dungeon.
 [Keysanity] Nightmare keys can be anywhere.
-[Removed] No nightmare keys, nightmare doors are already open. (also known as Keysy)"""),
+[Removed] No nightmare keys, nightmare doors are already open. (also known as Keysy) With Boss souls, the boss doors still need the soul."""),
             Setting('dungeon_beaks', 'Dungeon Items', 'Y', 'Dungeon beaks', options=[('', '', 'Standard'),
                                                                                    ('keysanity', 'k', 'Keysanity'),
                                                                                    ('removed', 'r', 'Removed')],
@@ -240,7 +240,7 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('keyrings', 'Dungeon Items', '_k', 'Key rings', default=False,
                 description="All of a dungeon's small keys are found as a single item."),
             Setting('bosssouls', 'Dungeon Items', '_o', 'Boss souls', default=False,
-                description="Bosses only spawn once you find their soul."),
+                description="The door to a dungeon's boss shows who is inside, and only opens with that boss's soul. The Color Dungeon's door stays as it is."),
             Setting('potsanity', 'Dungeon Items', '_p', 'Dungeon pots', options=[('', '', 'Normal'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('insanity', 'i', 'Insanity')], default='',
                 description="""Pots in dungeons hold checks. Lift one to get its item (needs the Power Bracelet).
 [Rare] One pot in some rooms with pots.
@@ -291,6 +291,24 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description='Randomize where your starting house is located'),
             Setting('dungeonshuffle', 'Entrances', 'u', 'Dungeon shuffle', default=False,
                 description='Randomizes the dungeon that each dungeon entrance leads to'),
+            Setting('bombcaves', 'Entrances', '_n', 'Bombable caves (test)', default=False,
+                description='Random open caves are bombable walls, and bombable ones can be open. You can always walk out, but the wall stays shut behind you.'),
+            Setting('doorrando', 'Entrances', '_z', 'Door rando (test)', default=False,
+                description='In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten. The nightmare door can be any doorway, but the Color Dungeon keeps its own.'),
+            Setting('crossdoors', 'Entrances', '_X', 'Crossed doors (test)', options=[('', '', 'Off'), ('contained', 'c', 'Self-contained'), ('stairs', 's', 'Stairs can lead to other dungeons')], default='',
+                description="""Dungeons swap rooms, so one can be small and the next big. A room's keys, map and items belong to the dungeon it is in now. Each dungeon keeps its entrance, its boss and its instrument. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere. In Dungeon chain, the dungeons of the chain swap rooms.
+[Self-contained] Each entrance is a dungeon of its own.
+[Stairs can lead to other dungeons] The game's stairs lead where they do in the game, new ones anywhere, even into another dungeon."""),
+            Setting('dungeonfloors', 'Entrances', '_O', 'Dungeon floors (test)', options=[('', '', 'One'), ('2', '2', 'Up to 2'), ('4', '4', 'Up to 4')], default='',
+                description="""How many floors a dungeon can have. One holds 64 rooms, and stairs lead to the others. Up and Down on a dungeon's map show its other floors.
+[One] No dungeon has more than 64 rooms.
+[Up to 2] One or two dungeons are big, with up to about 100 rooms. The others are smaller.
+[Up to 4] One dungeon can be huge, with up to about 200 rooms, and others can be tiny.""",
+                visible_if=['crossdoors', 'contained', 'stairs']),
+            Setting('insane', 'Entrances', '_v', 'Insane Mode (test)', options=[('', '', 'Off'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('random', 'a', 'Random')], default='',
+                description="""Random bosses and minibosses in ordinary dungeon rooms. The doors stay shut until you win, and the bosses hold an item. The minibosses of the dungeons are random too. The boss before each instrument stays, unless Boss shuffle is on.
+[Random] Each dungeon has its own amount, from none to many.""",
+                visible_if=['crossdoors', 'contained', 'stairs']),
             Setting('entranceshuffle', 'Entrances', 'E', 'Entrance randomizer', options=[("none", '', "Default"), ("simple", 's', "Simple"), ("split", 'S', "Split"), ("mixed", 'm', "Mixed"), ("wild", 'w', "Wild"), ("chaos", "c", "Chaos"), ("insane", 'i', "Insane"), ("madness", 'M', "Madness")], default='none',
                 description="""Randomizes where overworld entrances lead to.
 [Simple] Single entrance caves that contain items are randomized.
@@ -680,6 +698,15 @@ X, Y, L and R need the extra item buttons.''',
             dis("bosssouls", True, False, "Dungeon dive has no room for boss souls")
             if (self.itempool == "pain") & (self.owlstatues == ""):
                 req("accessibility", "goal", "Dungeon dive with Path of pain has too few rupees for all accessibility")
+        if self.overworld not in ("normal", "nodungeons"):
+            req("bombcaves", False, "Bombable caves need the normal overworld")
+        if self.overworld not in ("normal", "dungeonchain"):
+            req("doorrando", False, "Door rando needs the normal overworld or Dungeon chain")
+        if self.overworld not in ("normal", "dungeonchain"):
+            req("crossdoors", "", "Crossed doors need the normal overworld or Dungeon chain")
+        if not self.crossdoors:
+            req("insane", "", "Insane Mode needs Crossed doors")
+            req("dungeonfloors", "", "Dungeon floors need Crossed doors")
         if self.overworld == "nodungeons":
             dis("owlstatues", "dungeon", "", "No dungeons does not work with owl statues in dungeons")
             dis("owlstatues", "both", "overworld", "No dungeons does not work with owl statues in dungeons")
@@ -703,7 +730,7 @@ X, Y, L and R need the extra item buttons.''',
         if self.hpmode == '5hit':
             req("heartpiece", True, "5hit removes heart pieces")
         if self.nothing and (self.accessibility != "goal" or self.logic == "nologic"):
-            req("nothing", False, "Only what you need: needs Accessibility: Beatable and logic")
+            req("nothing", False, "Minimal Items: needs Accessibility: Beatable and logic")
 
     def set(self, value: str) -> None:
         if "=" in value:

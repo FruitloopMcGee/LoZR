@@ -1,6 +1,7 @@
 from .requirements import *
 from .location import Location
 from locations.all import *
+from .doors import cutDungeon
 
 
 class Dungeon6:
@@ -170,7 +171,7 @@ class Dungeon6:
         vacuum_room.connect(entrance, FEATHER, back=False) # jump over pits and let vacuum warp you to entrance
         vacuum_room.connect(laser_turret_room, back=False) # vacuum pulls the zols into the pit
         laser_turret_room.connect(pre_boss_room, AND(FEATHER, OR(SWORD, SHIELD, HOOKSHOT, BOOMERANG, r.enemy_requirements["WIZROBE"])), back=False) 
-        pre_boss_room.connect(boss_room, NIGHTMARE_KEY6, back=False)
+        pre_boss_room.connect(boss_room, bossDoor(options, world_setup, 6), back=False)
         boss_room.connect((boss_room_drop3, instrument), r.boss_requirements[world_setup.boss_mapping[5]], back=False)
         # owl statues
         if options.owlstatues == "both" or options.owlstatues == "dungeon":
@@ -235,6 +236,7 @@ class Dungeon6:
 
         self.entrance = entrance
         self.final_room = instrument
+        cutDungeon(self, 6, options, world_setup, r)
 
 
 class NoDungeon6:

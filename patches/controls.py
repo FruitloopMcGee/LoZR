@@ -116,8 +116,7 @@ def addControls(rom, settings):
 
     addFarCall37(rom)
 
-    # ReadJoypadState: replace the joypad reading with the controls code. Its ret at 00:2886 stays: the jr at 00:2822
-    # (taken while the room scrolls) lands there.
+    # ReadJoypadState calls the controls code. Its ret at 00:2886 stays, as 00:2822 jumps there while the room scrolls
     rom.patch(0x00, 0x2852, 0x2886, ASM("""
         ld   hl, $%04X
         call $%04X
@@ -125,8 +124,7 @@ def addControls(rom, settings):
     """ % (CONTROLS_ADDR, FARCALL_ADDR)), fill_nop=True)
 
     if settings.quicklift:
-        # Where Link pushes against an object and the game checks for a liftable rock (02:72D1), tell the
-        # controls code. Keeps the original behaviour, including LADXR's removal of the "heavy" message.
+        # Link pushes against something (02:72D1): tell the controls code. Keeps LADXR's removal of the "heavy" message
         skip_message = rom.banks[0x02][0x32D3] == 0x18  # patches.aesthetics.removeNagMessages turned the jr nz into a jr
         rom.patch(0x02, 0x32D1, "FE20" + ("18" if skip_message else "20") + "25", ASM("call $%04X\nnop" % LIFT_STUB_ADDR))
         # Liftable objects (as UsePowerBracelet, 00:2139): rocks and pots ($20), pots on switches ($8E) and, outdoors,
@@ -157,8 +155,8 @@ def addControls(rom, settings):
         """ % ("jr skip" if skip_message else "ret"), LIFT_STUB_ADDR), fill_nop=True)
 
     if settings.steerdash:
-        # A running Link crashes when the whole side of him hits something: only the side he runs to (02:74B8; he could only
-        # touch that one). wCollisionType: bits 0-1 up or down, 2-3 left or right
+        # Link's dash only stops if the side he runs to hits something (02:74B8), not if he just brushes along a wall.
+        # wCollisionType: bits 0-1 up or down, 2-3 left or right
         rom.patch(0x02, 0x34B8, "FA33C1E603FE032808FA33C1E60CFE0CC0", ASM("""
             ld   hl, $C133
             ldh  a, [$FF9E]     ; hLinkDirection
@@ -195,8 +193,7 @@ def addControls(rom, settings):
         ld   a, [hl]
         ret
     """, HUD_STUB_ADDR), fill_nop=True)
-    # The Piece of Power makes the sword's slot flash (20:635E reads B and A from $DB00): when the HUD shows the Y/X
-    # bindings instead, look for the sword there, so the flash is on the slot that shows it (or nowhere)
+    # The Piece of Power flashes the sword's slot (20:635E). When the bar shows Y and X, look for the sword there
     rom.patch(0x20, 0x235E, "2100DB", ASM("call $%04X" % POWER_FLASH_STUB_ADDR))
     rom.patch(0x20, POWER_FLASH_STUB_ADDR - 0x4000, "00" * 24, ASM("""
         ld   hl, $DB00
@@ -214,7 +211,6 @@ def addControls(rom, settings):
     """, POWER_FLASH_STUB_ADDR), fill_nop=True)
 
 def fasterWalking(rom):
-    """Walking speed: HorizontalIncrementForLinkPosition / VerticalIncrementForLinkPosition (02:48C5 / 02:48E5),
-    the normal walking rows (the Piece of Power rows after them stay). $10 straight, $0C diagonal -> $13, $0E."""
+    """Faster walking (02:48C5, 02:48E5): $10 -> $13 straight, $0C -> $0E diagonal. The Piece of Power's speed stays"""
     rom.patch(0x02, 0x08C5, "0010F000000CF400000CF40000000000", "0013ED00000EF200000EF20000000000")
     rom.patch(0x02, 0x08E5, "00000000F0F4F400100C0C0000000000", "00000000EDF2F200130E0E0000000000")

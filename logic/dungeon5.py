@@ -1,6 +1,7 @@
 from .requirements import *
 from .location import Location
 from locations.all import *
+from .doors import cutDungeon
 
 
 class Dungeon5:
@@ -122,7 +123,7 @@ class Dungeon5:
         # boss
         after_c_passage.connect(after_boss_keyblock, FOUND(KEY5, 3))
         after_boss_keyblock.connect(pre_boss_room, HOOKSHOT)
-        pre_boss_room.connect(boss_room, NIGHTMARE_KEY5, back=False)
+        pre_boss_room.connect(boss_room, bossDoor(options, world_setup, 5), back=False)
         boss_room.connect((boss_room_drop3, instrument), r.boss_requirements[world_setup.boss_mapping[4]], back=False)
         # owl statues
         if options.owlstatues == "both" or options.owlstatues == "dungeon":
@@ -175,6 +176,7 @@ class Dungeon5:
 
         self.entrance = entrance
         self.final_room = instrument
+        cutDungeon(self, 5, options, world_setup, r)
 
 
 class NoDungeon5:

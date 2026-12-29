@@ -5,6 +5,11 @@ BossSoulCheckMain:
     ld   a, [hl]
     and  $80       ; ENTITY_OPT1_IS_BOSS
     jr   z, .notBoss
+#IF BOSS_FIGHTS
+    ld   a, [$C190]             ; (patches/bossfights.py) one of a fight in an ordinary room
+    cp   $30
+    jr   z, .load
+#ENDIF
     ldh  a, [$FFF8] ; hRoomStatus
     and  $30
     jr   nz, .unload

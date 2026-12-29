@@ -1,3 +1,4 @@
+import random
 from locations.items import *
 from .constants import *
 from .roomtemplates import ROOM_TEMPLATES
@@ -329,6 +330,14 @@ class Generator:
 
 class DungeonGenFailed(Exception):
     pass
+
+
+def seededDungeon(seed):
+    """The dungeon that this number makes (patches/dungeon.py keeps it in the ROM, for the spoiler log and the tracker)"""
+    dungeon = Generator(random.Random(seed))
+    dungeon.seed = seed
+    dungeon.generate()
+    return dungeon
 
 
 def dump(filename, *gens):

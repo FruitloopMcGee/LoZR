@@ -97,18 +97,36 @@ def main(mainargs: Optional[List[str]] = None) -> None:
     if args.emptyplan:
         import locations.items
         f = open(args.emptyplan, "wt")
-        f.write(";Plandomizer data\n;Items: %s\n" % (", ".join(map(lambda n: getattr(locations.items, n), filter(lambda n: not n.startswith("__"), dir(locations.items))))))
+        f.write(";Plandomizer data\n;Items: %s\n" % ", ".join(v for n, v in vars(locations.items).items() if not n.startswith("__") and isinstance(v, str)))
         f.write(";Modify the item pool:\n")
         f.write(";Pool:SWORD:+5\n")
         f.write(";Pool:RUPEES_50:-5\n")
+        import random
         import worldSetup
         ws = worldSetup.WorldSetup()
         ws.goal = settings.goal
+        # Which pots, enemies... hold checks is up to the seed: list all that can
+        for name in ("potsanity", "bushsanity", "rocksanity", "cavesanity", "enemysanity"):
+            if getattr(settings, name):
+                setattr(settings, name, "insanity")
+        ws.pots = worldSetup.pickPots(settings, random.Random(0))
+        ws.enemies = worldSetup.pickEnemies(settings, random.Random(0), ws.miniboss_mapping, len(ws.pots))
+        if ws.pots or ws.enemies or settings.crossdoors and settings.insane:
+            f.write(";Pots, bushes, rocks, enemies and extra bosses: a seed only has some of these. Items for the others are ignored\n")
         iteminfo_list = logic.main.Logic(settings, world_setup=ws).iteminfo_list
         for ii in sorted(iteminfo_list, key=lambda n: (n.location.dungeon if n.location.dungeon else -1, repr(n.metadata))):
             if len(ii.OPTIONS) > 1:
                 f.write(";%r\n" % (ii.metadata))
                 f.write("Location:%s: \n" % (ii.nameId))
+        if settings.crossdoors and settings.insane:
+            import fights
+            from locations.bossFight import BossFight
+            for room, names in sorted(fights.FITS.items()):
+                bosses = [name for name in names if name in fights.BOSSES]
+                if bosses:
+                    f.write(";Extra boss in room %03X (%s)\n" % (room, ", ".join(fights.title(name) for name in bosses)))
+                    f.write("Location:%s: \n" % (BossFight(room, bosses[0], 0, None).nameId))
+        f.close()
         sys.exit(0)
 
     if args.gfxtemplate:

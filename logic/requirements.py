@@ -267,6 +267,17 @@ def rupeeCost(req) -> int:
     return 0
 
 
+def bossDoor(options, world_setup, number):
+    """What the door before the boss of a dungeon takes (patches/bossdoors.py): the nightmare key, unless the seed's nightmare door is another
+    one, and with Boss souls the soul of the boss in there. None: nothing"""
+    doors = getattr(world_setup, "doors", None)
+    key = None if doors and doors.nightmare(number) else "NIGHTMARE_KEY%d" % number
+    if not getattr(options, "bosssouls", False):
+        return key
+    soul = "BOSS_SOUL%d" % (world_setup.boss_mapping[number - 1] + 1)
+    return AND(key, soul) if key else soul
+
+
 class RequirementsSettings:
     def __init__(self, options):
         BUY.configure(options)
@@ -363,17 +374,20 @@ class RequirementsSettings:
             5: BOMB,  # D6 boss
             6: AND(OR(MAGIC_ROD, SWORD, HOOKSHOT), COUNT(SHIELD, 2)),  # D7 boss
             7: MAGIC_ROD,  # D8 boss
-            8: self.attack_hookshot_no_bomb,  # D9 boss
+            8: self.attack_hookshot_no_bomb if options.bowwow == "normal" else  # D9 boss (it heals faster than BowWow alone hurts it)
+                OR(COUNT(SWORD, 2), BOW, MAGIC_ROD, BOOMERANG, HOOKSHOT),
             "NIGHTMARE_GEL":     MAGIC_POWDER,
             "NIGHTMARE_AGAHNIM": OR(SWORD, SHOVEL),
             "NIGHTMARE_MOLDORM": SWORD,
             "NIGHTMARE_GANON": AND(SWORD, PEGASUS_BOOTS),
             "NIGHTMARE_LANMOLA": OR(SWORD, BOW),
         }
+        without_souls = dict(self.boss_requirements)
         if getattr(options, "bosssouls", False):
             # Boss souls: the boss's door only opens with its soul (by boss: boss 0, D1's Moldorm, is BOSS_SOUL1)
             for boss in range(8):
                 self.boss_requirements[boss] = AND(self.boss_requirements[boss], "BOSS_SOUL%d" % (boss + 1))
+        with_souls = dict(self.boss_requirements)
         self.miniboss_requirements = {
             "ROLLING_BONES":     self.attack_hookshot,
             "HINOX":             self.attack_hookshot,
@@ -541,6 +555,10 @@ class RequirementsSettings:
             self.enemy_requirements["SHADOW_DETHL"] = OR(BOMB, BOW, BOOMERANG, self.sword_beam) # use bombs or L2 sword beams to damage dethl
             self.enemy_requirements["BUZZ_BLOB"] = OR(BOMB, BOW, MAGIC_ROD, BOOMERANG, self.sword_beam) # use sword beams to damage buzz blob
         
+        # Insane Mode: a boss or miniboss in an ordinary room (fights.py). Bosses are there without their souls
+        self.fight_requirements = {**self.miniboss_requirements, **{boss: without_souls[boss] if requirement is with_souls[boss] else requirement
+                                                                    for boss, requirement in self.boss_requirements.items() if isinstance(boss, int)}}
+
         # Silver arrows for the Nightmare: its last form (Dethl) cannot be hurt without them (patches/swords.py)
         if getattr(options, "silverarrows", "") and getattr(options, "silvernightmare", False):
             self.enemy_requirements["SHADOW_DETHL"] = AND(self.enemy_requirements["SHADOW_DETHL"], SILVER_ARROWS)

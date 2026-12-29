@@ -6,11 +6,9 @@
     jp   PaletteSnapshot        ; $4006
 
 LeafCount:
-        ; From 20:5AD1 outside dungeons: the golden leaves. The game draws
-        ; their count at $9CD3 (the draw command's tile at $D632); LADXR moved the leaves to wGoldenLeaves and their
-        ; slot to its left now holds the slime key, so the count got a leaf of its own: at $9CB3, above it. With the
-        ; "1 golden leaf" setting (4 leaves at the start) the count says nothing: the leaf alone, in its place, once
-        ; the last leaf is found. $FF: given to Richard.
+        ; The golden leaves, from 20:5AD1 outside dungeons. The slime key now has their old place, so the count gets a
+        ; leaf of its own above it, at $9CB3. With the "1 golden leaf" setting only the leaf shows, once it is found.
+        ; $FF: given to Richard
         ld   a, [wGoldenLeaves]
         and  a
         ret  z
@@ -60,8 +58,7 @@ LeafCount:
         ld   [hl], a
 #ENDIF
 LeafColour:
-        ; gold (BG palette 6) at $9CB3 and $9CD3 (the digits look the same in it): one more attribute command in the
-        ; VRAM bank 1 commands ($1E bytes of the game's outside dungeons, room for 47)
+        ; Make $9CB3 and $9CD3 gold (BG palette 6), with one more command for VRAM bank 1 (there is room: $1E of 47 bytes used)
         ld   hl, $DC90          ; wDrawCommandsVRAM1Size
         ld   a, [hl]
         ld   e, a
@@ -88,9 +85,8 @@ LeafColour:
 #ENDIF
 
 InstrumentTiles:
-        ; A stage of the instrument pictures (01:6C77): de = $8D00 + stage * $40 (tiles $D0-$EF; stages 0-3 hold the
-        ; top halves of instruments 0-7, two a stage, 4-7 their bottom halves), 64 bytes. Each half (32 bytes) comes
-        ; from the instrument sheet, or the number sheet if the instrument is missing. In the vblank: a, bc, de, hl.
+        ; Load a stage of the instrument pictures (01:6C77): 64 bytes to de = $8D00 + stage * $40. Stages 0-3 have two top halves
+        ; each, 4-7 the bottom halves. A missing instrument shows its number instead. Runs in the vblank: a, bc, de, hl
         ld   a, d
         sub  $8D
         add  a, a
@@ -136,9 +132,8 @@ InstrumentTiles:
         jr   nz, .half
         ret
 
-; The menus, the map and the save screen keep the room's colours in WRAM bank 3 while they are open, to put them back
-; after (patches/core.py paletteSnapshots). Interrupts are off. The sprites' come from bank 2, the copy the game's fades
-; go to: the ones on the screen can be borrowed for a moment (the enemies' glow, Link's tint)
+; Menus, map and save screen keep the room's colors in WRAM bank 3 (patches/core.py paletteSnapshots). Interrupts are off.
+; Take the sprites' from the clean copy in bank 2: those on screen can be borrowed (enemy glow, Link's tint)
 PaletteSnapshot:
     ld   hl, $DC10              ; wBGPal1, then wObjPal1 ($DC50)
     ld   c, $80

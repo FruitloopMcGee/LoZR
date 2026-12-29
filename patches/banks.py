@@ -1,8 +1,7 @@
-"""Which of the extra ROM banks ($40-$FF: patches/freecamera.py expandRom makes the ROM 4 MB) each feature owns.
+"""Which extra ROM bank ($40-$FF) belongs to which feature.
 
-Each feature keeps its code and data in a bank of its own, so two features never write over each other. The game's
-crowded banks ($00, $02, $3E) only get the few bytes that jump there. A new feature takes a free bank from this list.
-"""
+Every feature keeps its code and data in its own bank, so two features never overwrite each other. The game's full banks
+($00, $02, $3E) only get a few bytes that jump there. A new feature takes a free bank from this list."""
 
 CAMERA = 0x40           # patches/freecamera.py: the camera's code
 CAMERA_MAPS = 0x41      # to CAMERA_MAPS_END - 1: each room's tiles, attributes and objects
@@ -49,11 +48,18 @@ NOTHING = 0xC3          # patches/nothing.py: a chest with nothing in it
 RUN_STATS = 0xC4        # patches/runstats.py: the counters of a run
 STATS_ROLL = 0xC5       # their roll in the ending
 STATS_COUNT = 0xC6      # the checks it counts (patches/checkcount.py)
-# ($C7-$FF are free: a new feature takes the next one)
+DOORS = 0xC7            # patches/doors.py: door rando
+CROSSED = 0xC8          # patches/crossed.py: rooms of one dungeon in another
+SLIDES = 0xC9           # patches/slide.py: slides between rooms with other tiles and colours (Crossed doors)
+STAIRS_NEW = 0xCA       # patches/stairs.py: stairs the game does not have (Crossed doors)
+BOSS_DOORS = 0xCB       # patches/bossdoors.py: the doors that ask for a boss soul or a nightmare key
+BOSSES = 0xCC           # patches/bossfights.py: big bosses in ordinary rooms (Insane Mode)
+SIDE_FIGHTS = 0xCE      # patches/sidefights.py: the fish and the eagle as extra bosses (Insane Mode)
+# ($CD, $CF-$FF are free: a new feature takes the next one)
 
 _owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_ROOM_BG3, CAMERA_ROOMS, CAMERA_SHEETS, CAMERA_NEEDS, CAMERA_TABLES, TILE_COLORS, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
           GOAL_MIX, BOSS_SOULS, SOLVED_JINGLE,
           BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN, CAMERA_SPRITES, CAMERA_ROOM_BG2, CAMERA_WORLDS,
-          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES, STALFOS, SPRITES, MONKEY, ITEM_BAR, CHECK_COUNT, SWORD_POTS, NOTHING, RUN_STATS, STATS_ROLL, STATS_COUNT,
+          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES, STALFOS, SPRITES, MONKEY, ITEM_BAR, CHECK_COUNT, SWORD_POTS, NOTHING, RUN_STATS, STATS_ROLL, STATS_COUNT, DOORS, CROSSED, SLIDES, STAIRS_NEW, BOSS_DOORS, BOSSES, SIDE_FIGHTS,
           *range(CAMERA_IMAGES, CAMERA_IMAGES_END)]
 assert len(_owned) == len(set(_owned)) and all(0x40 <= b <= 0xFF for b in _owned), "two features share a bank"

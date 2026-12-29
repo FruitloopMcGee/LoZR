@@ -1,15 +1,13 @@
-; Pot sanity (patches/pots.py): a pot with a check gives its item when lifted. Which pots were taken: a bit each in
-; SRAM, POT_PEND for this session (valid while POT_TAG is the session number, saved in POT_SESSION), copied to
-; POT_SAVED when the game is saved (PotSave): a pot taken and not saved is back after a reset, like the rest.
+; Pot sanity (patches/pots.py). A bit in SRAM for each pot taken: POT_PEND for this session (POT_TAG = the number in
+; POT_SESSION), copied to POT_SAVED when the game is saved. So unsaved pots are back after a reset, like everything else
 POT_PEND    := $B300            ; 256 bytes (2048 spots)
 POT_SAVED   := $B400            ; 256 bytes
 POT_TAG     := $B500
 POT_SIGN    := $B501            ; $A5 once the bits are set up (a save from before has none: none taken)
 POT_SESSION := $D9DE            ; the room status of room $1DE (an unused D6 room; not one bingo's flags use), saved with the game
 
-; rst 8 $28, from RevealObjectUnderObject_trampoline (00:2178): the object at tile [wC11A] (hObjectUnderEntity) is
-; being taken away (cut, lifted, blown up...): first what the trampoline did (RevealObjectUnderObject, 14:5526), then
-; a check there gives its item
+; rst 8 $28, from 00:2178: the object at tile [wC11A] is cut, lifted, blown up... Do what the game did there
+; (RevealObjectUnderObject, 14:5526). Then give the check, if there is one
 PotLift:
     push bc
 #IF FREE_CAMERA
@@ -75,8 +73,8 @@ PotLift:
     pop  bc
     ret
 
-; rst 8 $2A, picking up a dropped key (patches/droppedKey.py): a pot's item (bit 7 of wEntitiesPrivateState1, the
-; index there and in wEntitiesPrivateState4) is taken now; else the item for the room, as before
+; rst 8 $2A: Link picks up a dropped key (patches/droppedKey.py). A pot's item (bit 7 of wEntitiesPrivateState1) is taken now,
+; else it is the room's item as before
 PotPick:
     call .pick
     jp   ItemPicked

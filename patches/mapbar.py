@@ -1,18 +1,15 @@
-"""Checks on map: a 2-line bar at the top of the overworld map with the name of the area under the cursor
-and how many of its checks are left.
+"""Checks on map: a 2-line bar on the overworld map with the area under the cursor and its checks. Also the dungeon pages.
 
-The map is moved down 8 pixels (background scroll and sprites), so the top border row and the row above it
-(background rows 0 and 31) show the bar. The bottom border goes off screen.
+The map moves down 8 pixels, so background rows 31 and 0 show the bar.
 
-Each check belongs to the map cell where you go to reach it: outdoor checks to their own cell, indoor checks
-to the cell of the door that leads to them (with shuffled entrances too). An area is a region of the map
-(the game's region names; shops, houses and dungeon doors are part of the region around them). Dungeon checks
-count on the dungeon's own map page, not in a region. A check is done when its room flag is set; the
-flags are the ones the Magpie tracker reads.
+Outdoor checks count for their own cell, indoor checks for the door that leads to them (shuffled entrances too).
+An area is one of the game's named regions, with its shops, houses and dungeon doors. Dungeon checks count on the dungeon's page.
+A check is done when its room flag is set, the same flags the Magpie tracker reads.
 
-Code and data go into the free end of bank $3D. Two bank 0 trampolines (in the unused bytes before $0100) call
-it at the start and the end of every frame of the interactive map screen.
-"""
+Start flips to the dungeons whose map you have. Inside one, the map opens on its page. Up and Down flip through its floors.
+The pages work without the bar, too.
+
+The code is at the end of bank $3D. Two trampolines before $0100 call it at the start and end of every map frame."""
 import binascii
 import assembler
 from assembler import ASM, Assembler
@@ -104,8 +101,7 @@ def checkCells(rom, logic):
 
 
 def checkDoors(rom, logic, drops=True):
-    """The map cells of every check: its own outside, else those of all doors that lead into its cave or house (and of the
-    places where one falls into it)."""
+    """The map cells of every check: its own, or all doors and pits that lead to it"""
     world = logic.world
     entrances = getattr(world, "entrances", {})
     mapping = getattr(logic.world_setup, "entrance_mapping", None) or {}
@@ -159,8 +155,7 @@ def checkDoors(rom, logic, drops=True):
                     if info.target == item.room:
                         result[item] = {info.room}
                         break
-    # The doors that are never shuffled and the logic knows nothing of (the well, the fishing pond, the fisher under the
-    # bridge): the screen they are on, by the rooms' own data
+    # Doors that never shuffle and that the logic does not know (well, fishing pond, fisher under the bridge): use the rooms' own data
     lost = [item for item in logic.iteminfo_list if not isinstance(item, KeyLocation) and item.room is not None and item not in result
             and (item.location is None or item.location.dungeon is None)]
     if lost:
@@ -178,8 +173,7 @@ def checkDoors(rom, logic, drops=True):
 
 
 def _cellNameIds(rom):
-    """The region name (text id) of every map cell. Places with a name of their own (shops, houses, dungeon doors)
-    are part of the region around them."""
+    """The region name (text id) of every cell. Shops, houses and dungeon doors belong to the region around them"""
     names = rom.banks[1][0x18C9:0x18C9 + 64]
     result = []
     for cell in range(256):
@@ -223,8 +217,7 @@ def _roomStatus(room):
 
 
 def dungeonDoor(mapping, name):
-    """The overworld door that leads into dungeon name (shuffled entrances too). Wild modes can put a dungeon behind
-    a door inside another building: that building's door."""
+    """The overworld door that leads to this dungeon. In wild modes it can be another building's door"""
     door = next((source for source, target in mapping.items() if target == name + ":inside"), name)
     return door[:-len(":inside")] if door.endswith(":inside") else door
 
@@ -258,8 +251,7 @@ def warpDestinations(rom, logic, dungeons):
 
 
 def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fishing=False):
-    """show_checks: the bar shows the checks left on the map. warps: None, "holes" or "dungeons": Manbo's Mambo opens the
-    map to warp. notes: map notes are on; the bar shows the note of the cell under the cursor."""
+    """show_checks: show the bar. warps: None, "holes" or "dungeons": Manbo's Mambo opens the map to warp. notes: map notes are on"""
     name_ids = _cellNameIds(rom)
     groups = sorted(set(name_ids))
     group_of_cell = [groups.index(i) for i in name_ids]
@@ -299,7 +291,11 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     def codepoints(text):
         return "".join({"'": "^", "<": "\xf2", ">": "\xf3"}.get(c, c) for c in text)
     door_names = [DUNGEON_NAMES["d%d" % n] for n in COLUMN_DUNGEONS]  # (the dungeon pages' names: DoorNames)
+    layouts = getattr(getattr(logic.world_setup, "doors", None), "layouts", None) or {}
+    floors = [len(layouts.get(n, ())) // 64 or 1 for n in COLUMN_DUNGEONS]
     used = set(codepoints("".join(group_names + line2_texts + warp_names + door_names)) + "0123456789/")
+    if max(floors) > 1:
+        used |= set("Floor")
     if notes:
         import patches.mapnotes
         used |= set(patches.mapnotes.CHARSET)
@@ -358,16 +354,18 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
         jp   hl
     """ % BANK, FARCALL_RAM))
     data.append("FarCallRam:\n" + _db(farcall))
+    data.append("PageFloors:\n" + _db(floors))
     data.append("CodepointToTile:\n" + _db(tile_of.get(chr(n), 0) for n in range(256)))
     constants = "".join("%s := %d\n" % item for item in [
         ("SLASH", tile_of["/"]), ("CHECK_COUNT", banks.CHECK_COUNT), ("MAP_BANK", BANK),
         ("DIGIT0", tile_of["0"]), ("GLYPH_BYTES", len(glyphs)), ("BAR_ATTR", BAR_ATTR), ("WIDTH", WIDTH),
-        ("CHECKS_ON", 1 if show_checks else 0), ("WARP_COUNT", max(1, len(destinations))), ("NOTES_ON", 1 if notes else 0), ("NOTE_LINE", 15),
+        ("CHECKS_ON", 1 if show_checks else 0), ("WORLD_BUTTONS", 0x6F if show_checks else 0x7F), ("WARP_COUNT", max(1, len(destinations))), ("PAGE_BUTTONS", 0xA0 if notes else 0xE0), ("NOTES_ON", 1 if notes else 0), ("NOTE_LINE", 15),
         ("MINI_TILE0", 0x60), ("FARCALL_RAM", FARCALL_RAM), ("FARCALL_RAM_SIZE", len(farcall)), ("PAGES_BANK", PAGES_BANK), ("PAGES_ADDR", PAGES_ADDR), ("COLUMN_COUNT", len(COLUMN_DUNGEONS)),
         ("SCROLL_X", 0), ("SHIFT_X", 0), ("SHIFT_X_UNDO", 0), ("BAR_ROW1", 0x9BE0), ("BAR_ROW2", 0x9800)])
 
     assembler.const("DOORS_SHUFFLED", 1 if shuffledDungeonDoors(logic) else 0)
     assembler.const("CHECKS_COUNTED", 1 if show_checks else 0)
+    assembler.const("FLOORS", 1 if max(floors) > 1 else 0)
     asm = Assembler()
     asm.process(constants + CODE + "\n".join(data) + "\n", base_address=ADDR, bank=BANK)
     asm.link()
@@ -378,36 +376,37 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     bank = rom.banks[BANK]
     assert all(b == 0 for b in bank[ADDR - 0x4000:ADDR - 0x4000 + len(code)]), "bank $3D space for the map bar is not free"
     bank[ADDR - 0x4000:ADDR - 0x4000 + len(code)] = code
-    if show_checks:
-        pages_data = []
-        pages_data.append("PageMapIds:\n" + _db([0, 1, 2, 3, 4, 5, 6, 7, 0xFF]))
-        pages_data.append("PageNames:\n" + "\n".join("    dw   PageName%d" % n for n in COLUMN_DUNGEONS))
-        for n in COLUMN_DUNGEONS:
-            name = DUNGEON_NAMES["d%d" % n]
-            pages_data.append("PageName%d:\n" % n + _db([len(name)] + tiles(name)))
-        # the pause screen minimap tiles the game uses: $D0-$DF (rooms by their doorways), $ED-$EF (chest, boss, room)
-        pages_data.append("MinimapTiles:\n" + _db(rom.banks[0x32][0x3E00:0x3F00] + rom.banks[0x32][0x3FD0:0x4000]))
-        trampoline = ASM("""
-            ld   a, $02
-            ld   [$2100], a
-            call $6709          ; LoadMinimap
-            ld   a, $%02X
-            ld   [$2100], a
-            ret
-        """ % PAGES_BANK, MINIMAP_RAM)
-        trampoline = binascii.unhexlify(trampoline)
-        pages_data.append("MinimapTrampoline:\n" + _db(trampoline))
-        constants_pages = "".join("%s := %d\n" % item for item in [
-            ("MINI_TILE0", 0x60), ("MINIMAP_TRAMPOLINE_SIZE", len(trampoline)), ("BAR_ATTR", BAR_ATTR),
-            ("WIDTH", WIDTH), ("BAR_ROW1", 0x9BE0), ("BAR_ROW2", 0x9800), ("MINIMAP_RAM", MINIMAP_RAM)])
-        pages = Assembler()
-        pages.process(constants_pages + "    jp   DrawPageFar\n" + PAGES_CODE + DRAW_PAGE_CODE + "\n".join(pages_data) + "\n", base_address=PAGES_ADDR, bank=PAGES_BANK)
-        pages.link()
-        pages_code = list(pages.getSections())[0].data
-        assert PAGES_ADDR + len(pages_code) <= 0x8000, "map pages too large"
-        pbank = rom.banks[PAGES_BANK]
-        assert all(b == 0 for b in pbank[PAGES_ADDR - 0x4000:PAGES_ADDR - 0x4000 + len(pages_code)])
-        pbank[PAGES_ADDR - 0x4000:PAGES_ADDR - 0x4000 + len(pages_code)] = pages_code
+    pages_data = []
+    pages_data.append("PageMapIds:\n" + _db([0, 1, 2, 3, 4, 5, 6, 7, 0xFF]))
+    pages_data.append("PageFloors:\n" + _db(floors))
+    pages_data.append("FloorName:\n" + _db(tiles("Floor ") if max(floors) > 1 else [0]))
+    pages_data.append("PageNames:\n" + "\n".join("    dw   PageName%d" % n for n in COLUMN_DUNGEONS))
+    for n in COLUMN_DUNGEONS:
+        name = DUNGEON_NAMES["d%d" % n]
+        pages_data.append("PageName%d:\n" % n + _db([len(name)] + tiles(name)))
+    # the pause screen minimap tiles the game uses: $D0-$DF (rooms by their doorways), $ED-$EF (chest, boss, room)
+    pages_data.append("MinimapTiles:\n" + _db(rom.banks[0x32][0x3E00:0x3F00] + rom.banks[0x32][0x3FD0:0x4000]))
+    trampoline = ASM("""
+        ld   a, $02
+        ld   [$2100], a
+        call $6709          ; LoadMinimap
+        ld   a, $%02X
+        ld   [$2100], a
+        ret
+    """ % PAGES_BANK, MINIMAP_RAM)
+    trampoline = binascii.unhexlify(trampoline)
+    pages_data.append("MinimapTrampoline:\n" + _db(trampoline))
+    constants_pages = "".join("%s := %d\n" % item for item in [
+        ("DIGIT0", tile_of["0"]), ("SLASH", tile_of["/"]), ("MINI_TILE0", 0x60), ("MINIMAP_TRAMPOLINE_SIZE", len(trampoline)), ("BAR_ATTR", BAR_ATTR),
+        ("WIDTH", WIDTH), ("BAR_ROW1", 0x9BE0), ("BAR_ROW2", 0x9800), ("MINIMAP_RAM", MINIMAP_RAM)])
+    pages = Assembler()
+    pages.process(constants_pages + "    jp   DrawPageFar\n" + PAGES_CODE + DRAW_PAGE_CODE + "\n".join(pages_data) + "\n", base_address=PAGES_ADDR, bank=PAGES_BANK)
+    pages.link()
+    pages_code = list(pages.getSections())[0].data
+    assert PAGES_ADDR + len(pages_code) <= 0x8000, "map pages too large"
+    pbank = rom.banks[PAGES_BANK]
+    assert all(b == 0 for b in pbank[PAGES_ADDR - 0x4000:PAGES_ADDR - 0x4000 + len(pages_code)])
+    pbank[PAGES_ADDR - 0x4000:PAGES_ADDR - 0x4000 + len(pages_code)] = pages_code
 
     start_hook, _ = asm.getLabel("MapBarStart")
     end_hook, _ = asm.getLabel("MapBarEnd")
@@ -453,6 +452,12 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
     # WorldMapInteractiveHandler: "ld a, [ROM_DebugTool3]" at the start, "call func_001_5C49" at the end
     rom.patch(0x01, 0x171C, ASM("ld a, [$0005]"), ASM("call $%04X" % tramp_addr))
     rom.patch(0x01, 0x181E, ASM("call $5C49"), ASM("jp $%04X" % end_tramp))
+    # WorldMapState4Handler (the map fades in): the same start, for the first page. The bytes are a debug feature's, off
+    rom.patch(0x01, 0x1722, "F0CCCB7F2809AF", ASM("call $%04X\nld a, [$C16B]\nret" % tramp_addr))
+    rom.patch(0x01, 0x170E, ASM("ld a, [$C16B]"), ASM("call $5722"))
+    # WorldMapState0Handler, a new visit: no page yet (the save menu can end a visit)
+    rom.patch(0x01, 0x1729, "EA96DB3CEA95DBC9", ASM("xor a\nld [$DEF2], a\njp $44D6"), fill_nop=True)
+    rom.patch(0x01, 0x1648, ASM("call $44D6"), ASM("call $5729"))
     if warps:
         # The ocarina: "ld a, [wSelectedSongIndex]" before Manbo's Mambo starts its warp
         rom.patch(0x02, 0x0AB6, ASM("ld a, [$DB4A]"), ASM("call $%04X" % song_tramp))
@@ -529,7 +534,7 @@ CompassCount:
     ld   a, [$DBA5]         ; wIsIndoor
     and  a
     ret  z
-    ldh  a, [$FFF7]         ; hMapId
+    ldh  a, [hDungeonNow]   ; (patches/crossed.py)
     cp   $FF
     jr   z, .color
     cp   $08
@@ -641,7 +646,10 @@ hPressedMask    := $FFCB
 hBaseScrollY    := $FF97
 hBaseScrollX    := $FF96
 wMapPage        := $DEF2    ; 0: the world map, 1-9: the map of D1-D8, D0
-wPageDirty      := $DEF3
+wMapFloor       := $DEF1    ; the floor of it that is shown, from 0
+wPageDirty      := $DEF3    ; 1: draw the page. PAGE_BACK: Start brought the world map back
+PAGE_BACK       := $80
+hIsSideScrolling := $FFF9
 wDialogState    := $C19F
 hJoypad         := $FFCC
 hFrameCounter   := $FFE7
@@ -655,8 +663,7 @@ rSTAT           := $FF41
 rVBK            := $FF4F
 ApplyMapFadeOutTransitionWithNoise := $0C7D
 
-; Manbo's Mambo was played (bank 2, instead of "ld a, [wSelectedSongIndex]"). Outside of the dungeons it opens the
-; map to pick a warp: then a = 0, so the song does nothing more.
+; Manbo's Mambo was played (bank 2). Outside of dungeons, open the map to pick a warp. a = 0 ends the song's own effect
 SongHook:
     ld   a, [$DB4A]         ; wSelectedSongIndex
     cp   $01
@@ -692,9 +699,11 @@ SongHook:
     ld   a, $01
     ret
 
-; Start of a map frame: take the sprites back up, the game draws them again for this frame.
-; Carry: we warp, the map handler stops here.
+; Start of a map frame: move the sprites back up. Carry: Link warps, skip the rest of the map handler
 MapBarStart:
+    ld   a, [wGameplaySub]
+    cp   $04
+    jr   z, FirstPage
     xor  a
     ldh  [hBaseScrollY], a
     ldh  [hBaseScrollX], a  ; the end of the frame moves the map down again (not in the note editor)
@@ -753,6 +762,64 @@ MapBarStart:
 .warp:
     call SelectedEntry
     jp   Warp
+
+; The map fades in: in a dungeon whose map you have, its page comes first. No carry.
+FirstPage:
+    ld   a, [wPageDirty]
+    cp   PAGE_BACK
+    jr   z, .done
+    call InWarpMenu
+    jr   z, .noWarps
+    ld   a, [wWarpSel]
+    inc  a
+    jr   z, .done
+    xor  a                  ; left from a visit that the save menu ended
+    ld   [wWarpMenu], a
+.noWarps:
+    ld   a, [wMapPage]
+    and  a
+    jr   nz, .done
+    call CurrentPage
+    jr   c, .done
+    push bc
+    ld   a, c
+    dec  a
+    call PageFlags
+    pop  bc
+    ld   a, [hl]
+    and  a
+    jr   z, .done
+    ld   a, c
+    ld   [wMapPage], a
+#IF FLOORS
+    call FirstFloor
+#ENDIF
+    xor  a
+    ld   [wPageDirty], a
+    ld   a, $F8
+    ldh  [hBaseScrollY], a
+    call SetUpBar
+    call DrawPage
+.done:
+    and  a
+    ret
+
+; c: the page of the dungeon Link is in. Carry: he is in none.
+CurrentPage:
+    ld   a, [$DBA5]         ; wIsIndoor
+    and  a
+    jr   z, .none
+    ldh  a, [hDungeonNow]
+    ld   c, COLUMN_COUNT
+    inc  a                  ; ($FF: the Color Dungeon, the last page)
+    ret  z
+    ld   c, a
+    cp   COLUMN_COUNT
+    ccf
+    ret
+.none:
+    scf
+    ret
 
 ; c: index of the warp table entry of the room Link is in when he fell into a warp hole, else 0
 HoleEntry:
@@ -836,21 +903,20 @@ PrevWarp:
     jr   nz, .loop
     ret
 
-; Start flips the map pages: the world map, then the map of each dungeon whose map you have. On a dungeon page,
-; Left/Right go to the previous/next dungeon map you have. No carry.
+; Start: next page. On a dungeon page, Left/Right: other dungeons, Up/Down: floors. No carry
 MapPages:
-    ld   a, CHECKS_ON
+    ld   a, [wDialogState]
     and  a
-    ret  z
+    jr   nz, .done          ; (without the bar: a name or a note is shown)
     ldh  a, [hJoypad]
     ld   b, a
     ld   a, [wMapPage]
     and  a
     ld   a, b
     jr   z, .world
-    and  $A0                ; a dungeon page: only B (close) and Start
+    and  PAGE_BUTTONS       ; a dungeon page: only B (close) and Start, and Select (close) without notes
 .world:
-    and  $6F                ; no location name text box on A (the bar shows the name), Start is ours
+    and  WORLD_BUTTONS      ; Start is ours; with the bar no location name text box on A (it shows the name)
     ldh  [hJoypad], a
     ld   a, [wMapPage]
     and  a
@@ -862,17 +928,67 @@ MapPages:
     jr   .done
 .notRight:
     bit  1, b               ; left
-    jr   z, .start
+    jr   z, .notLeft
     ld   e, $FF
     call OtherDungeonPage
     jr   .done
+.notLeft:
+#IF FLOORS
+    ld   a, b
+    and  $0C                ; up: the next floor, down: the one before
+    jr   z, .start
+    ld   hl, PageFloors - 1
+    ld   a, [wMapPage]
+    add  a, l
+    ld   l, a
+    ld   a, h
+    adc  a, $00
+    ld   h, a
+    ld   a, [wMapFloor]
+    bit  2, b
+    jr   z, .down
+    inc  a
+    inc  a
+.down:
+    dec  a
+    cp   [hl]               ; (below the first: $FF)
+    jr   nc, .done
+    ld   [wMapFloor], a
+    call ShowFloor
+    jr   .done
+#ENDIF
 .start:
     bit  7, b
     jr   z, .done
+    xor  a
+    ldh  [hJoypad], a       ; (not B as well)
     call NextPage
 .done:
     and  a
     ret
+
+#IF FLOORS
+; c: the page. Its floor that comes first: Link's in his dungeon, else the entrance's
+FirstFloor:
+    push bc
+    ld   b, c
+    call CurrentPage
+    jr   c, .first
+    ld   a, b
+    cp   c
+    jr   nz, .first
+    ld   a, [$DBAE]         ; wIndoorRoom: the floor in bits 6 and 7
+    rlca
+    rlca
+    and  $03
+    jr   .set
+.first:
+    xor  a
+.set:
+    ld   [wMapFloor], a
+    pop  bc
+    ret
+#ENDIF
 
 NextPage:
     ld   a, [wMapPage]
@@ -890,6 +1006,10 @@ NextPage:
 ShowPage:
     ld   a, c
     ld   [wMapPage], a
+#IF FLOORS
+    call FirstFloor
+#ENDIF
+ShowFloor:
     ld   a, $01
     ld   [wPageDirty], a
     ld   a, $0A             ; the sound of a page (JINGLE_MOVE_SELECTION; some other jingles stop the music)
@@ -901,6 +1021,8 @@ PageToWorld:
     ret  z                  ; no dungeon maps yet
     xor  a
     ld   [wMapPage], a
+    ld   a, PAGE_BACK
+    ld   [wPageDirty], a
     ld   a, $04             ; load the world map screen again
     ld   [$C16B], a
     ld   a, $01
@@ -951,6 +1073,47 @@ PageFlags:
     add  hl, de
     ld   de, $DB16
     add  hl, de
+    ret
+
+; Blinking marker on Link's room, on the page of his dungeon (not in side view)
+DrawPlace:
+    call CurrentPage
+    ret  c
+    ld   a, [wMapPage]
+    cp   c
+    ret  nz
+    ldh  a, [hIsSideScrolling]
+    and  a
+    ret  nz
+#IF FLOORS
+    ld   a, [$DBAE]
+    rlca
+    rlca
+    and  $03
+    ld   b, a
+    ld   a, [wMapFloor]
+    cp   b
+    ret  nz
+#ENDIF
+    ldh  a, [hFrameCounter]
+    and  $10
+    ret  z
+    ld   a, [$DBAE]         ; wIndoorRoom: row * 8 + column
+    ld   b, a
+    and  $38
+    add  a, 16 + 6 * 8      ; (rows 5-12, all one row down for the bar)
+    ld   hl, $C000
+    ldi  [hl], a
+    ld   a, b
+    and  $07
+    add  a, a
+    add  a, a
+    add  a, a
+    add  a, 8 + 6 * 8
+    ldi  [hl], a
+    ld   a, $F2
+    ldi  [hl], a
+    ld   [hl], $08          ; VRAM bank 1, palette 0
     ret
 
 ; Draw the page of dungeon [wMapPage] (bank $3C, through a far call in RAM)
@@ -1104,9 +1267,45 @@ MapBarEnd:
     ldh  [hBaseScrollY], a
     ldh  [hBaseScrollX], a
     ld   [wMapPage], a
+    call InWarpMenu
+    jr   z, .noSong
+    ld   a, [wWarpFromHole]
+    and  a
+    jr   nz, .noSong
+    ldh  a, [$FFB0]         ; hDefaultMusicTrack: Manbo's Mambo stopped it
+    ld   [$D368], a         ; wMusicTrackToPlay
+.noSong:
+    xor  a
     ld   [wWarpMenu], a
+    ld   hl, wBarLine       ; the row above the screen: empty again
+    ld   c, WIDTH
+    ld   a, $7E
+.empty:
+    ldi  [hl], a
+    dec  c
+    jr   nz, .empty
+    ld   hl, wBarLine
+    ld   de, BAR_ROW1
+    ld   bc, WIDTH
+    call CopyVRAM
+    ld   a, $01
+    ldh  [rVBK], a
+    ld   hl, BAR_ROW1
+    ld   b, WIDTH
+.attrs:
+    ldh  a, [rSTAT]
+    and  $02
+    jr   nz, .attrs
+    ldi  [hl], a
+    dec  b
+    jr   nz, .attrs
+    ldh  [rVBK], a          ; (0)
     ret
 .open:
+    ld   a, [wMapPage]
+    and  a
+    jr   nz, .bar           ; (a dungeon page has the bar, with its name)
+    ld   [wPageDirty], a
     call InWarpMenu
     jr   nz, .bar
     ld   a, CHECKS_ON
@@ -1130,32 +1329,7 @@ MapBarEnd:
     ld   d, SHIFT_X
     call ShiftSprites
 
-    ; The bar is set up when row 0 has our attributes (after the map is loaded, it does not)
-    ld   a, $01
-    ldh  [rVBK], a
-    ld   hl, BAR_ROW2
-    call WaitVRAM
-    ld   a, [hl]
-    cp   BAR_ATTR
-    jr   z, .ready
-    ld   hl, BarGlyphs
-    ld   de, $9000
-    ld   bc, GLYPH_BYTES
-    call CopyVRAM
-    ld   hl, MarkerTile
-    ld   de, $8F20
-    ld   bc, 32
-    call CopyVRAM
-    ld   hl, BAR_ROW2
-    call FillAttrs
-    ld   hl, BAR_ROW1
-    call FillAttrs
-    ld   a, $FF
-    ld   [wBarCell], a
-.ready:
-    xor  a
-    ldh  [rVBK], a
-
+    call SetUpBar
 
     ; A dungeon page: no sprites, drawn once
     ld   a, [wMapPage]
@@ -1171,6 +1345,7 @@ MapBarEnd:
     ld   l, a
     dec  b
     jr   nz, .hide
+    call DrawPlace
     ld   a, [wPageDirty]
     and  a
     ret  z
@@ -1565,6 +1740,34 @@ ShiftSprites:
     jr   nz, .loop
     ret
 
+; The bar is set up when row 0 has our attributes (after the map is loaded, it does not)
+SetUpBar:
+    ld   a, $01
+    ldh  [rVBK], a
+    ld   hl, BAR_ROW2
+    call WaitVRAM
+    ld   a, [hl]
+    cp   BAR_ATTR
+    jr   z, .ready
+    ld   hl, BarGlyphs
+    ld   de, $9000
+    ld   bc, GLYPH_BYTES
+    call CopyVRAM
+    ld   hl, MarkerTile
+    ld   de, $8F20
+    ld   bc, 32
+    call CopyVRAM
+    ld   hl, BAR_ROW2
+    call FillAttrs
+    ld   hl, BAR_ROW1
+    call FillAttrs
+    ld   a, $FF
+    ld   [wBarCell], a
+.ready:
+    xor  a
+    ldh  [rVBK], a
+    ret
+
 ; Copy bc bytes from hl to VRAM de while the LCD lets us
 CopyVRAM:
 .loop:
@@ -1622,10 +1825,18 @@ DrawPageFar:
     inc  de
     dec  c
     jr   nz, .copyTrampoline
-    ldh  a, [$FFF7]         ; hMapId
+    ldh  a, [hDungeonNow]
     push af
     ldh  a, [$FFF6]         ; hMapRoom
     push af
+#IF FLOORS
+    ld   a, [$DBAE]         ; wIndoorRoom: LoadMinimap takes the floor of it (patches/crossed.py)
+    push af
+    ld   a, [wMapFloor]
+    rrca
+    rrca
+    ld   [$DBAE], a
+#ENDIF
     ld   a, [$DBCC]         ; wHasDungeonMap, wHasDungeonCompass
     ld   b, a
     ld   a, [$DBCD]
@@ -1638,7 +1849,7 @@ DrawPageFar:
     ld   hl, PageMapIds
     add  hl, de
     ld   a, [hl]
-    ldh  [$FFF7], a
+    ldh  [hDungeonNow], a
     xor  a
     ldh  [$FFF6], a
     ld   a, e
@@ -1659,10 +1870,14 @@ DrawPageFar:
     ld   [$DBCC], a
     ld   a, c
     ld   [$DBCD], a
+#IF FLOORS
+    pop  af
+    ld   [$DBAE], a
+#ENDIF
     pop  af
     ldh  [$FFF6], a
     pop  af
-    ldh  [$FFF7], a
+    ldh  [hDungeonNow], a
 
     ; the map area: empty (rows 1-16, columns 2-17)
     ld   a, $01
@@ -1712,6 +1927,35 @@ DrawPageFar:
 .noCarry:
     dec  b
     jr   nz, .row
+#IF FLOORS
+    ; "Floor 1/2" above it
+    ld   hl, PageFloors - 1
+    ld   a, [wMapPage]
+    ld   e, a
+    ld   d, $00
+    add  hl, de
+    ld   a, [hl]
+    dec  a
+    jr   z, .oneFloor
+    push af
+    ld   hl, FloorName
+    ld   de, $9800 + 3 * 32 + 6
+    ld   bc, 6
+    call CopyVRAM
+    ld   hl, wBarLine
+    ld   a, [wMapFloor]
+    add  a, DIGIT0 + 1
+    ldi  [hl], a
+    ld   a, SLASH
+    ldi  [hl], a
+    pop  af
+    add  a, DIGIT0 + 1
+    ld   [hl], a
+    ld   hl, wBarLine
+    ld   bc, 3
+    call CopyVRAM
+.oneFloor:
+#ENDIF
     ; the bar: the name of the dungeon
     ld   a, [wMapPage]
     dec  a
@@ -1769,6 +2013,7 @@ FillMapArea:
 
 PAGES_CODE = """
 wMapPage        := $DEF2
+wMapFloor       := $DEF1
 
 wBarLine        := $DEDA
 rSTAT           := $FF41

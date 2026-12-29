@@ -1,3 +1,4 @@
+from locations.bossFight import BossFight
 from locations.items import *
 from logic.requirements import rupeeCost
 import patches.traps
@@ -270,6 +271,8 @@ class ItemPool:
             self.add(fillers[n % len(fillers)])
         for n in range(len(logic.world_setup.enemies)):  # and for each enemy with a check (logic/enemies.py)
             self.add(fillers[n % len(fillers)])
+        for n in range(sum(type(spot) is BossFight for spot in logic.iteminfo_list)):  # and for each boss in an ordinary room (Insane Mode)
+            self.add(fillers[n % len(fillers)])
         for spot in logic.iteminfo_list:  # and the marks of their dungeons' checks (a pot reached once all are)
             if "_POT_CLEAR" in spot.nameId:
                 self.add(spot.nameId)
@@ -454,7 +457,11 @@ class ItemPool:
             required_items = {SWORD: 1, BOW if rnd.uniform(0, 100) < 50 else BOOMERANG: 1, MAGIC_POWDER: 1}
             for dungeon in logic.world_setup.dungeon_chain:
                 if isinstance(dungeon, int):
-                    self.add(f"KEY{dungeon}", key_counts[dungeon])
+                    keys, doors = key_counts[dungeon], logic.world_setup.doors
+                    if doors and dungeon in doors.kinds:  # (as many as the dungeon has locks)
+                        keys = doors.locks(dungeon)
+                        required_item_count -= keys - key_counts[dungeon]
+                    self.add(f"KEY{dungeon}", keys)
                     self.add(f"NIGHTMARE_KEY{dungeon}")
                     self.add(f"MAP{dungeon}")
                     self.add(f"COMPASS{dungeon}")
@@ -471,6 +478,17 @@ class ItemPool:
                 else:  # generated dungeon
                     required_item_count += dungeon.get_reward_count()
                     dungeon.get_logic_requirements(required_items)
+            if logic.world_setup.doors and logic.world_setup.doors.fights:  # Insane Mode: a check for each boss, and what beats them all
+                import fights
+                from patches.bossfights import bossItems
+                required_item_count += len(bossItems(logic.world_setup))
+                numbers = [dungeon for dungeon in logic.world_setup.dungeon_chain if isinstance(dungeon, int) and 1 <= dungeon <= 8]
+                there = [*logic.world_setup.doors.fights.values(), *(logic.world_setup.boss_mapping[n - 1] for n in numbers), *(logic.world_setup.miniboss_mapping.get(n - 1) for n in numbers)]
+                for name in there:
+                    for item, amount in fights.TAKES.get(name, {}).items():
+                        required_items[item] = max(required_items.get(item, 0), amount)
+            if logic.world_setup.doors and any("bomb" in kinds for kinds in logic.world_setup.doors.kinds.values()):
+                required_items[BOMB] = max(required_items.get(BOMB, 0), 1)
             for item, amount in required_items.items():
                 self.add(item, amount)
                 required_item_count -= amount
@@ -499,6 +517,18 @@ class ItemPool:
                 if required_item_count > 0 and self.get(pick) < max_counts.get(pick, 999):
                     self.add(pick)
                     required_item_count -= 1
+
+        if logic.world_setup.doors and settings.overworld != "dungeonchain":  # (as many small keys as the dungeon has locks)
+            import doorrando
+            for n in logic.world_setup.doors.kinds:
+                more = logic.world_setup.doors.locks(n) - doorrando.ORIGINAL_LOCKS[n]
+                for _ in range(more):
+                    if not self.__replaceJunk(settings, f"KEY{n}", (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, MEDICINE, RUPEES_20, RUPEES_50, SEASHELL)):
+                        self.removeRupee()
+                        self.add(f"KEY{n}")
+                if more < 0:
+                    self.remove(f"KEY{n}", -more)
+                    self.add(RUPEES_20, -more)
 
         if settings.dungeon_keys == 'removed':
             for n in range(9):

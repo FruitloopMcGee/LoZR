@@ -31,8 +31,7 @@ RenderChestItem:
 .known:
 #ENDIF
 #IF TRAPS
-    ; Traps look like an item Link does not own yet, or a refill once he has them all (patches/traps.py TrapLooks picks
-    ; them: 16, by the room's number and the spot's). A rupoor out of a chest shows as what it is: black
+    ; Traps look like another item (patches/traps.py TrapLooks). A rupoor out of a chest shows as it is: black
     ldh  a, [$FFF1]
     cp   MINUS_FIRST
     jr   nc, .minus
@@ -173,8 +172,7 @@ HeartSprite:
     db   $A8, $14 ; (03:5D36)
 
 HeldUp:
-    ; carry: Link holds what entity bc draws over his head: it is there (6 to 31 pixels over him, 8 to a side), and it counts
-    ; down (picked up from the ground), is a heart piece that is taken, or he is in the pose. Keeps bc
+    ; Carry: Link holds up what entity bc draws: it is right above him, and he has just taken it. Keeps bc
     ldh  a, [$FF98] ; hLinkPositionX
     ld   e, a
     ldh  a, [$FFEE] ; hActiveEntityPosX
@@ -449,8 +447,7 @@ GiveBombBag:
     call HasInventory
     ld   hl, $DB4D
 GiveBag:
-    ; The bombs or the powder to use (d), and 10 of it, whatever was counted (hl) before: without the bag, packs and drops are
-    ; lost (as rupees are without a wallet). z: he has the bag already
+    ; Which one to use (d), and 10 of it. Without the bag, packs and drops are lost. z: he has the bag already
     jr   z, Give10
     ld   [hl], $10
     call $3E6B ; Give Inventory
@@ -624,7 +621,7 @@ ChestWithCurrentDungeonItem:
 #IF TRAPS
     ld   a, e
     cp   $04 ; a small key
-    ldh  a, [$FFF7]
+    ldh  a, [hDungeonNow] ; (patches/crossed.py: hMapId, or the dungeon the room is in now)
     call z, KeyFound
 #ENDIF
     call $2802  ; Sync current dungeon items with dungeon specific table
@@ -757,7 +754,7 @@ AddDungeonItem:
     pop  de
     inc  [hl]
     ; Check if we are in this specific dungeon, and then increase the copied counters as well.
-    ld   hl, $FFF7   ; is current map == target map
+    ld   hl, hDungeonNow   ; is current map == target map
     cp   [hl]
     ret  nz
     ld   a, [$DBA5] ; is indoor
@@ -773,7 +770,7 @@ AddDungeonItem:
     ld   hl, $DDDA
     add  hl, de
     inc  [hl]
-    ldh  a, [$FFF7]   ; is current map == color dungeon
+    ldh  a, [hDungeonNow]   ; is current map == color dungeon
     cp   $ff
     ret  nz
     ld   hl, $DBCC
@@ -826,9 +823,8 @@ AddRupees:
     ret
 
 RupeesNow:
-    ; UpdateRupeesCount (02:6212, every other frame, with no text box open): the rupees that come in and those that go, all at
-    ; once. (The game counted them, 9 at most each time: what was found or paid meanwhile took the place of the rest.) l = 1: the
-    ; count changed: it gets drawn
+    ; UpdateRupeesCount (02:6212, every other frame without a text): add and take all waiting rupees at once.
+    ; The game counts at most 9 each time, and new ones replaced the rest. l = 1: the count changed, draw it
     ld   hl, $DB8F ; wAddRupeeBufferHigh, Low, wSubstractRupeeBufferHigh, Low
     ld   a, [hl+]
     or   [hl]
@@ -1211,8 +1207,7 @@ ItemMessage:
     jp   $2385 ; Opendialog in $000-$0FF range
 
 MinusMessage:
-    ; No message on a minus drop. Out of a chest: its number shows 40 frames more (the chest's item, 07:7C93, comes here as
-    ; its counter gets to $26: back by one)
+    ; A minus drop has no text. Out of a chest its number shows 40 frames longer (07:7C93 gets here with its counter at $26)
     ldh  a, [$FFEB] ; hActiveEntityType
     cp   $07 ; ENTITY_CHEST_WITH_ITEM
     ret  nz
@@ -1419,8 +1414,8 @@ ItemMessageTable:
     db $C9, $C9, $C9, $C9, $9D, $C9, $C9, $C9
 
 SmallItem:
-    ; Item a, not given yet: carry: too small a thing for a text: rupees up to 100, rupoors up to 50, arrows, bombs, powder,
-    ; hearts, minus drops. Keeps bc
+    ; Carry: item a is too small for a text: rupees up to 100, rupoors up to 50, arrows, bombs, powder, hearts, minus drops.
+    ; Call it before the item is given. Keeps bc
     cp   MINUS_FIRST
     ccf
     ret  c
@@ -1452,8 +1447,8 @@ GiveItemTakenUp:
     ld   [hl], $D8
 .noTree:
 #ENDIF
-    ; rst 8 $45, a spot on the ground (patches/heartPiece.py, seashell.py, goldenLeaf.py, health.py): the item, and its text
-    ; unless it is small. No text: entity bc is done (l = 1). Keeps bc
+    ; rst 8 $45, an item on the ground (patches/heartPiece.py, seashell.py, goldenLeaf.py, health.py): give it, with its text
+    ; unless it is small. l = 1: no text, entity bc is done. Keeps bc
     ldh  a, [$FFF1]
     call SmallItem
     push af
@@ -1489,8 +1484,8 @@ GiveItemTakenUp:
     ret
 
 ItemPicked:
-    ; Entity bc, an item of the ground, was picked up and is gone: with mystery items it shows what it was; what counts
-    ; ("+20", "-30") and a rupoor always do. Keeps bc
+    ; Item bc was picked up from the ground. Show what it was over Link's head: numbers ("+20", "-30") and rupoors always,
+    ; the rest with mystery items. Keeps bc
 #IF MYSTERY_ITEMS
     jr   MysteryReveal
 #ELSE
@@ -1504,8 +1499,7 @@ ItemPicked:
     ret  nc
 #ENDIF
 MysteryReveal:
-    ; rst 8 $44: what entity bc was shows over Link's head for a moment (MysteryShown, he goes on). Only the last one does: each
-    ; has its number (an earlier one can be out of the entities' slots just now: the free camera's pages). Keeps bc
+    ; rst 8 $44: show entity bc over Link's head for a moment (MysteryShown). Only the last one shows. Keeps bc
     ld   hl, $CE71 ; (patches/pickups.py NUMBER_IN + 1)
     inc  [hl]
     ld   a, [hl]
@@ -1677,8 +1671,8 @@ RenderDroppedKey:
 .key:
     ;TODO: See EntityInitKeyDropPoint for a few special cases to unload.
 
-    ; In a side view room things fall by their Y: a height (wEntitiesPosZTable: a hop out of an enemy) never comes down,
-    ; and Link only takes the item at height 0 (03:5CDC)
+    ; In side view things fall by their Y. A height (wEntitiesPosZTable) would never go down, and Link can only take the item
+    ; at height 0 (03:5CDC)
     ldh  a, [$FFF9] ; hIsSideScrolling
     and  a
     jr   z, .noSideView

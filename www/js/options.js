@@ -561,7 +561,7 @@ var options =
   "key": "nothing",
   "category": "Items",
   "short_key": "-n",
-  "label": "Only what you need",
+  "label": "Minimal Items",
   "description": "Only the items you need to win are left, plus all swords, the mails and a few heart containers. Every other check is empty, and some places never open. Very hard!",
   "aesthetic": false,
   "default": false,
@@ -790,7 +790,7 @@ var options =
   "category": "Dungeon Items",
   "short_key": "n",
   "label": "Nightmare keys",
-  "description": "Sets if dungeon keys can only be in their respective dungeon, or everywhere.\n[Standard] Nightmare keys are only in their dungeon.\n[Keysanity] Nightmare keys can be anywhere.\n[Removed] No nightmare keys, nightmare doors are already open. (also known as Keysy)",
+  "description": "Sets if nightmare keys can only be in their respective dungeon, or everywhere.\n[Standard] Nightmare keys are only in their dungeon.\n[Keysanity] Nightmare keys can be anywhere.\n[Removed] No nightmare keys, nightmare doors are already open. (also known as Keysy) With Boss souls, the boss doors still need the soul.",
   "aesthetic": false,
   "default": "",
   "options": [
@@ -877,7 +877,7 @@ var options =
   "category": "Dungeon Items",
   "short_key": "_o",
   "label": "Boss souls",
-  "description": "Bosses only spawn once you find their soul.",
+  "description": "The door to a dungeon's boss shows who is inside, and only opens with that boss's soul. The Color Dungeon's door stays as it is.",
   "aesthetic": false,
   "default": false
  },
@@ -1332,6 +1332,122 @@ var options =
   "description": "Randomizes the dungeon that each dungeon entrance leads to",
   "aesthetic": false,
   "default": false
+ },
+ {
+  "key": "bombcaves",
+  "category": "Entrances",
+  "short_key": "_n",
+  "label": "Bombable caves (test)",
+  "description": "Random open caves are bombable walls, and bombable ones can be open. You can always walk out, but the wall stays shut behind you.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
+  "key": "doorrando",
+  "category": "Entrances",
+  "short_key": "_z",
+  "label": "Door rando (test)",
+  "description": "In all dungeons random doorways are locked, bombable or open, and random rooms shut their doors until every enemy is beaten. The nightmare door can be any doorway, but the Color Dungeon keeps its own.",
+  "aesthetic": false,
+  "default": false
+ },
+ {
+  "key": "crossdoors",
+  "category": "Entrances",
+  "short_key": "_X",
+  "label": "Crossed doors (test)",
+  "description": "Dungeons swap rooms, so one can be small and the next big. A room's keys, map and items belong to the dungeon it is in now. Each dungeon keeps its entrance, its boss and its instrument. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere. In Dungeon chain, the dungeons of the chain swap rooms.\n[Self-contained] Each entrance is a dungeon of its own.\n[Stairs can lead to other dungeons] The game's stairs lead where they do in the game, new ones anywhere, even into another dungeon.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "contained",
+    "short": "c",
+    "label": "Self-contained"
+   },
+   {
+    "key": "stairs",
+    "short": "s",
+    "label": "Stairs can lead to other dungeons"
+   }
+  ]
+ },
+ {
+  "key": "dungeonfloors",
+  "category": "Entrances",
+  "short_key": "_O",
+  "label": "Dungeon floors (test)",
+  "description": "How many floors a dungeon can have. One holds 64 rooms, and stairs lead to the others. Up and Down on a dungeon's map show its other floors.\n[One] No dungeon has more than 64 rooms.\n[Up to 2] One or two dungeons are big, with up to about 100 rooms. The others are smaller.\n[Up to 4] One dungeon can be huge, with up to about 200 rooms, and others can be tiny.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "One"
+   },
+   {
+    "key": "2",
+    "short": "2",
+    "label": "Up to 2"
+   },
+   {
+    "key": "4",
+    "short": "4",
+    "label": "Up to 4"
+   }
+  ],
+  "visible_if": [
+   "crossdoors",
+   "contained",
+   "stairs"
+  ]
+ },
+ {
+  "key": "insane",
+  "category": "Entrances",
+  "short_key": "_v",
+  "label": "Insane Mode (test)",
+  "description": "Random bosses and minibosses in ordinary dungeon rooms. The doors stay shut until you win, and the bosses hold an item. The minibosses of the dungeons are random too. The boss before each instrument stays, unless Boss shuffle is on.\n[Random] Each dungeon has its own amount, from none to many.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "rare",
+    "short": "r",
+    "label": "Rare"
+   },
+   {
+    "key": "common",
+    "short": "c",
+    "label": "Common"
+   },
+   {
+    "key": "many",
+    "short": "m",
+    "label": "Many"
+   },
+   {
+    "key": "random",
+    "short": "a",
+    "label": "Random"
+   }
+  ],
+  "visible_if": [
+   "crossdoors",
+   "contained",
+   "stairs"
+  ]
  },
  {
   "key": "entranceshuffle",

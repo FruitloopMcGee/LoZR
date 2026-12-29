@@ -1,16 +1,12 @@
-"""Setting nothing (Accessibility: Beatable only) and nothingsound: only what it takes to win is left in the seed, and EXTRAS; every
-other check is empty, the item NOTHING (locations/items.py).
+"""Minimal Items (setting nothing, needs Accessibility: Beatable): only what it takes to win stays, plus EXTRAS. Every other check is empty.
 
-emptyChecks, once the seed's items are placed: item after item goes while the logic still gets to the end without it. EXTRAS and
-the rupees for the purchases the way there needs then lie where Link can get to. Gifts, what a shop sells and the bosses' heart
-containers are never empty: refills.
+emptyChecks runs once all items are placed. It removes one item after the other as long as the seed can still be won, then
+puts EXTRAS and the rupees for needed purchases within reach. Small keys stay as long as some order of doors needs them.
+Gifts, shops and heart containers are never empty.
 
-In the game: a chest opens and that is all (ChestNothing in NOTHING_BANK, from RenderChestItem, patches/bank3e.asm/chest.asm); of a
-pot, bush, rock, tree or enemy no item comes (the code this puts at POT_NOTHING, called by patches/pots.py: PotLookup and
-PotSpawnAt); what is buried, in a tree, under water or dropped once a room is done is gone as it appears. It counts as done then,
-and the chosen sound plays. What would lie in plain sight is no check at all (NO_CHECK, dropNoChecks): the lists of the checks
-leave it out, and it is gone as Link comes in.
-"""
+In the game an empty chest just opens (patches/bank3e.asm/chest.asm). An empty pot, bush, rock, tree or enemy drops nothing
+(POT_NOTHING, called by patches/pots.py). Buried, hanging, sunken or dropped things vanish as they appear. They count as done, with
+the chosen sound. Things in plain sight are no checks at all (NO_CHECK, dropNoChecks)."""
 import binascii
 import assembler
 import explorer
@@ -28,6 +24,7 @@ from locations.hookshot import HookshotDrop
 from locations.items import *
 from locations.pot import Pot, POT_BANK
 from locations.seashell import Seashell
+from logic.keyorder import KeyOrder
 from logic.requirements import BUY, rupeeCost
 from patches import banks
 import patches.pots
@@ -110,6 +107,11 @@ def emptyChecks(logic, settings, rnd):
             rnd.choice(spots).item = item
         return bool(spots)
 
+    def keys(key):
+        """The most small keys the dungeon takes"""
+        dungeon = int(key[3:])
+        return max(KEYRING_SIZE[dungeon], logic.world_setup.doors.locks(dungeon) if logic.world_setup.doors and dungeon in logic.world_setup.doors.kinds else 0)
+
     rupees = [(spot, spot.item) for spot, _ in changes if spot.item.startswith("RUPEES_") or spot.item == MAX_RUPEES]
     BUY.paid = True  # (rupees are no matter yet)
     try:
@@ -153,6 +155,25 @@ def emptyChecks(logic, settings, rnd):
     hearts = [item for item in extras if item == HEART_CONTAINER][:HEARTS]
     for item in [item for item in extras if item != HEART_CONTAINER] + hearts:
         put(item, reached())
+    for _ in range(5):  # what is no longer needed with them (a sword does for the bow) goes too; those it led to lie elsewhere then
+        left = [(spot, item) for spot, item in changes if spot.item not in (NOTHING, NO_CHECK) and spot.item not in EXTRAS
+                and spot.item not in small and not spot.item.startswith("RUPEES_") and spot.item != MAX_RUPEES]
+        kept = [spot.item for spot, _ in left]
+        take(left)
+        at = reached()
+        shut = [(spot, item) for spot, item in changes if spot.item in EXTRAS and spot.location not in at]
+        for spot, item in shut:
+            extra, spot.item = spot.item, item
+            put(extra, at)
+        if not shut and kept == [spot.item for spot, _ in left]:
+            break
+    while True:  # (a spare key back for each dungeon where Link could use them on the wrong doors, and get stuck)
+        stuck = {key: at for key, at in KeyOrder(logic).stuck().items() if sum(spot.item == key for spot in logic.iteminfo_list) < keys(key)}
+        if not stuck:
+            break
+        for key, at in stuck.items():
+            if not put(key, at):
+                raise RuntimeError("Not enough room for the small keys")
     logic.no_checks = dropNoChecks(logic)
 
 
@@ -203,9 +224,8 @@ def addNothing(rom, settings, pots):
         assert not any(rom.banks[bank][address - 0x4000:address - 0x4000 + len(code)]), "nothing.py: in use"
         rom.banks[bank][address - 0x4000:address - 0x4000 + len(code)] = code
 
-    # bc: the item's entity, not drawn, and gone: a chest's (entity $07; its item was given as the chest opened, 03:509C), or a thing
-    # on the ground, as if Link had taken it (its room is done: 03:512A; unless it is NO_CHECK it counts, with the sound). l: 0.
-    # Keeps bc
+    # bc: the entity of an empty item, never drawn: a chest's ($07) or one on the ground, which counts as taken (03:512A).
+    # l: 0. Keeps bc
     put(NOTHING_BANK, 0x4000, ("""
         jp   show
         jp   playSound          ; $4003: Link opens it (GiveItemFromChest)
@@ -285,8 +305,8 @@ def addNothing(rom, settings, pots):
         set  6, [hl]
     noShell:""" if settings.seashellsensor else "") + table)
     if pots:
-        # bc: a check's index, hl, d: its byte and bit (PotBit). It holds something: back (keeps bc, d, hl). It holds nothing: it is
-        # taken now, and back to where the routine that called this was called from: h 0 and l 1
+        # bc: a check's index, hl, d: its byte and bit (PotBit). Holds something: return (keeps bc, d, hl).
+        # Empty: mark it as taken and return to the caller's caller with h 0, l 1
         put(POT_BANK, POT_NOTHING, ("""
             jr   lookup             ; PotLookup: something comes out: NotGone
             nop

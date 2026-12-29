@@ -1,18 +1,13 @@
-# Pot, bush, rock and tree sanity: a spot that still holds a check is drawn in a color of its own (settings potcolor,
-# bushcolor, rockcolor, treecolor), until its item is taken. (Trees: with the LoZR core only.)
+# Colors for spots with a check: pots, bushes, rocks and trees (settings potcolor, bushcolor, rockcolor, treecolor).
 #
-# With the LoZR core those tiles just have colors of their own (attribute bit 4: patches/tilecolors.py). Other emulators:
+# With the LoZR core those tiles have colors of their own (patches/tilecolors.py). Trees only work there. Other emulators:
 #
-# On GBC each 8x8 background tile takes one of 8 background palettes. Per room we pick a palette nothing there uses
-# (nor the chest colors, patches/chestcolors.py), and give the spot's tiles that palette: colors 0 and 3 (the ground
-# and the outline) from the spot's normal palette, 1 and 2 from the color picked. Like the chest colors:
-#   - GetBGAttributesAddressForObject (1A:6638, every object the game draws) gets SpotHook: on a new room it loads the
-#     room's plan into WRAM (SpotPlanLoad); a spot object still holding its check gets its attributes from the plan
-#     (SpotCheck), with the marked palette.
-#   - Each frame (MainLoop, SpotFrame) the marked palettes in wBGPal1 get their colors, so the game's own palette
-#     copies (full, partial, animated) carry them; what the game had there is kept in SRAM and put back when
-#     leaving the room (SpotPlanLoad).
-# The plan and the code are in POT_BANK (patches/pots.py), next to the spot table.
+# A tile uses one of 8 background palettes. For each room we take a palette nothing else there uses (nor the chest colors,
+# patches/chestcolors.py) and give it to the spots: colors 0 and 3 as before, 1 and 2 the picked color.
+# - SpotHook (1A:6638, runs for every object the game draws): loads the room's plan (SpotPlanLoad), and gives a spot that still
+#   holds its check the marked palette (SpotCheck)
+# - SpotFrame (every frame): colors the marked palettes in wBGPal1. The game's own colors wait in SRAM until Link leaves
+# Plan and code are in POT_BANK (patches/pots.py).
 import binascii
 from assembler import ASM
 from locations.pot import POT_BANK, POT_ITEMS
@@ -36,11 +31,9 @@ POINTERS = 0x7000  # the plans' addresses (2 bytes each)
 PLANS = 0x7200     # up to $7FFF
 HOOK = 0x747A      # bank 1A, free space (before the chest colors at $7800)
 SPOT_TYPES = (0x20, 0x5C, 0xD3, 0xDD)  # the objects SpotHook looks at (pots and rocks, bushes, crystals): patches/freecamera.py CellSync
-# WRAM (unused by the game): $DB9F: $80 | group << 4 | 4 (a merged palette, MERGES) | number of marked palettes (0-2; 3: the
-# LoZR core colors them);
-# $DBA0: room;
-# $DBA1, $DBA2: a marked palette each (normal palette | marked palette << 3); $DBA4: their colors (3 bits each).
-# SRAM: $B502-$B511 the game's colors of the marked palettes, $B520-$B52D SpotFrame's work (next to pots.asm's)
+# WRAM: $DB9F: $80 | group << 4 | 4 (merged palette, MERGES) | how many marked palettes (0-2; 3: the LoZR core does it)
+# $DBA0: room. $DBA1, $DBA2: marked palettes (normal | marked << 3). $DBA4: their colors (3 bits each)
+# SRAM: $B502-$B511: the game's colors of the marked palettes. $B520-$B52D: SpotFrame's work
 STATE = 0xDB9F
 
 # SpotHook: the objects of trees (their number * 4 in bc)
@@ -71,10 +64,9 @@ def spotTypes(plan):
     return SPOT_TYPES + (TREE_OBJECTS if hasTrees(plan) else ())
 
 
-# Rooms where every palette is taken (or only the status bar's are left): one palette's few tiles (a lamp, a chest's
-# lower half, the corner of a tree) move to the palette closest in color, which frees it for the marked spots.
-# room: (palette freed, palette its tiles take, objects that take another palette instead).
-# $172, $176, $1B6: only the pots have palette 0: the ones without a check move. (Not needed with the LoZR core.)
+# Rooms with no free palette: move the few tiles of one palette to the closest other one, which frees it.
+# room: (palette freed, palette its tiles take, objects that take another one instead).
+# $172, $176, $1B6: only pots have palette 0, so those without a check move
 MERGES = {0x007: (5, 0), 0x00E: (5, 3), 0x024: (5, 0), 0x034: (5, 0), 0x058: (5, 0), 0x0C5: (5, 0), 0x0D4: (5, 0), 0x0D5: (5, 0),
           0x136: (3, 2), 0x152: (3, 6, {0xAC: 2}), 0x172: (0, 3), 0x176: (0, 3), 0x1B6: (0, 3), 0x2A2: (7, 0),
           0x2A3: (3, 7), 0x2A8: (3, 7), 0x2B0: (3, 6), 0x2D6: (3, 2), 0x2D7: (3, 7), 0x2FE: (3, 7)}
@@ -295,8 +287,7 @@ RoomPlan:
     ret
 
 SpotPlanLoad:
-    ; a new room: the marked palettes of the last one get their colors back (SpotFrame keeps them in SRAM), and
-    ; this room's marked palettes go into WRAM (SpotFrame colors them, each frame)
+    ; A new room: give the last one's marked palettes their colors back, and load this room's into WRAM
     push bc
     call $27D0                  ; EnableSRAM
     ld   a, [STATE]
@@ -416,9 +407,7 @@ SetOf:
     ret
 
 SpotFrame:
-    ; each frame in the world (MainLoop, patches/bank3e.asm/multiworld.asm): a marked palette in wBGPal1 gets
-    ; colors 0 and 3 of its spots' normal palette and 1 and 2 of the color picked; what the game had there first
-    ; is kept in SRAM (BACKUP) for SpotPlanLoad to put back
+    ; Every frame in the world: color the marked palettes in wBGPal1. What the game had there is kept in SRAM (BACKUP)
     ld   a, [STATE]
     bit  7, a
     ret  z
@@ -825,9 +814,8 @@ FindSpot:
         cp   $74
         jr   nz, normal
     spot:
-        ; de: its place in wRoomObjects: on the stack (GetBGAttributesAddressForObject's hl), except for a room
-        ; scrolling in (DoUpdateBGRegion, back at 00:2299), which passes its tilemap there: the place is
-        ; hMultiPurpose2 then. Another caller's pointer outside wRoomObjects ($D711-$D79F): no spot
+        ; de: the object's place in wRoomObjects. It is on the stack, but a room that scrolls in (back at 00:2299) has it in
+        ; hMultiPurpose2. Anything outside of $D711-$D79F is no spot
         db   $F8, $06           ; ld hl, sp+6: the return address
         ld   a, [hl+]
         cp   $99
@@ -869,8 +857,7 @@ FindSpot:
         pop  hl
         NEXT
     farcall:
-        ; a: the routine (0 SpotCheck, 3 SpotPlanLoad). The hook can run inside another Farcall (pots.asm PotLift:
-        ; RevealObjectUnderObject redraws the object): its return bank ($DE04) is put back after, the carry kept
+        ; a: the routine (0 SpotCheck, 3 SpotPlanLoad). Can run inside another farcall: put its return bank ($DE04) back, keep the carry
         ld   [$DE03], a
         ld   a, [$DE04]
         push af

@@ -55,6 +55,8 @@ class WorldSetup:
         self.lostwoods_hint = None  # (source, owl text id), see patches.lostwoods.pickHint
         self.enemy_swaps = None  # {dungeon: {enemy: replacement}}, see patches.enemizer.pickDungeonSwaps
         self.shop_prices = None  # {shop room: [price of item 1, price of item 2]}, see patches.shop.pickPrices
+        self.bomb_caves = None  # the cave entrances that are walls (None: the game's), see patches.bombcaves.pick
+        self.doors = None  # door rando (doorrando.Doors)
         self.medicine_price = None  # Crazy Tracy's (None: hers, 28 or 42), see patches.shop.pickMedicinePrice
 
     def getEntrancePool(self, settings, connectorsOnly=False):
@@ -246,11 +248,18 @@ class WorldSetup:
                     values.remove(value)
             if settings.heartcontainers:
                 self.boss_mapping += [8]
-        if settings.miniboss != "default":
+        if settings.miniboss != "default" or settings.insane:  # (Insane Mode: the dungeons' own are random too, for bingo shuffled)
             values = [name for name in self.miniboss_mapping.values()]
-            for key in self.miniboss_mapping.keys():
+            keys = list(self.miniboss_mapping)
+            miniboss = settings.miniboss
+            if miniboss == "default":
+                keys = [key for key in keys if key not in ("moblin_cave", "armos_temple")]
+                miniboss = "random"
+                if settings.goal.startswith("bingo") or settings.goal == "mix" and settings.mix_bingo:
+                    values, miniboss = [self.miniboss_mapping[key] for key in keys], "shuffle"
+            for key in keys:
                 self.miniboss_mapping[key] = rnd.choice(values)
-                if settings.miniboss == 'shuffle':
+                if miniboss == 'shuffle':
                     values.remove(self.miniboss_mapping[key])
 
         self.pots = pickPots(settings, rnd)
@@ -297,11 +306,32 @@ class WorldSetup:
         self.inside_to_outside = settings.entranceshuffle not in {"wild", "insane", "madness"}
         self.keep_two_way = settings.entranceshuffle not in {"chaos", "insane", "madness"}
         self.one_on_one = settings.entranceshuffle not in {"madness"}
+        if settings.bombcaves:
+            import patches.bombcaves
+            self.bomb_caves = patches.bombcaves.pick(rnd)
         self.pickEntrances(settings, rnd)
         if settings.shopprices and settings.overworld in ("normal", "nodungeons"):
             import patches.shop
             self.shop_prices = patches.shop.pickPrices(rnd, settings.shopprices)
             self.medicine_price = patches.shop.pickMedicinePrice(rnd, settings.shopprices)
+        if settings.doorrando or settings.crossdoors:
+            import doorrando
+            import logic.doors
+            fits = logic.doors.keysFit(settings, self)
+            if self.dungeon_chain is None:
+                self.doors = doorrando.pick(rnd, settings, fits=fits)
+            else:  # (only its own: a generated dungeon can be in the rooms of one that is not in the chain)
+                self.doors = doorrando.pick(rnd, settings, [dungeon for dungeon in self.dungeon_chain if isinstance(dungeon, int)], fits)
+            if self.doors.rooms:
+                self.bingo_goals = bingo.withCrossedDoors(self.bingo_goals, settings, self.doors.rooms)
+            if self.doors.fights:
+                self._dropEnemies()
+
+    def _dropEnemies(self):
+        """Insane Mode: no enemy in a room with a fight has a check (it goes for the fight)"""
+        left = [enemy for enemy in self.enemies if enemy[0] not in self.doors.fights]
+        self.enemies = [(*enemy[:4], len(self.pots) + n, *enemy[5:]) for n, enemy in enumerate(left)]
+        self.bingo_goals = bingo.withEnemies(self.bingo_goals, self.pots, self.enemies)
 
     def _buildDungeonChain(self, settings, rnd):
         chainlength = int(settings.dungeonchainlength)
@@ -313,9 +343,7 @@ class WorldSetup:
         self.dungeon_chain = self.dungeon_chain[:chainlength]
         # Check if we randomly replace one of the dungeons with a cavegen
         if rnd.randrange(0, 100) < 80:
-            random_dungeon = dungeongen.dungeongen.Generator(rnd)
-            random_dungeon.generate()
-            dungeongen.dungeongen.dump("cave.svg", random_dungeon)
+            random_dungeon = dungeongen.dungeongen.seededDungeon(rnd.getrandbits(32))
             self.dungeon_chain[rnd.randint(0, len(self.dungeon_chain) - 2)] = random_dungeon
         # Check if we want a random extra insert.
         if rnd.randrange(0, 100) < 80:
@@ -327,6 +355,8 @@ class WorldSetup:
         if patches.overworld.isNormalOverworld(rom):
             import patches.entrances
             self.entrance_mapping = patches.entrances.readEntrances(rom)
+            import patches.bombcaves
+            self.bomb_caves = patches.bombcaves.read(rom)
         else:
             self.entrance_mapping = {"d%d" % (n): "d%d:inside" % (n) for n in range(9)}
             self.entrance_mapping.update({"d%d:inside" % (n): "d%d" % (n) for n in range(9)})
@@ -344,7 +374,10 @@ class WorldSetup:
         import patches.shop
         self.shop_prices = patches.shop.readPrices(rom)
         self.medicine_price = patches.shop.readMedicinePrice(rom)
-        self.dungeon_chain = [0, 1, 2, 3, 4, 5, 6, 7, 8]  # TODO Actually read this from rom
+        import patches.doors
+        import patches.dungeon
+        self.doors = patches.doors.readDoors(rom)
+        self.dungeon_chain = patches.dungeon.readChain(rom) or [0, 1, 2, 3, 4, 5, 6, 7, 8]
 
 
 def pickPots(settings, rnd):

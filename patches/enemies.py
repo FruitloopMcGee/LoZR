@@ -90,7 +90,10 @@ def fixDungeonItem(item_chest_id, dungeon_nr):
     return item_chest_id
 
 
-def getCleanBossRoom(rom, dungeon_nr):
+D7_DOOR_STUB = 0x7F80  # bank 2: free, between patches/lostwoods.py's and patches/doors.py's
+
+
+def getCleanBossRoom(rom, dungeon_nr, crossed=False):
     re = RoomEditor(rom, BOSS_ROOMS[dungeon_nr])
     new_objects = []
     for obj in re.objects:
@@ -116,7 +119,29 @@ def getCleanBossRoom(rom, dungeon_nr):
         new_objects = new_objects[:2] + [Object(1, 1, 0xAC), Object(8, 1, 0xAC), Object(1, 6, 0xAC), Object(8, 6, 0xAC)]
 
     # D7 has an empty room we use for most bosses, but it needs some adjustments.
-    if dungeon_nr == 6:
+    if dungeon_nr == 6 and crossed:
+        # Crossed doors: the instrument room can not be beside it there (patches/crossed.py). Its own door in 0x22E stays, and opens once this boss is
+        # beaten, as it does after the eagle: trigger 4, which no other room with this low byte has.
+        re.floor_object &= 0x0F
+        new_objects += [
+            Object(1, 6, 0xBE),
+            ObjectWarp(1, dungeon_nr, 0x22E, 24, 16)
+        ]
+        r = RoomEditor(rom, 0x22E)
+        r.objects[-1] = ObjectWarp(1, dungeon_nr, re.room, 24, 112)
+        r.store(rom)
+        rom.banks[0x14][0x22e - 0x100] = 0x24
+        rom.patch(0x02, D7_DOOR_STUB - 0x4000, "00" * 14, ASM("""
+            ldh  a, [$FFF6]         ; hMapRoom
+            cp   $2E
+            ret  nz
+            ld   a, [$DA23]         ; the status of 0x223
+            and  $20
+            jp   nz, $0C60          ; MarkTriggerAsResolved
+            ret
+        """))
+        rom.patch(0x02, 0x1FAB, "C55F", "%02X%02X" % (D7_DOOR_STUB & 0xFF, D7_DOOR_STUB >> 8))
+    elif dungeon_nr == 6:
         # Move around the unused and instrument room.
         rom.banks[0x14][0x03a0 + 6 + 1 * 8] = 0x00
         rom.banks[0x14][0x03a0 + 7 + 2 * 8] = 0x2C
@@ -155,7 +180,7 @@ def getCleanBossRoom(rom, dungeon_nr):
     return re
 
 
-def changeBosses(rom, mapping: List[int]):
+def changeBosses(rom, mapping: List[int], crossed=False):
     # Fix the color dungeon not properly warping to room 0 with the boss.
     for addr in range(0x04E0, 0x04E0 + 64):
         if rom.banks[0x14][addr] == 0x00 and addr not in {0x04E0 + 1 + 3 * 8, 0x04E0 + 2 + 6 * 8}:
@@ -194,7 +219,7 @@ def changeBosses(rom, mapping: List[int]):
                 rom.banks[0x14][BOSS_ROOMS[dungeon_nr] - 0x100] = 0x2A
 
                 # Add the staircase to the boss, and fix the warp back.
-                re = getCleanBossRoom(rom, dungeon_nr)
+                re = getCleanBossRoom(rom, dungeon_nr, crossed)
                 re.objects += [Object(4, 4, 0xBE), ObjectWarp(2, 3, 0x1EF, 24, 16)]
                 re.store(rom)
                 re = RoomEditor(rom, 0x1EF)
@@ -217,7 +242,7 @@ def changeBosses(rom, mapping: List[int]):
             rom.patch(0x03, 0x1A04, ASM("ld hl, $DA2E"), ASM("ld hl, $%04x" % (getBossRoomStatusFlagLocation(dungeon_nr))))
 
             # Add the staircase to the boss, and fix the warp back.
-            re = getCleanBossRoom(rom, dungeon_nr)
+            re = getCleanBossRoom(rom, dungeon_nr, crossed)
             re.objects += [
                 Object(3, 3, 0x2C),
                 ObjectHorizontal(4, 3, 0x22, 2),
@@ -238,7 +263,7 @@ def changeBosses(rom, mapping: List[int]):
             rom.banks[0x3E][0x3300 + 0x02E8] = fixDungeonItem(rom.banks[0x3E][0x3300 + BOSS_ROOMS[dungeon_nr]], dungeon_nr)
         else:
             rom.banks[0x14][BOSS_ROOMS[dungeon_nr] - 0x100] = 0x21
-            re = getCleanBossRoom(rom, dungeon_nr)
+            re = getCleanBossRoom(rom, dungeon_nr, crossed)
             re.entities = [BOSS_ENTITIES[target]]
 
             if target == 4:
@@ -290,12 +315,43 @@ def readBossMapping(rom):
             mapping.append(3)
         elif isinstance(r.objects[-1], ObjectWarp) and r.objects[-1].room == 0x2f8:
             mapping.append(6)
+        elif dungeon_nr == 6 and any(isinstance(obj, ObjectWarp) and obj.room == 0x1ef for obj in RoomEditor(rom, 0x22E).objects):
+            mapping.append(3)  # (changeBosses: the eagle's own door leads to the fish)
         else:
             mapping.append(dungeon_nr)
     return mapping
 
 
-def changeMiniBosses(rom, mapping):
+# These note in their room's status that they are beaten, and only find it in the dungeons they are from
+MARKS_ROOM = {"GRIM_CREEPER": range(8), "BLAINO": range(8), "AVALAUNCH": ("c1", "c2"), "GIANT_BUZZ_BLOB": ("c1", "c2")}
+
+
+def _fixRoomMarks(rom):
+    """The Grim Creeper and Blaino do not know the Color Dungeon (they came back there, and a room of Tail Cave was done), Avalaunch and the
+    Giant Buzz Blob nothing else (they wrote over other memory: a room of the Color Dungeon was done...)"""
+    status = """
+        ldh  a, [$FFF6]     ; hMapRoom
+        ld   l, a
+        ld   h, $D9         ; wIndoorARoomStatus
+        ldh  a, [$FFF7]     ; hMapId
+        cp   $06
+        jr   c, there
+        inc  h
+        inc  a
+        jr   nz, there
+        ld   h, $DD         ; wColorDungeonRoomStatus ($DDE0)
+        ld   a, l
+        add  a, $E0
+        ld   l, a
+    there:
+    """
+    rom.patch(0x18, 0x3FB9, "2100D8F0F65FFAA5DB57F0F7FE1A3005FE06380114197EF62077E0F8C9", ASM(status + "ld a, [hl]\nor $20\nld [hl], a\nldh [$FFF8], a\nret"), fill_nop=True)
+    rom.patch(0x36, 0x3FC0, "00" * 0x20, ASM(status + "set 5, [hl]\nldh a, [$FFF6]\nld e, a\nret"), fill_nop=True)
+    rom.patch(0x36, 0x1C80, "21E0DDF0F65F5019CBEEC9", ASM("jp $7FC0"), fill_nop=True)
+
+
+def changeMiniBosses(rom, mapping, doors=False, fights=False):
+    """doors: the seed has other doors (doorrando.py). fights: Insane Mode"""
     # Fix avalaunch not working when entering a room from the left or right
     rom.patch(0x03, 0x0BE0, ASM("""
         ld  [hl], $50
@@ -327,16 +383,37 @@ def changeMiniBosses(rom, mapping):
         ld  hl, $C17B
         or  [hl]
         ret nz
+    """ + ("""
         ldh a, [hMapRoom] ; room
         cp  $45 ; check for D3 dodogo room
         ret z
         cp  $7F ; check for armos temple room
         ret z
         jp  $54B5
-    """), fill_nop=True)
+    """ if not doors else """
+    #IF %(fights)d
+        ld  a, [$C190] ; patches/bossfights.py STATE: a fight
+        cp  $30
+        ret z
+    #ENDIF
+        ; Half of the minibosses push Link back from the room's edge (all bosses do, and the Master Stalfos). Then he could not leave by
+        ; a locked or bombed doorway, which does not shut and for which the logic asks no fight: shut doors hold him, nothing else
+        ldh a, [$FFEB] ; hActiveEntityType
+        cp  $5F ; ENTITY_MASTER_STALFOS
+        ret z
+        cp  $F9 ; ENTITY_HARDHIT_BEETLE
+        jr  z, holds
+        rla     ; $80 and up: the minibosses
+        ret c
+    holds:
+        jp  $54B5
+    """ % {"fights": fights})), fill_nop=True)
 
     # Patch smasher to spawn the ball closer, so it doesn't spawn on the wall in the armos temple
     rom.patch(0x06, 0x0533, ASM("add a, $30"), ASM("add a, $20"))
+
+    if not fights and any(name in MARKS_ROOM and target not in MARKS_ROOM[name] for target, name in mapping.items()):
+        _fixRoomMarks(rom)  # (Insane Mode: patches/bossfights.py minibossFixes)
 
     if any(name == "MOBLIN_KING" and target != "moblin_cave" for target, name in mapping.items()):
         fixMoblinKingAsMiniboss(rom)

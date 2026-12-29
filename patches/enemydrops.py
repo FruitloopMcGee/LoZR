@@ -1,22 +1,17 @@
-# Enemy sanity (settings enemysanity): the enemies world_setup.enemies picked (worldSetup.py pickEnemies,
-# logic/enemies.py) drop their item when killed. While they hold it they glow (setting enemycolor) and have a marker
-# (enemymarker: a star, the item or a question mark).
+# Enemy sanity (setting enemysanity): picked enemies (worldSetup.py pickEnemies, logic/enemies.py) drop an item when beaten.
+# Until then they glow (enemycolor) and wear a marker: a star, the item or a question mark (enemymarker).
 #
-# An enemy is its room and its load order (wEntitiesLoadOrderTable: its place in the room's entity list); a miniboss
-# is its room and its type (some are spawned). Bank ENEMY_BANK: the code at $4000 (EnemyFind, EnemyMask, EnemyFrame,
-# EnemyDead, EnemyDraw...), the table at TABLE (group, room, load order ($FF: the room's miniboss), index lo, index hi;
-# group 0 ends it), the list for the spoiler log at READBACK, then the markers' tables, the colors.
-# The item and its taken bit are a pot's (patches/pots.py: the same numbering, POT_BANK's items and PotSpawnAt).
+# An enemy is its room and load order (its place in the room's list). A miniboss is its room and type, as some get spawned.
+# Item and "taken" bit work like a pot's (patches/pots.py).
 #
-# The game: DidKillEnemy (00:3F50) calls EnemyKilled (rst 8 $2C, patches/bank3e.asm/enemies.asm) in place of the
-# drop handler: the item pops out (patches/lostchecks.py: also when it is not killed but gone some other way; the free
-# camera's enemies keep their check when they walk into another room: Held). LoadRoomEntities
-# (00:37FE, for the free camera's neighbour rooms too) calls EnemyRoom ($2E): EnemyMask notes the room's enemies with
-# a check (E_RMASK: load orders 0-7, E_RMINI: its miniboss, by room). The sprite renderers' end (00:3C69, 00:3D47)
-# calls EnemyDraw ($2D, then EnemyDraw here): a marked enemy's sprites (by its room, wEntitiesRoomTable) take the
-# glow's palette and its marker goes in front of them. EnemyFrame (every frame, from MainLoop) drops a miniboss's
-# check once its room's fight is over (some leave without dying); the glow and the star borrow sprite palettes (5, 7
-# or 6, whichever no other sprite uses) and give them back.
+# Bank ENEMY_BANK: code at $4000. TABLE: group, room, load order ($FF: miniboss), index low, index high; group 0 ends it.
+# READBACK: the list for the spoiler log. Then marker tables and colors.
+#
+# Hooks:
+#   EnemyKilled (rst 8 $2C, from 00:3F50): the item pops out. patches/lostchecks.py covers enemies that leave another way
+#   EnemyRoom ($2E, from 00:37FE): EnemyMask notes which enemies of a room hold a check (E_RMASK, miniboss: E_RMINI)
+#   EnemyDraw ($2D, from 00:3C69 and 00:3D47): glow and marker
+#   EnemyFrame (every frame): drops a miniboss's check if he left without dying, and lends sprite palettes to glow and star
 import binascii
 import math
 from assembler import ASM
@@ -162,8 +157,7 @@ TRAP_LOOKS := $B920             ; SRAM: the items the traps look like: 16, by th
 WALLET_SPRITES := $7910         ; patches/bank3e.asm/wallet.asm WalletSprites
 
 EnemyFind:
-    ; c: the load order ($FF: the room's miniboss) of an enemy of room b (of the group Link is in). bc: the index of
-    ; its check (b $FF: none), e: $80 for a miniboss
+    ; c: load order ($FF: miniboss), b: room -> bc: the index of its check (b $FF: none), e: $80 for a miniboss
     call RoomDE
     ld   e, b
     ld   hl, TABLE_
@@ -201,9 +195,8 @@ EnemyFind:
     ret
 
 EnemyMask:
-    ; the room whose entities load (hMapRoom; the free camera's neighbours too): E_RMASK its enemies (load orders
-    ; 0-7) whose check is not taken yet, E_RMINI its miniboss's; for the item marker their items (E_RING). The first
-    ; time this session (wDBA8 bit 0): all cleared (SRAM on)
+    ; A room's entities load (hMapRoom, or a neighbor of the free camera). Note which still hold a check: E_RMASK, E_RMINI,
+    ; and their items for the marker (E_RING). The first time this session (wDBA8 bit 0) clear everything
     ld   a, [$DBA8]
     and  $01
     jr   nz, .ready
@@ -301,7 +294,7 @@ EnemyMask:
     jr   .skip2
 
 RingNew:
-    ; d, e: a room (RoomDE). c: the entry in E_RING for it: the one it has, else one of a room that is not around Link
+    ; d, e: a room (RoomDE) -> c: its entry in E_RING, or one that can be reused
     call RingFind
     ret  c
     ld   c, $00
@@ -426,9 +419,8 @@ TakenBit:
     ret
 
 EnemyFrame:
-    ; every frame (MainLoop). A miniboss room whose fight is over (wRoomEventEffectExecuted: its trigger) and whose
-    ; miniboss's check has not dropped this visit (E_RMINI bit 6: EnemyKilled drops it where it dies): it pops
-    ; out at Link (some minibosses leave without dying: the Grim Creeper; a check not picked up comes back so)
+    ; Every frame: if a miniboss fight is over but his check did not drop, it pops out at Link.
+    ; The Grim Creeper leaves without dying, for example. A check left behind comes back this way, too
     ld   a, [$DBA8]             ; (E_RMASK and E_RMINI set up)
     and  $01
     jr   z, MarkFrame
@@ -476,8 +468,7 @@ EnemyFrame:
     ld   [hl], a
 
 MarkFrame:
-    ; the borrowed sprite palettes (the glow's, the star's) stay while a marked enemy is drawn; else they are given
-    ; back. The glow's colors step, the star turns
+    ; The glow and the star borrow sprite palettes while a marked enemy is drawn, and give them back after
     ld   a, [GLOW_ON]
     ld   b, a
     ld   a, [MARKER]
@@ -597,8 +588,8 @@ PalWrite:
     ret
 
 Keep:
-    ; hl: a borrow (GLOWS, STARS), c: the palettes the other sprites used, d: the other borrow's palette. It keeps
-    ; its palette while no other sprite uses it, else it takes one none uses: 5 (rarely used), else 7, else 6
+    ; hl: a borrow (GLOWS, STARS), c: palettes in use by others, d: the other borrow's palette.
+    ; Keep the palette while it is free, else take 5, 7 or 6
     ld   a, [hl]
     and  a
     jr   z, .pick
@@ -645,9 +636,8 @@ Free:
     ret
 
 Release:
-    ; hl: a borrow. Its palette gets the room's colors back, from the game's own copy: its palette loads write the
-    ; colors in WRAM banks 1 and 2, and only fades (and we) change bank 1's. Not colors kept from before: they could be
-    ; a fade's (the menu's), and a room change does not always load palettes (the free camera's, a dungeon's)
+    ; hl: a borrow. Give its palette the room's colors back, from the game's clean copy in WRAM bank 2.
+    ; Saved colors would not do: they could come from the middle of a fade
     ld   a, [hl]
     and  a
     ret  z
@@ -703,9 +693,8 @@ GlowColors:
     jp   PalWrite
 
 EnemyDraw:
-    ; bc: an entity just drawn (patches/bank3e.asm/enemies.asm EnemyDraw), its sprites from wOAMNextAvailableSlot on.
-    ; A marked enemy (by its room: E_RMASK, E_RMINI) gets the glow's palette (not while it flashes from a hit) and
-    ; its marker; the other entities' palettes are noted (E_USED: MarkFrame borrows palettes none uses)
+    ; bc: an entity just drawn. A marked enemy gets the glow (not while it flashes from a hit) and its marker.
+    ; For all others note their palettes (E_USED), so MarkFrame borrows free ones
     ld   a, [$DBA8]             ; (E_RMASK and E_RMINI set up)
     and  $01
     ret  z
@@ -833,9 +822,8 @@ EnemyDraw:
     ret
 
 Marker:
-    ; a: the marker (1 the star, 2 the item, 3 a question mark) of the marked enemy bc (e sprites): once a frame
-    ; (E_DRAWN), over its sprites (Box), if the room's sprites leave room for it. A miniboss's on its body only (its
-    ; spawned parts are of its type too)
+    ; a: marker (1 star, 2 item, 3 question mark), bc: enemy, e: its sprites. Draw it once a frame, if there are sprites left.
+    ; A miniboss gets it on his body only, as his parts have the same type
     ld   d, a
     ld   a, [E_WHICH]
     inc  a
@@ -964,9 +952,8 @@ Marker:
     ld   d, $08
 
 Place:
-    ; E_TEMP: d bytes of sprites (4 each) for the e sprites of entity bc: they go first (in front: the first sprite
-    ; shows over the others), its sprites after them. Only if this frame's sprites (wC3C1) with the entity's and
-    ; these stay under $50 (24 fit; some left for the others): no flicker from them
+    ; Put d bytes of sprites from E_TEMP in front of entity bc's e sprites (the first sprite is on top).
+    ; Only while all sprites stay under $50 bytes, so nothing flickers
     push bc
     ld   a, e
     add  a, a
@@ -1051,8 +1038,7 @@ Wrap:
     ret
 
 Box:
-    ; the box of the entity's e sprites (from wOAMNextAvailableSlot on; hidden ones not counted): E_TOP the highest
-    ; one's Y, E_LEFT and E_RIGHT the X of the leftmost and rightmost. Carry: none shows
+    ; The box around the entity's e sprites -> E_TOP, E_LEFT, E_RIGHT. Carry: none is visible
     push bc
     push de
     ld   a, $FF
@@ -1121,8 +1107,7 @@ Mid16:
     ret
 
 ItemSprite:
-    ; E_TEMP + 2, 3: the sprite of item a, as RenderChestItem draws it; a large item's two: E_TEMP + 2, 3, 6, 7 and
-    ; carry
+    ; a: an item -> its sprite in E_TEMP + 2, 3. A large one has two (+ 6, 7) and sets carry
 .item:
     cp   MINUS_FIRST            ; (a minus drop: as what it takes)
     jr   nc, .minus
@@ -1214,8 +1199,7 @@ ItemSprite:
     ret
 
 RingItem:
-    ; a: the item of the marked enemy being drawn (E_DROOM, E_WHICH), carry. No carry: its room's E_RING entry is
-    ; another's by now (an enemy that came along from afar)
+    ; a: the item of the enemy being drawn (E_DROOM, E_WHICH), carry. No carry: its E_RING entry was reused
     push bc
     push de
     call RoomDE
@@ -1297,9 +1281,8 @@ IsMiniboss:
     db   $81, $89, $60, $8E, $5E, $92, $BC, $BE, $F4, $F8, $E4, $88, $00
 
 Held:
-    ; bc: an entity. Carry: an enemy that holds a check: E_KROOM, E_KNUM its room and its number there, hl E_RMASK of that room, d its
-    ; bit. (The free camera's enemies walk into the rooms around: their number has bit 7 set then, and SHEET_ROOM + HOME_BASE
-    ; is the room they are from: patches/freecamera.py Migrate.) Keeps bc
+    ; bc: an entity. Carry: it holds a check: E_KROOM, E_KNUM: its room and number, hl, d: its byte and bit in E_RMASK.
+    ; With the free camera it may have walked in from next door (bit 7, patches/freecamera.py Migrate). Keeps bc
     call $27D0                  ; EnableSRAM
     ld   a, [$DBA8]             ; (E_RMASK set up)
     and  $01
@@ -1450,8 +1433,7 @@ EnemyGone:
     ret
 
 EnemyOut:
-    ; the check of E_KROOM's enemy E_KNUM is out: it holds none any more (its glow and its marker go; of two Gels of a Zol, the other
-    ; one's too); a miniboss's: it came out this visit (EnemyFrame). Keeps bc, de
+    ; Enemy E_KNUM of E_KROOM has dropped its check: end its glow and marker (a Zol's two Gels share it). Keeps bc, de
     ld   a, [E_KROOM]
     ld   l, a
     ld   h, HIGH(E_RMASK)
@@ -1560,8 +1542,7 @@ PalBit:
             assert length > 0, name
             bank[at - 0x4000:at - 0x4000 + length] = source[start:start + length]
 
-    # DidKillEnemy (00:3F50): EnemyKilled (rst 8 $2C) in place of the call of the drop handler (03:55CF, or bingo's
-    # 0D:7000: patches/bingo.py, which EnemyKilled calls then)
+    # Call EnemyKilled instead of the drop handler (03:55CF, or bingo's 0D:7000, which EnemyKilled then calls)
     at = rom.banks[0][0x3F50:0x3F5B]
     assert at in (binascii.unhexlify(ASM("ld a, $03\nld [$C113], a\nld [$2100], a\ncall $55CF")),
                   binascii.unhexlify(ASM("ld a, $0D\nld [$C113], a\nld [$2100], a\ncall $7000"))), at.hex()
@@ -1569,9 +1550,8 @@ PalBit:
     # LoadRoomEntities (00:37FE): EnemyRoom (rst 8 $2E) does what callsb UpdateRecentRoomsList did, then marks
     rom.patch(0x00, 0x37FE, "3E01EA0021CD025F", ASM("ld a, $2E\nrst 8"), fill_nop=True)
     if color != "off" or marker != "none":
-        # the ends of RenderActiveEntitySpritesPair (and Sprite) and Rect: EnemyDraw (rst 8 $2D), then bank $15 as
-        # callsb func_015_795D left it. b (0 there, rst 8 keeps bc): e, the low byte of the renderer's end (de), for
-        # the sprites it drew (a pair or one: its last byte; a rect: past it)
+        # The ends of the three sprite renderers: call EnemyDraw, then switch to bank $15 as before.
+        # b: low byte of the renderer's end, which tells how many sprites it drew
         draw = "ld b, e\nld a, [$C123]\nld c, a\nld a, $2D\nrst 8\n"
         rom.patch(0x00, 0x3C63, "FA23C14F06003E15EA0021CD5D79", ASM(draw + "ld a, $15\nld [$2100], a"), fill_nop=True)
         rom.patch(0x00, 0x3D43, "FA23C14F3E15EA0021CD5D79", ASM(draw), fill_nop=True)  # (then jp ReloadSavedBank)
@@ -1592,8 +1572,8 @@ def _tileData(rows, colors):
     return out
 
 
-# Tiles there that are written to as the game runs (empty in the sheet): the number of what Link picks up (patches/pickups.py), the button
-# labels of the pause screen (patches/controls.asm MarkerTileIds), and F0-FF (map transitions, the wallet's digits...)
+# Tiles that look empty but are written while the game runs: pickup numbers (patches/pickups.py),
+# button labels (patches/controls.asm), and F0-FF (map transitions, wallet digits)
 WRITTEN_TILES = {0x4E, 0x4F, 0x50, 0x51, 0x88, 0x89, 0xE6, 0xE7} | set(range(0xF0, 0x100))
 
 
@@ -1606,8 +1586,7 @@ def _putTiles(rom, tile, data):
 
 
 def starFrame(r, diagonal):
-    # The star (17x17, as approved): arms of r pixels ("+"), or diagonals of 3/4 of that ("x"): white near the middle,
-    # light yellow on, a gold tip; the other four directions a light yellow pixel next to the middle
+    # The star, 17x17: arms of r pixels ("+"), or shorter diagonals ("x"). White inside, then yellow, gold tips
     grid = [[" "] * 17 for _ in range(17)]
     c = 8
     dirs = [(1, 1), (-1, 1), (1, -1), (-1, -1)] if diagonal else [(1, 0), (-1, 0), (0, 1), (0, -1)]
@@ -1626,9 +1605,8 @@ def starSize(frame):
 
 
 def addStar(rom, bank):
-    # 6 frames ("+" and "x", arms of 3, 4, 5): their left halves (the middle column on), 8x16 each: the right half is
-    # the same flipped. Tiles STAR_TILE on; STAR_TILES: the tile of each of the 120 frames (the size breathes every 60,
-    # the shape turns every 12); STAR_COLORS: white, light yellow, gold
+    # 6 pictures ("+" and "x", 3 sizes), left halves only: the right half is flipped. STAR_TILES: the tile for each of the 120 frames.
+    # STAR_COLORS: white, light yellow, gold
     data = bytearray()
     for diagonal in (False, True):
         for r in (3, 4, 5):

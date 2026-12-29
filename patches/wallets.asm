@@ -1,7 +1,6 @@
-; Wallets (patches/wallets.py): the code in bank $38, reached from bank $3E (wallet.asm WalletFar) by the jump
-; table at the start. wWallet ($DB59, saved, unused by the game): 0 no wallet (holds 0), 1 small (99), 2 large (999),
-; 3 tycoon (9999). Rupee counts of 1000 and more show as 4 narrow digits in 3 tiles of VRAM bank 1 ($F4-$F6, which nothing else uses:
-; the enemy star has $D8-$E3, patches/enemydrops.py).
+; Wallets (patches/wallets.py), bank $38. Bank $3E calls it (wallet.asm WalletFar) by the jump table at the start.
+; wWallet ($DB59, saved): 0 none, 1 small (99), 2 large (999), 3 tycoon (9999).
+; From 1000 on the count uses 4 narrow digits in 3 tiles of VRAM bank 1 ($F4-$F6).
 
     jp   RupeesDigits       ; +0
     jp   RupeeCap           ; +3
@@ -127,8 +126,8 @@ RupeesDigits:
     ldi  [hl], a
     ret
 
-; every frame from UpdateRupeesCount while wRupeeUpload has work: the uploads, through the draw commands
-; for VRAM bank 1 (wDrawCommandVRAM1, $DC90, run in the next vblank; it holds 47 bytes, so the tiles take 2 frames)
+; Every frame while wRupeeUpload has work (UpdateRupeesCount): copy the tiles by draw commands for VRAM bank 1 ($DC90).
+; 47 bytes fit there, so it takes 2 frames
 RupeeTick:
     ld   a, [$DC90]         ; wDrawCommandsVRAM1Size: used this frame already
     and  a
@@ -221,9 +220,8 @@ RupeeTick:
     ldi  [hl], a
     ret
 
-; Writes tile b (0-2) of the 4 narrow digits at hl (16 bytes). Digits are 5 pixels wide with a pixel between them:
-; tile 0 = digit 0 and the left 2 pixels of digit 1, tile 1 = the rest of digit 1 and the left 4 pixels of digit 2,
-; tile 2 = the rest of digit 2 and digit 3.
+; Write tile b (0-2) of the 4 narrow digits at hl (16 bytes). Digits are 5 pixels wide, with 1 between them:
+; tile 0: digit 0, 2 pixels of digit 1. Tile 1: the rest of it, 4 pixels of digit 2. Tile 2: the rest of it, digit 3
 ComposeTile:
     ld   c, $00             ; row
 .row:

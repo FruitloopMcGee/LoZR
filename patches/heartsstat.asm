@@ -1,26 +1,18 @@
-; Layered hearts (patches/hearts.py): the bar's colours, the STAT interrupt. WRAM bank 4 from $DC00: HeartsTick
-; (hearts.asm) copies this there.
+; Layered hearts: the STAT interrupt that colors the bar (patches/hearts.py). HeartsTick copies it to WRAM bank 4 at $DC00.
 ;
-; The game's handler (00:0388) comes to 00:03FC in the world and the inventory, with its registers saved and WRAM bank
-; 1 on (c: the bank to put back). There 00:005B jumps to Entry with WRAM bank 4 on, b = wGameplayType, once HeartsTick
-; put this here (STAT_ON = 4); the way back is 00:0043 (WRAM bank 1 on, then ret: the stack is in banked WRAM).
-; No ROM bank is switched: the interrupt can come while the game reads a bank it switched to itself (LoadRoom).
+; Way in: the game's handler (00:0388) gets to 00:03FC with registers saved and WRAM bank 1 on. 00:005B jumps to Entry with
+; WRAM bank 4 on, b = wGameplayType. Way out: 00:0043, which turns WRAM bank 1 on again.
+; Never switch ROM banks here: the interrupt can come while the game is reading one.
 ;
-; The bar is the window's first 16 lines, from T = WY (128 in the world, 0 in the inventory). It shows the hearts in
-; colour sets 6 and 7 (blue and gold), so they go in for the bar and the room's own back after it:
-;   line 145 (in the VBlank, after the game's handler copied its colours: it turns the interrupts on after that; line
-;     144's interrupt can come first): the room's colours back if the bar's are still there, and SCX written again (the
-;     LoZR core's per-room BG takes the room's colours then); for a bar at the top (T < 2) the bar's colours now.
-; SAVE: the room's sets 6 and 7 as the game last copied them (hearts.py PalSave, after CopyPalettesToVRAM), not read
-; from the hardware: the game can copy new ones in any line before the bar (a room change), and colours read in mode 3
-; are $FF.
-;   line T-2: the bar's colours, in the HBlanks of lines T-1 and T (the bar's first line only has colour 0). (From line
-;     T-1's own interrupt the first came too late, a line on: the bar's first line had the room's colour 0.)
-;   line T+14 (a bar higher than the world's), or 28 for a bar at the top: the room's back (in the inventory its sets
-;     6 and 7 start lower, and it times a raster effect on line 16).
-;   line 143 for the world's bar: the room's back after its last line, before the VBlank: the game's VBlank handler
-;     writes SCX first thing, and the LoZR core takes the colours there (a long VBlank handler would otherwise leave
-;     the bar's in the next frame's top lines until line 145's interrupt comes).
+; The bar is the window's first 16 lines, from T = WY (128 in the world, 0 in the inventory). Its hearts use color sets 6 and 7:
+; line T-2     put the bar's colors in, in the HBlanks of lines T-1 and T. (Starting at T-1 was a line too late)
+; line T+14    put the room's back. Line 28 for a bar at the top, as the game has an effect on line 16
+; line 143     put the room's back for the world's bar, before the VBlank: the LoZR core reads the colors there
+; line 145     in the VBlank: put the room's back if still needed and write SCX again (the core reads the colors then).
+;              For a bar at the top, put the bar's in
+;
+; SAVE holds the room's sets 6 and 7 as the game last copied them (hearts.py PalSave). Reading them from the hardware is not safe:
+; the game can change them any time, and in mode 3 they read as $FF.
 
 EXIT    := $0043
 
@@ -87,8 +79,7 @@ Stat:
     jr   c, .before
     call SwapIn
 .end:
-    ; the line to put the room's back: T+14, or 28 for a bar at the top; 145 for the world's (its last lines only
-    ; have the hearts' tips)
+    ; The line to put the room's colors back: T+14, 28 for a bar at the top, 145 for the world's
     ld   a, d
     cp   2
     ld   a, 28
@@ -139,9 +130,8 @@ SwapIn:
     jp   Copy16
 
 Fade:
-    ; HeartColors, faded as the game's colours are. wTransitionSequenceCounter is 0 to 3 while the screen fades: how far,
-    ; the room's black tells (SAVE: set 6, colour 3; white too: the screen between two fades). The game fades out by adding
-    ; to each channel, and in from white with no channel under a level that goes down. Only when that changed. Keeps d.
+    ; HeartColors, faded like the game's own. While the screen fades (wTransitionSequenceCounter 0-3) the room's black
+    ; (SAVE: set 6, color 3) tells how far. Only when that changed. Keeps d
     ld   hl, SAVE + 6
     ld   a, [hl+]
     ld   c, a

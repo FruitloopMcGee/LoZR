@@ -34,8 +34,8 @@ def spotTiles(pots, rom=None):
 
 
 def spotsGone(rom, pots):
-    """The spots that do not come back: once they are cut the room's status says so and it is loaded without them (the bushes
-    over stairs in rooms $07, $4A and $AA). (index, status room, status bits)"""
+    """Spots that never come back once cut, as the room then loads without them (bushes over stairs in $07, $4A, $AA):
+    (index, status room, status bits)"""
     for room, x, y, index, dungeon, kind in pots:
         if room < 0x100 and kind != "tree":
             variant = patches.freecamera.roomVariant(rom, room)
@@ -234,8 +234,8 @@ PotBit:
     assert len(table) <= POT_GONE - 0x4100 and len(pots) <= 2048, (len(table), len(pots))
     bank[0x100:0x100 + len(table)] = table
 
-    # A spot that does not come back (spotsGone): not before its item was picked up (else leaving without it lost the check). And
-    # the item goes to Link as a tree's does (patches/trees.py FALL): on the way to it he would go down the stairs first
+    # A spot that never comes back (spotsGone) must stay until its item is taken. The item flies to Link like a tree's
+    # (patches/trees.py FALL), or he would go down the stairs first
     gone = binascii.unhexlify(ASM("""
         jp   notGone
         jp   taken
@@ -300,13 +300,11 @@ PotBit:
     assert len(gone) <= 0x100 and not any(bank[POT_GONE - 0x4000:POT_ITEMS])
     bank[POT_GONE - 0x4000:POT_GONE - 0x4000 + len(gone)] = gone
 
-    # RevealObjectUnderObject_trampoline (00:2178), what every way of taking away a bush, pot or rock calls (the
-    # sword, lifting, bombs, the boomerang, powder, the rod): PotLift (rst 8 $28) instead, with the tile (e) in
-    # wC11A (written by the game, never read); it looks for a check there and does what the trampoline did
+    # RevealObjectUnderObject_trampoline (00:2178) runs whenever a bush, pot or rock goes away, by any tool. Call PotLift
+    # (rst 8 $28) instead, with the tile (e) in wC11A: it looks for a check, then does what the trampoline did
     rom.patch(0x00, 0x2178, ASM("ld a, $14\nld [$2100], a\ncall $5526\njp $081D"),
               ASM("ld a, e\nld [$C11A], a\nld a, $28\nrst 8\njp $081D"), fill_nop=True)
-    # The end of SaveGameToFile: PotSave (rst 8 $29). Not with the 5 hit challenge (patches/health.py
-    # limitHitChallange): the game saves nothing but the death count, so the spots taken are not saved either
+    # The end of SaveGameToFile: PotSave (rst 8 $29). Not with the 5 hit challenge, where the game saves nothing but deaths
     save_end = binascii.unhexlify(ASM("call $27D0\nld a, [$DC0D]\ncall $27D0\nldi [hl], a\nret"))
     if rom.banks[0x01][0x1E5C:0x1E5C + len(save_end)] == save_end:
         rom.patch(0x01, 0x1E5C, ASM("call $27D0\nld a, [$DC0D]\ncall $27D0\nldi [hl], a\nret"),

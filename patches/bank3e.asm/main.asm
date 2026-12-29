@@ -1,5 +1,4 @@
-        ; (h = a, the routine: rst 8.) These routines make farcalls of their own: the return bank of one they run in is put
-        ; back after, or it would come back to this bank
+        ; h = a, the routine (rst 8). These routines make farcalls of their own, so put back the return bank of the outer one
         ld   a, [$DE04]         ; wFarcallReturnBank
         push af
         ld   a, h
@@ -98,11 +97,9 @@ SolvedJingle:
         jp   FarBank
 
 SideRun:
-        ; patches/core.py sideViewRunning: Link in side view, before his physics. While he runs with the boots the game
-        ; leaves out all of its ground and air checks (02:6A24): in the air he could jump (running off an edge does not
-        ; count as being in the air), and a jump never landed (no other jump, and the run went on). As in top view: no
-        ; jump from the air (hell logic keeps that one: MIDAIR_JUMP, logic/dungeon5.py), and a jump's landing ends the
-        ; run. Off an edge without a jump he runs on, as in the game.
+        ; Running in side view (patches/core.py sideViewRunning). The game skips its ground and air checks there (02:6A24), so Link
+        ; could jump in the air and never landed. Now it is as in top view: no jump from the air (hell logic keeps it: MIDAIR_JUMP),
+        ; and landing a jump ends the run. Running off an edge still works
         ld   a, [$C14A]     ; wIsRunningWithPegasusBoots
         and  a
         ret  z
@@ -161,9 +158,8 @@ VacuumMeets:
 #ENDIF
 
 ShotInView:
-        ; patches/freecamera.py: a thing that flies (entity c) is past the edge of the game's screen, where its code
-        ; deletes it? l = 0: yes. With the free camera's view (ACTIVE) that is where the view ends (16 pixels more),
-        ; not at its room's edge: it vanished in the middle of the picture. Keeps bc.
+        ; patches/freecamera.py: is flying entity c out of the picture, so the game may delete it? l = 0: yes.
+        ; With the free camera that is the edge of the view (+ 16 pixels), not of the room. Keeps bc
         ld   a, [$DD46]     ; ACTIVE: 1 the view, 2 a room change
         and  a
         jr   z, .game
@@ -255,8 +251,8 @@ ShotInView:
         ret
 
 TilesToWait:
-        ; 00:02F1 (patches/freecamera.py): l = the tiles the main loop waits for: the tileset, and the sprite sheets
-        ; but in a room of the free camera (ACTIVE), unless the game itself scrolls to the next one (SLOW)
+        ; 00:02F1 (patches/freecamera.py): l = what the main loop waits for: the tileset, and sprites. Not sprites in a room of the
+        ; free camera (ACTIVE), unless the game scrolls to the next one itself (SLOW)
         ldh  a, [$FF90]     ; hNeedsUpdatingBGTiles
         ld   l, a
         ld   a, [$DD46]     ; ACTIVE

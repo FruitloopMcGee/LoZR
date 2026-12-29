@@ -149,9 +149,8 @@ MessageAddSpace:
     ret
 
 ItemNameFar:
-    ; a = an item: its name into wCustomMessage, de = its end (the $FF). The names are in their own bank
-    ; (itemnames.asm: c = the item, b = 0 its name, 1 its shop name). bc is kept: callers like Tarin's gift keep
-    ; their entity's index in it
+    ; a = an item: put its name into wCustomMessage, de = its end (the $FF). itemnames.asm: c = the item, b = 0: name, 1: shop name.
+    ; Keeps bc
     ld   e, $00
     jr   ItemNameGo
 ShopItemNameFar:

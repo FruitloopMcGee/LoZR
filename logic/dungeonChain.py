@@ -8,6 +8,8 @@ from . import dungeon6
 from . import dungeon7
 from . import dungeon8
 from . import dungeonColor
+from . import crossed
+from .doors import markEnemies
 from .location import Location
 from locations.all import *
 from .requirements import *
@@ -18,11 +20,17 @@ def construct(configuration_options, *, world_setup, world, requirements_setting
     dungeon_constructors.update({
         "shop": Shop, "mamu": Mamu, "trendy": Trendy, "dream": DreamShrine, "chestcave": ChestCave,
     })
-    for dungeon in world_setup.dungeon_chain:
-        if isinstance(dungeon, dungeongen.dungeongen.Generator):
-            world.chain(GeneratedDungeonLogic(dungeon, configuration_options, world_setup, requirements_settings))
-        else:
-            world.chain(dungeon_constructors[dungeon](configuration_options, world_setup, requirements_settings))
+    chain = [GeneratedDungeonLogic(dungeon, configuration_options, world_setup, requirements_settings) if isinstance(dungeon, dungeongen.dungeongen.Generator) else
+             dungeon_constructors[dungeon](configuration_options, world_setup, markEnemies(requirements_settings, world_setup)) for dungeon in world_setup.dungeon_chain]
+    doors = world_setup.doors
+    if doors and doors.links:  # Crossed doors: which of its dungeons each room is in now. The last room of each leads on as without
+        dungeons = {number: dungeon for number, dungeon in zip(world_setup.dungeon_chain, chain) if isinstance(number, int)}
+        crossed.join(dungeons, doors)
+        for number, dungeon in dungeons.items():
+            assert dungeon.final_room.dungeon == number
+            crossed.addSpots(dungeon, number, world_setup, requirements_settings, lambda home: requirements_settings)
+    for dungeon in chain:
+        world.chain(dungeon)
     world.endChain()
 
 

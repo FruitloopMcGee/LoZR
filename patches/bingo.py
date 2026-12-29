@@ -889,13 +889,15 @@ def DropGoal(pots, enemies):
                 ArtTiles("glow"), group="drops")
 
 
-def ClearGoal(dungeon, options):
-    """Every check of a dungeon (checkMetadata, patches/mapbar.py checkFlag; owl statues only when they hold items)"""
+def ClearGoal(dungeon, options, rooms=None):
+    """Every check of a dungeon (checkMetadata, patches/mapbar.py checkFlag; owl statues only when they hold items). rooms: with crossed
+    doors, {room: the dungeon it is in now}"""
     from checkMetadata import checkMetadataTable
     import patches.mapbar
     owls = options.owlstatues in ("dungeon", "both")
+    now = {"%03X" % room: DUNGEONS[number - 1] for room, number in (rooms or {}).items()}
     flags = sorted({patches.mapbar.checkFlag(name_id) for name_id, metadata in checkMetadataTable.items()
-                    if metadata.area == dungeon and (owls or "Owl" not in name_id)} - {None})
+                    if now.get(name_id[2:5], metadata.area) == dungeon and (owls or "Owl" not in name_id)} - {None})
     code = ""
     for address, mask, alternate in flags:
         code += "ld a, [$%04X]\n" % address
@@ -903,6 +905,16 @@ def ClearGoal(dungeon, options):
             code += "ld hl, $%04X\nor [hl]\n" % alternate
         code += "and $%02X\njp z, clearZ\n" % mask
     return Goal("Get every item in %s" % dungeon, code + "jp setZ\n", ArtTiles("chest"), group="clear")
+
+
+def withCrossedDoors(goals, options, rooms):
+    """The board (or None) once it is known which dungeon each room is in"""
+    return goals and [ClearGoal(goal.description[len("Get every item in "):], options, rooms) if goal.group == "clear" else goal for goal in goals]
+
+
+def withEnemies(goals, pots, enemies):
+    """The board (or None) once other enemies hold a check (Insane Mode)"""
+    return goals and [DropGoal(pots, enemies) if goal.group == "drops" and enemies else goal for goal in goals]
 
 
 BINGO_GOALS = [

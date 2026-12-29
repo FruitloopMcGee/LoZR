@@ -1,9 +1,7 @@
-"""Setting potsword: a sword of level 1 or 2 breaks the pots of dungeons, caves and houses, like the bushes outside.
+"""Setting potsword: a sword of level 1 or 2 breaks pots.
 
-The sword's hit on what stands in the room (CheckStaticSwordCollision, 00:15AF) goes on for indoor crystals only; now for pots
-too, also those with a button under them. All the rest is the game's own: the piece of the room goes away
-(RevealObjectUnderObject, where a pot's check pops out: patches/pots.py), and it breaks. The logic: requirements.py pot.
-"""
+The game's sword check for things in the room (CheckStaticSwordCollision, 00:15AF) only covers crystals indoors. This adds pots.
+Checks still pop out, as the game's own code takes the pot away (RevealObjectUnderObject, patches/pots.py). Logic: requirements.py pot."""
 from assembler import ASM
 from patches import banks
 import patches.freecamera

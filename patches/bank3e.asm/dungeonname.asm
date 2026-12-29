@@ -1,6 +1,5 @@
-; rst 8 $2B, from OpenDungeonNameDialog (01:61EE, patches/core.py dungeonNameOnce): a dungeon's name shows the
-; first time it is entered in a save only. A bit per map, in the room status of room $1DF (maps 0-7) and $22F (maps
-; 8-9), unused rooms, so they are saved
+; rst 8 $2B, from OpenDungeonNameDialog (01:61EE): show a dungeon's name only the first time in a save.
+; A bit per map in the saved status of two unused rooms: $1DF (maps 0-7), $22F (maps 8-9)
 DungeonNameOnce:
     ld   a, [$C11C]             ; wLinkMotionState (as the game: only with Link free)
     and  a
@@ -8,7 +7,7 @@ DungeonNameOnce:
     ld   a, [$C17B]             ; wFreeMovementMode
     and  a
     ret  nz
-    ldh  a, [$FFF7]             ; the map
+    ldh  a, [hDungeonNow]       ; the map
     ld   hl, $D9DF
     cp   $08
     jr   c, .bit
@@ -29,6 +28,6 @@ DungeonNameOnce:
     ld   a, [hl]
     or   d
     ld   [hl], a
-    ldh  a, [$FFF7]
+    ldh  a, [hDungeonNow]
     add  $56
     jp   $2385                  ; OpenDialogInTable0

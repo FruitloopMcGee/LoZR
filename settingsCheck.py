@@ -1,5 +1,5 @@
-"""A quick look at a settings string before generating (the web UI shows it under the Randomize button): the settings
-that will be changed, and the ones no seed can be made with, with what to change."""
+"""Checks a settings string before generating, for the text under the web page's Randomize button:
+which settings will be changed, and which can't make a seed."""
 import json
 import random
 
@@ -7,6 +7,7 @@ import itempool
 import logic.main
 import worldSetup
 from settings import Settings
+from utils import Error
 
 # Settings that put items in the place of junk: (key, its value when off, its name)
 EXTRAS = (
@@ -25,19 +26,29 @@ ROOM = (
 )
 
 
-def poolProblem(settings):
-    """Why no item pool can be made with these settings, or None. (Random overworld and dungeon chain: their pool
-    comes from the map or the chain, and the randomizer tries other ones.)"""
+def poolProblem(settings, tries=1):
+    """Why no item pool can be made with these settings, or None. Random overworld and dungeon chain are left to the randomizer.
+    tries: door rando changes the number of keys, so try a few times"""
     if settings.overworld in ("random", "dungeonchain"):
         return None
-    rnd = random.Random(0)
-    try:
-        world_setup = worldSetup.WorldSetup()
-        world_setup.randomize(settings, rnd)
-        itempool.ItemPool(logic.main.Logic(settings, world_setup=world_setup), settings, rnd, False)
-    except (RuntimeError, ValueError, AssertionError) as e:
-        return str(e).replace(" with these settings", "")
-    return None
+    if settings.crossdoors:  # (it takes a while to pick: door rando has as many small keys or more, so what fits with it fits here)
+        other = changed(settings, "crossdoors", "")
+        other.doorrando = True
+        if poolProblem(other, tries) is None:
+            return None
+    problem = None
+    for n in range(tries if settings.doorrando or settings.crossdoors else 1):
+        rnd = random.Random(n)
+        try:
+            world_setup = worldSetup.WorldSetup()
+            world_setup.randomize(settings, rnd)
+            itempool.ItemPool(logic.main.Logic(settings, world_setup=world_setup), settings, rnd, False)
+            return None
+        except (RuntimeError, ValueError, AssertionError) as e:
+            problem = problem or str(e).replace(" with these settings", "")
+        except Error:  # (this roll has no such world: the randomizer rolls again)
+            return None
+    return problem
 
 
 def changed(settings, key, value):
@@ -64,7 +75,7 @@ def check(short_string):
     except ValueError as e:
         return json.dumps({"errors": ["Won't generate: %s." % (e,)], "changes": []})
     errors = []
-    problem = poolProblem(settings)
+    problem = poolProblem(settings, 8)
     if problem:
         offs, others = [], []
         for key, off, name in EXTRAS:

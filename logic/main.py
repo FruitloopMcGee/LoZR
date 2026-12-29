@@ -11,7 +11,9 @@ from . import dungeonColor
 from . import dungeonChain
 from . import pots
 from . import enemies
+from . import crossed
 from .requirements import AND, OR, COUNT, COUNTS, FOUND, RequirementsSettings
+from .doors import markEnemies
 from .location import Location
 from locations.items import *
 from locations.keyLocation import KeyLocation
@@ -34,6 +36,9 @@ class Logic:
             import patches.enemizer
             return patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), dungeon)
 
+        def _own(dungeon):  # and for its own logic
+            return markEnemies(_dr(dungeon), world_setup)
+
         if configuration_options.overworld == "dungeondive":
             world = overworld.DungeonDiveOverworld(configuration_options, r)
         elif configuration_options.overworld == "random":
@@ -44,6 +49,8 @@ class Logic:
             world = overworld.ALttP(configuration_options, world_setup, r)
         else:
             world = overworld.World(configuration_options, world_setup, r)
+            if world_setup.bomb_caves is not None:
+                world.setBombCaves(world_setup.bomb_caves, r)
 
         if configuration_options.overworld == "nodungeons":
             world.updateIndoorLocation("d1", dungeon1.NoDungeon1(configuration_options, world_setup, r).entrance)
@@ -58,21 +65,27 @@ class Logic:
         elif configuration_options.overworld == "dungeonchain":
             dungeonChain.construct(configuration_options, world_setup=world_setup, world=world, requirements_settings=r)
         elif configuration_options.overworld != "random":
-            dungeons = {1: dungeon1.Dungeon1(configuration_options, world_setup, _dr(1)),
-                        2: dungeon2.Dungeon2(configuration_options, world_setup, _dr(2)),
-                        3: dungeon3.Dungeon3(configuration_options, world_setup, _dr(3)),
-                        4: dungeon4.Dungeon4(configuration_options, world_setup, _dr(4)),
-                        5: dungeon5.Dungeon5(configuration_options, world_setup, _dr(5)),
-                        6: dungeon6.Dungeon6(configuration_options, world_setup, _dr(6)),
-                        7: dungeon7.Dungeon7(configuration_options, world_setup, _dr(7))}
+            dungeons = {1: dungeon1.Dungeon1(configuration_options, world_setup, _own(1)),
+                        2: dungeon2.Dungeon2(configuration_options, world_setup, _own(2)),
+                        3: dungeon3.Dungeon3(configuration_options, world_setup, _own(3)),
+                        4: dungeon4.Dungeon4(configuration_options, world_setup, _own(4)),
+                        5: dungeon5.Dungeon5(configuration_options, world_setup, _own(5)),
+                        6: dungeon6.Dungeon6(configuration_options, world_setup, _own(6)),
+                        7: dungeon7.Dungeon7(configuration_options, world_setup, _own(7))}
             if configuration_options.overworld != "alttp":
-                dungeons[8] = dungeon8.Dungeon8(configuration_options, world_setup, _dr(8))
-                dungeons[0] = dungeonColor.DungeonColor(configuration_options, world_setup, _dr(0))
+                dungeons[8] = dungeon8.Dungeon8(configuration_options, world_setup, _own(8))
+                dungeons[0] = dungeonColor.DungeonColor(configuration_options, world_setup, _own(0))
             else:
-                dungeons[8] = dungeon8.Dungeon8(configuration_options, world_setup, _dr(8), back_entrance_heartpiece=0x0E0)
+                dungeons[8] = dungeon8.Dungeon8(configuration_options, world_setup, _own(8), back_entrance_heartpiece=0x0E0)
+            doors = getattr(world_setup, "doors", None)
+            if doors and doors.links:
+                crossed.join(dungeons, doors)  # Crossed doors: which dungeon each room is in now
             for n, d in dungeons.items():
-                pots.addDungeonPots(d, n, world_setup.pots, r)  # pot sanity (logic/pots.py)
-                enemies.addDungeonEnemies(d, n, world_setup.enemies, _dr(n))  # enemy sanity (logic/enemies.py)
+                if doors and n in doors.links:
+                    crossed.addSpots(d, n, world_setup, r, _dr)
+                else:
+                    pots.addDungeonPots(d, n, world_setup.pots, r)  # pot sanity (logic/pots.py)
+                    enemies.addDungeonEnemies(d, n, world_setup.enemies, _dr(n))  # enemy sanity (logic/enemies.py)
                 world.updateIndoorLocation("d%d" % n, d.entrance)
 
         if configuration_options.overworld in {"alttp"}:
