@@ -4,17 +4,14 @@ from roomEditor import RoomEditor
 from roomInfo import RoomInfo
 from locations.items import *
 
-# "Chests match contents": a closed chest's color shows what kind of item it holds.
-#   important items (and traps) gold, keys blue, everything else the normal chest colors.
+# Chests match contents: gold for important items and traps, blue for keys, normal for the rest.
 #
-# On GBC each 8x8 background tile takes one of 8 background palettes. For each colored chest we pick a palette that
-# nothing else uses (in the whole dungeon, or around the room outside), give the chest's tiles that palette, and set
-# its colors when the chest is drawn. Opened chests are another object, so they get their normal colors back.
-# With the LoZR core the chest's tiles have colors of their own instead (patches/tilecolors.py), in every room.
+# A tile uses one of 8 background palettes. For each colored chest we take one that nothing else uses nearby, and set its colors
+# when the chest is drawn. An open chest is another object, so it looks normal again.
+# With the LoZR core the chest's tiles have colors of their own instead (patches/tilecolors.py).
 
 HOOK_ADDR = 0x7800  # bank 1A, free space
-# The background palettes the status bar's tiles use, everywhere (the window's attributes): a palette recolored for
-# a chest or a spot (patches/spotcolors.py) must never be one of them, or the hearts and the bar change color too
+# Palettes of the status bar: never use them for a chest or a spot, or the hearts change color, too
 HUD_PALETTES = {1, 2}
 HOOK_SIZE = 0x800
 WRAM_ATTR_BUFFER = 0xDD70  # 4 bytes, unused WRAM
@@ -400,9 +397,8 @@ def chestColors(rom, item_list):
         ret
 
     CheckRoom:
-        ; A chest palette is in use and a room is drawn. Another room of the same map, scrolling in: keep the
-        ; colors while the chest room is still on screen (the palette is free in the rooms around it), and stop
-        ; at the next room. Anything else (another map, a warp, stairs): stop now.
+        ; A room is drawn while a chest palette is in use. If it scrolls in on the same map, keep the colors until the chest is off
+        ; the screen, and stop at the next room. Anything else (a warp, stairs, another map): stop now
         push de
         call RoomKey
         ld   a, [STATE+1]
@@ -445,9 +441,8 @@ def chestColors(rom, item_list):
     assert all(b == 0 for b in rom.banks[0x1A][HOOK_ADDR - 0x4000:HOOK_ADDR - 0x4000 + len(code)]), "bank 1A space in use"
     rom.banks[0x1A][HOOK_ADDR - 0x4000:HOOK_ADDR - 0x4000 + len(code)] = code
     copy = binascii.unhexlify(ASM("""
-    ; CopyPalettesToVRAM (21:4000, in VBlank): the chest's colors go into its palette in wBGPal1 for the game's own
-    ; copy (full or partial), and the game's colors come back right after: the hardware gets them in that one copy
-    ; (colors written after it could land after VBlank and be lost), and wBGPal1 stays the game's.
+    ; CopyPalettesToVRAM (21:4000, in VBlank): put the chest's colors into wBGPal1 just for the game's copy, and the game's back
+    ; right after. Writing them later could miss the VBlank
         ld   a, [$DDD1] ; wPaletteDataFlags
         and  a
         ret  z

@@ -1,5 +1,5 @@
-"""Seeds as words: what is typed (any text; hexadecimal digits: the bytes themselves, as LoZR shows a seed it rolled) and the bytes the
-randomizer works with. No other imports: rom.py uses this."""
+"""Seeds as words: turns what is typed into the bytes the randomizer uses. Hex digits are the bytes themselves.
+Must not import anything else: rom.py uses this."""
 import binascii
 import re
 import unicodedata

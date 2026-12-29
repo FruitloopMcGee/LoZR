@@ -1,22 +1,13 @@
-"""Lost Woods: room $70 of the Mysterious Woods becomes a + shaped clearing that loops until you walk
-a secret route.
+"""Lost Woods: room $70 of the Mysterious Woods loops until Link walks a secret route.
 
-Leaving the clearing in any direction brings you back into it, unless the direction is the next step
-of a random route. The last step is always up, into room $60. A wrong step starts the route over. At
-the start of the route (also after a wrong step), going down leaves the woods normally (to room $80),
-so routes never start with down. Once the route is walked the room stays open (bit 6 of its room
-status, which is saved): only left (the map edge) still loops.
+Every step leads back into the clearing, unless it is the route's next one. The last step is always up, to room $60.
+A wrong step starts over. At the start, down leaves the woods (to $80), so no route starts with down.
+Once solved, the room stays open (bit 6 of its status), and only left still loops.
 
-The rooms around it ($60, $61, $70, $71, $80, $81, $82) use a player-made design (DESIGN below):
-the clearing is symmetric (the path is open at the same places on opposite sides), so looping back in
-always puts Link on the path. The design also has a sign in $80.
+The rooms around it use a player-made design (DESIGN). Its paths match on opposite sides, so Link always lands on one.
+The sign in $80 shows some of the steps. Each correct step plays a sound (addSound).
 
-The sign south of the woods (room $80) shows some of the steps, and every correct step plays a sound: a faster,
-higher copy of the compass sound, as the game's unused wave sound $1D (see addSound).
-
-The check is done where the game handles getting lost in the Mysterious Woods
-(RoomTransitionPrepareHandler, 02:7A6D); that check moved into the stub as well.
-"""
+The check replaces the game's own for getting lost in the woods (RoomTransitionPrepareHandler, 02:7A6D)."""
 import binascii
 from assembler import ASM
 from roomEditor import RoomEditor

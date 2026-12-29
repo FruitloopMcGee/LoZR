@@ -1,5 +1,5 @@
-"""Which of its 4 colours each background palette shows somewhere in a dungeon room (a digit for each of the 8 palettes: bits 0-3, its colours), with the room's
-doors shut and open and its tiles moving: patches/slide.py mixes the palettes of two rooms by this. Counted in the running game"""
+"""Which colors of each background palette a dungeon room really shows: 8 hex digits per room, one per palette, bits 0-3 for its colors.
+Measured in the running game with doors shut and open. patches/slide.py uses it to mix two rooms' palettes"""
 SHOWN = {
     0x101: "00FFF700", 0x102: "FFFFFF07", 0x103: "EFFFF700", 0x104: "EFFFF707", 0x105: "0EFFF7D7", 0x106: "EF70F707",
     0x107: "FEFFFF00", 0x108: "AFFFF700", 0x109: "EFFFFF00", 0x10A: "6FFFF700", 0x10B: "FFFFFF00", 0x10C: "EDF0F7D7",

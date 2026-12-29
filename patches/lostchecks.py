@@ -1,13 +1,13 @@
-# Checks are never lost (pot, bush, rock and enemy sanity). An enemy leaves its check however it ends: killed, fallen into a pit, sunk
-# in water or lava, blown up by itself... and a check's item that falls in comes out again. It lies where the enemy was if that is
-# a floor, else on the floor nearest to it that Link can walk to; when there is none (he swims, he is in the air over a pit), or
-# when it falls in again (the vacuums' pits), he gets it at once.
+# Checks are never lost (pot, bush, rock and enemy sanity).
 #
-# Bank LOST_BANK: the code at $4000, KINDS (what each object is to an item, outdoors and indoors). EntityGone (rst 8 $3F,
-# patches/bank3e.asm/enemies.asm): an entity's slot is empty at the end of its turn (AnimateEntity, 00:3A18): with the free
-# camera patches/freecamera.py AnimateBc looks at that, else the code this puts at 00:0728. EnemyDrop: an enemy dies (rst 8 $2C,
-# EnemyKilled) or a hit turns it into a fairy ($41, EnemyTurned). EnemyHeir (rst 8 $40): an enemy that is a new entity than the one
-# its room lists. Which enemy holds which check: patches/enemydrops.py; the items: patches/pots.py.
+# An enemy drops its check however it ends: killed, in a pit, in water or lava, blown up... An item that falls in comes out again.
+# It lands on the nearest floor Link can walk to. If there is none, or it falls in again, he gets it at once.
+#
+# Bank LOST_BANK: code at $4000. KINDS: what each object means for an item, outdoors and indoors.
+#   EntityGone (rst 8 $3F): an entity's slot is empty after its turn (00:3A18)
+#   EnemyDrop: an enemy dies (rst 8 $2C) or turns into a fairy ($41)
+#   EnemyHeir (rst 8 $40): an enemy is replaced by a new entity
+# patches/enemydrops.py knows who holds which check, patches/pots.py has the items.
 import binascii
 from assembler import ASM
 from patches import banks
@@ -41,7 +41,7 @@ LOST_NOT := $CD65               ; and the cell its item fell in: not there again
 LOST_AGAIN := $CD66             ; non-zero: it had fallen in before
 
 #IF ENEMY_CHECKS
-; bc: an enemy that dies. Its check comes out and nothing else does; a miniboss whose check was taken drops a heart or rupees
+; bc: an enemy that dies: only its check comes out. A miniboss whose check is taken drops a heart or rupees
 EnemyDrop:
     call Note
     push bc
@@ -95,8 +95,7 @@ Back:                           ; (the farcalls to here go back to bank $3E)
     ld   [$DE04], a
     ret
 
-; bc: an entity whose slot is empty after its turn. A check's item that was not taken, or an enemy that still held its check (it was
-; not killed): the check comes out
+; bc: an entity that is gone after its turn. If it was a check's item, or an enemy with a check, the check comes out
 EntityGone:
     ld   a, [$C124]             ; wRoomTransitionState: a scroll, what stays behind goes
     and  a
@@ -202,8 +201,7 @@ Note:
     ld   [LOST_AGAIN], a
     ret
 
-; The routine the two bytes after the call name (a bank, the low byte of its entry at $4000), with bc and de; its bc, de, hl and
-; carry come back
+; Call the routine named by the two bytes after the call (bank, low byte at $4000). Passes bc, de; bc, de, hl, carry come back
 Far:
     pop  hl
     ld   a, [hl+]
@@ -224,8 +222,8 @@ EnemyOut:
     db   ENEMY_BANK, $12
     ret
 
-; bc: a bush crawler that loses its bush (07:4198: the bush stays this entity, the crawler is a new one), or what makes the
-; graveyard's zombies (18:63D4). The new entity, as the game's code made it; it is the one to kill: the check goes with it
+; bc: a crawler that loses its bush (07:4198) or what spawns the graveyard's zombies (18:63D4).
+; The new entity is the one to kill, so the check moves to it
 EnemyHeir:
     ld   a, LOST_BANK           ; (the trampolines come back to wCurrentBank)
     ld   [$DBAF], a
@@ -400,7 +398,7 @@ CellAt:
     ccf
     ret
 
-; hl: a cell of wRoomObjects -> a and z: 0: an item can lie there, 1: Link can walk there, 2: neither. Keeps bc, de, hl
+; hl: a cell of wRoomObjects -> a and z: 0: an item can lie there, 1: only Link can walk there, 2: neither. Keeps bc, de, hl
 Kind:
     push hl
     ld   l, [hl]
@@ -419,8 +417,8 @@ Kind:
     and  a
     ret
 
-; Carry: l: the cell nearest to where the check was (Note) that an item can lie on and Link can walk to; no carry: none. A fill of the
-; room from the cell he is on; is he in another room (the free camera's), from the cells of the edge he would come in over
+; Find the cell (l) nearest to the check where an item can lie and Link can walk. No carry: none. Fills the room from where
+; Link is, or from the edge he would come in by
 Search:
     push bc
     push de
@@ -554,7 +552,7 @@ Search:
     cp   $FF
     ret
 
-; Cell l is one of the fill's, when Link can walk there and it is new. de: the end of the cells. Keeps bc, l
+; Add cell l to the fill if Link can walk there and it is new. de: end of the list. Keeps bc, l
 Reach:
     ld   h, HIGH(LOST_MAP)
     ld   a, [hl]
@@ -624,8 +622,7 @@ def addLostChecks(rom, enemies, camera):
         physics = rom.banks[0x08][offset:offset + 0x100]
         bank[at - 0x4000:at - 0x4000 + 0x100] = bytes(0 if p in FLOOR else 1 if p in WALK else 2 for p in physics)
     if not camera:
-        # the entity loop's call of AnimateEntity: an empty slot after it: EntityGone. (In bytes of 00:06FA-07AE nothing runs, the
-        # free camera's when it is on: patches/freecamera.py)
+        # After AnimateEntity in the entity loop: call EntityGone if the slot is empty. Uses dead bytes in 00:06FA-07AE
         rom.patch(0x00, 0x0728, "00" * 16, ASM("""
             call $3A18              ; AnimateEntity
             ld   hl, $C280          ; wEntitiesStatusTable

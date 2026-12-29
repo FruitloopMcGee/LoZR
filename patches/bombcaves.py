@@ -1,8 +1,7 @@
-"""Bombable caves (setting bombcaves): which of the overworld's rocky cave entrances are cracked walls (worldSetup.bomb_caves).
+"""Bombable caves (setting bombcaves): picks which rocky cave entrances are cracked walls (worldSetup.bomb_caves).
 
-The game does the rest: a bomb makes the wall an opening for good, with one status bit per room for all its walls (so one wall per
-room). Link can always come out of a cave whose wall is still there; it stays shut behind him. The wall is the tile in the room's
-objects and in its overlay: read tells the tracker and the spoiler log which caves the seed picked."""
+The game does the rest: a bomb opens a wall for good, with one status bit per room, so there is one wall per room at most.
+Link can always walk out, but the wall stays. read tells the tracker and the spoiler log what the seed picked."""
 from roomEditor import RoomEditor
 
 OPEN, WALL = 0xE1, 0xBA
@@ -11,8 +10,8 @@ GAME = {  # walls in the game
     "boomerang_cave": (0xF4, 1, 1), "prairie_left_cave2": (0x86, 1, 3), "prairie_left_fairy": (0x87, 2, 0), "armos_fairy": (0x8D, 3, 1),
     "right_fairy": (0x1F, 3, 4), "fire_cave_entrance": (0x13, 5, 0), "animal_cave": (0xCD, 8, 1),
 }
-# Not here: obstacle_cave_outside_chest, multichest_top, richard_maze, right_taltal_connector5 (nothing but the cave leads away from
-# there), prairie_right_cave_top and prairie_right_cave_high (the bombers there would open them), and what isn't rock (houses, phones, stairs, dungeons, water)
+# Left out: obstacle_cave_outside_chest, multichest_top, richard_maze, right_taltal_connector5 (the cave is the only way on),
+# prairie_right_cave_top and _high (bombers would open them), and everything that isn't rock
 CAVES = {**GAME,
     "fire_cave_exit": (0x03, 4, 4), "left_taltal_entrance": (0x15, 8, 3), "obstacle_cave_entrance": (0x17, 3, 2), "obstacle_cave_exit": (0x18, 8, 0),
     "papahl_entrance": (0x19, 8, 3), "papahl_exit": (0x0A, 1, 6), "bird_cave": (0x0A, 7, 6), "multichest_left": (0x1D, 1, 2),

@@ -31,7 +31,7 @@ DOORWAYS = [
     (0x1D3, 0x1D4, "h", 3, 3, OPEN),
     (0x1D4, 0x1D5, "h", 3, 3, OPEN),
     (0x1D5, 0x1D6, "h", 3, 3, OPEN),
-    # Crossed doors only (ONLY_CROSSED), as CUTS makes them. (The last: two that have no other side in the game. 0x1BD's leads back to 0x1CC there: 02:7A55)
+    # Crossed doors only: made by CUTS. The last two have no other side in the game (0x1BD leads back to 0x1CC, 02:7A55)
     (0x1B3, 0x1B9, "v", 4, 4, OPEN),
     (0x1B4, 0x1BB, "v", 4, 4, OPEN),
     (0x1B6, 0x1BE, "v", 1, 1, OPEN),
@@ -45,7 +45,7 @@ DOORWAYS = [
     (0x1CB, 0x1BD, "v", 4, 4, OPEN),
 ]
 ONLY_CROSSED = 11
-# (0x1D3 and 0x1D6 shut only one of their doorways in the game, so they are no kill rooms here: that one is a puzzle)
+# Not 0x1D3 and 0x1D6: only one of their doorways shuts in the game, as a puzzle
 KILL_ROOMS = (0x1BF, 0x1C0, 0x1C2, 0x1C3, 0x1C7, 0x1CA, 0x1CB, 0x1CC, 0x1D1, 0x1D2, 0x1D7)
 ORIGINAL_KILL_ROOMS = (0x1BF, 0x1C7, 0x1CA, 0x1CB, 0x1D1, 0x1D2, 0x1D7)
 WARPS = ((0x1B0, 0x06C),)  # (tests: the back stairs to the raft island)
@@ -54,7 +54,7 @@ MAX_LOCKS = 4
 # Crossed doors: every doorway leads elsewhere, or is a wall
 MOVES = [doorway[:2] for doorway in DOORWAYS]
 WALLS = []
-# The game's map of it, and the rooms that stay together: the instrument's, the boss's and the one before him. The first six: the passages' side-view rooms
+# Blocks: the boss rooms. The first six are side-view passages
 LAYOUT = """
     D8 D9 DA DB DC DD .. ..
     B0 .. .. .. .. .. .. B1
@@ -72,11 +72,10 @@ def _box(x, y, width, height, tile):
     return [(x + i, y + j, tile) for j in range(height) for i in range(width)]
 
 
-# What closes the other ways between two rooms (the walkways round 0x1BA, the long hall in 0x1C9 and 0x1CF, the water, the ledges), and new ways
-# instead inside a room. The switch blocks (one state for the whole dungeon, whichever rooms are in it) never stand between two doorways or
-# stairs of a room: only a chest or the statue eyes' switch can be behind them
+# Closes the other ways between rooms (walkways, the long hall, water, ledges) and opens new ones inside.
+# Switch blocks never stand between two doorways or stairs: only a chest or the statue eyes' switch can be behind them
 CUTS = [
-    # the way east as wide as other doorways. One peg of the other colour: a way both when they are up and when they are down
+    # The way east gets normal width. One peg of the other color keeps it open with either set up
     (0x1B2, ((3, 4, 0xDC), (9, 4, 0xF7), (9, 6, 0x28))),
     (0x1B3, ((0, 0, 0x17), (0, 4, 0xF6), (0, 6, 0x23), *_box(4, 6, 2, 1, 0x0D), (0, 7, 0x27), *_box(1, 7, 3, 1, 0x22), (4, 7, 0xF5), (6, 7, 0x28),
              (7, 7, 0x15), (8, 7, 0x13), (9, 7, 0x14))),
@@ -96,7 +95,7 @@ CUTS = [
              *_box(2, 5, 3, 1, 0x0D), *_box(5, 5, 1, 2, 0x24), *_box(6, 5, 3, 3, 0x03), (4, 6, 0x0D), (0, 7, 0x27), (1, 7, 0xED), (4, 7, 0x22), (5, 7, 0x28))),
     (0x1BF, (*_box(7, 6, 2, 1, 0x0D), (9, 6, 0x24), *_box(7, 7, 2, 1, 0x22), (9, 7, 0x28))),
     (0x1C0, ((6, 3, 0xDB),)),  # (a way both when the pegs are up and when they are down)
-    # where the steps from the walkway were is more of the room. And a way both when the pegs are up and when they are down
+    # The steps from the walkway become floor, open with either set of pegs up
     (0x1C1, (*_box(6, 0, 3, 1, 0x21), (9, 0, 0x26), *_box(6, 1, 1, 2, 0x0D), *_box(9, 1, 1, 2, 0x24), *_box(7, 2, 2, 1, 0x0D), (4, 5, 0xDC), (1, 4, 0x0D), (4, 6, 0x0D),
              *_box(1, 7, 3, 1, 0x22), (4, 7, 0xF5), (5, 7, 0x08), *_box(6, 7, 2, 1, 0x22))),
     (0x1C3, ((7, 0, 0xEC), (9, 0, 0x26), (8, 1, 0x0D))),  # (the key block, too)
@@ -109,7 +108,7 @@ CUTS = [
     (0x1CB, ((2, 2, 0x0D), (7, 3, 0x0D), (5, 6, 0x0D), (4, 7, 0xF5))),  # (no blocks in the way when Link comes from the other side)
     (0x1CD, ((0, 0, 0x25), *_box(1, 0, 4, 1, 0x21))),
     (0x1CE, ((4, 0, 0xF4),)),
-    # the hall goes, its enemies are in the room, which is wider: statues between its two doorways, where the chest and the wall were
+    # The hall is gone: its enemies are in the wider room, with statues between its two doorways
     (0x1CF, (*_box(0, 0, 2, 8, 0x03), (2, 0, 0x25), *_box(3, 0, 4, 1, 0x21), *_box(2, 1, 1, 6, 0x23), *_box(4, 1, 3, 2, 0x0D), *_box(3, 3, 4, 1, 0xC0),
              *_box(4, 4, 3, 3, 0x0D), (2, 7, 0x27), *_box(3, 7, 4, 1, 0x22))),
     # the ledge with the chest is part of the room
@@ -118,8 +117,8 @@ CUTS = [
     (0x1D3, (*_box(1, 0, 3, 1, 0x21),)),
     (0x1D7, (*_box(7, 0, 2, 1, 0x21), (9, 0, 0x26), (7, 1, 0x0D), (7, 2, 0x2C))),  # the way round is open on both sides
 ]
-# What throws fire is in the torch, the walkway's owl in the room, 0x1BB's statue not before its new doorway, 0x1BD's not on the stairs (without the
-# second bracelet Link would be stuck in it when he comes by them), the hall's enemies in the room
+# Fire shooters go into the torch and the owl into the room. The statues of 0x1BB and 0x1BD move out of the way
+# (at 0x1BD's stairs Link would be stuck without the second bracelet)
 MOVED_ENTITIES = [(0x1B9, 7, 1, 3, 3), (0x1BB, 5, 5, 7, 0), (0x1BB, 4, 1, 8, 1), (0x1BD, 2, 3, 2, 2), (0x1CF, 3, 2, 4, 5), (0x1CF, 3, 6, 3, 1)]
 ENTRANCE, BOSS = 0x1D4, 0x1BC
 STAIRS = [
@@ -127,8 +126,8 @@ STAIRS = [
     ((0x1DA, 0x1DB), (0x1C3, DOWN, "D6 2nd Floating Tile Fight"), (0x1BD, DOWN, "D6 Statue Stairs Revealed")),
     ((0x1DC, 0x1DD), (0x1B9, DOWN, "D6 Passageway Below Torch"), (0x1BF, DOWN, "D6 Pols Room")),
 ]
-# New stairs, as in logic/doors3.py. Rooms with none: those with sparks along the walls (0x1B2, 0x1CD, 0x1CF), without a free corner (0x1BA,
-# 0x1BE, 0x1D5, 0x1D7), 0x1B4 (its pegs can be up), the minibosses' (0x1C5, 0x1C7) and the one that pulls Link into its pits (0x1CA)
+# New stairs (see logic/doors3.py). Not rooms with sparks (0x1B2 0x1CD 0x1CF), without a free corner (0x1BA 0x1BE 0x1D5 0x1D7),
+# 0x1B4 (pegs), the minibosses (0x1C5 0x1C7), 0x1CA (pulls Link into pits)
 SPOTS = {
     0x1B0: [(1, 6, "D6 NW Horsehead Room"), (8, 6, "D6 NW Horsehead Room")],
     0x1B1: [(8, 6, "D6 NE Horsehead Room"), (1, 6, "D6 NE Horsehead Room")],
@@ -267,7 +266,7 @@ def cut(c, options, r):
     c.way(0x1D0, 0x1D1, statues, four, None, None, puzzle=statue)
     c.way(0x1D1, 0x1D7, four, blade, None, None)
     c.way(0x1D1, 0x1CD, four, south, None, False)
-    # (the logic does not have the way back from the water, but a key can be used on this door from there)
+    # The normal logic has no way back from the water, but a key can be used on this door from there
     c.through(0x1CD, 0x1D1, south, Location("D6 Door From The South Waterway", dungeon=6), None)
     # northeast
     pols, dodongos, maze = "D6 Pols Room", "D6 Dodongo Room", "D6 Before Pot Maze"
@@ -290,8 +289,7 @@ def cut(c, options, r):
 
 
 def _cutCrossed(c, options, r):
-    """Every room by itself (BLOCKS, CUTS). Nearly all of the dungeon's own logic is about ways over several rooms, or with the switch
-    blocks up or down: only the stairs' ways, the way to the boss and what the fights take are from there"""
+    """Crossed doors: every room on its own. From the normal logic only the stairs, the way to the boss and the fights stay"""
     enemy = r.enemy_requirements
     hard, statue = options.logic in ("hard", "glitched", "hell"), COUNT(POWER_BRACELET, 2)  # (statues: lifted, or thrown at a door)
     throw = AND(r.stun_wizrobe, r.throw_enemy)
@@ -301,7 +299,7 @@ def _cutCrossed(c, options, r):
     mimic_door = c.drop(entrance, "D6 2nd Statue & Chest Room")[0]  # 0x1C8's door: a statue, or a trick in that room
     c.kills[0x1C0] = OR(enemy["WIZROBE"], AND(OR(FEATHER, throw), BOW)) if hard else enemy["WIZROBE"]
 
-    # what stays, what is no more (its places have nothing to do with a room by itself), and all the other ways go
+    # Keep the stairs, drop places that span rooms, and remove all other ways
     stays = {frozenset((c[one[2]], c[other[2]])) for _, one, other in STAIRS}
     stays |= {frozenset((c[name], c[entrance])) for name in TO_ENTRANCE}
     stays |= {frozenset((c[before_boss], c[boss_room]))} | {frozenset((c[boss_room], place)) for place in c.places.values()}
@@ -368,7 +366,7 @@ def _cutCrossed(c, options, r):
     check(four, "0x1D1")
     c[before_bracelet].connect(c[in_pegs])
     check(blade, "0x1D7-Owl", STONE_BEAK6 if hard else AND(POWER_BRACELET, STONE_BEAK6))
-    # (nothing here takes the switches or the fight in 0x1C0, but the item pool has each of these events: they are in their rooms)
+    # Nothing here needs the switches or 0x1C0's fight, but the item pool expects these events
     for name, place, requirement in (
             ("D6 Entrance Switch", switch_room, r.hit_switch), ("D6 Entrance Switch (Range)", switch_room, r.hit_switch),
             ("D6 Wizrobe Peg Area Switch", wizrobes, r.hit_switch), ("D6 Wizrobe Peg Area Switch (Range)", wizrobes, r.hit_switch),

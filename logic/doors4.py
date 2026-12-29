@@ -16,8 +16,7 @@ DOORWAYS = [
     (0x177, 0x178, "h", 4, 4, OPEN),
     (0x178, 0x179, "h", 5, 5, KEY),
     (0x178, 0x17B, "v", 4, 4, OPEN),
-    # Crossed doors only (ONLY_CROSSED), as CUTS makes them. (Between 0x16D and 0x16E, 0x16A and 0x16B, 0x174 and 0x175 and above 0x177 and 0x178
-    # the game has none)
+    # Crossed doors only: made by CUTS. The game has no doorway at some of these at all
     (0x161, 0x164, "v", 4, 4, OPEN),
     (0x164, 0x169, "v", 4, 4, OPEN),
     (0x169, 0x16F, "v", 4, 4, OPEN),
@@ -52,8 +51,7 @@ MAX_LOCKS = 6
 # Crossed doors: all of these lead elsewhere, or are a wall
 MOVES = [doorway[:2] for doorway in DOORWAYS]
 WALLS = []
-# The game's map of it, and the rooms that stay together: the boss's door, the room behind it and the instrument's. The others are side-view rooms:
-# the boss's, the one the key falls into, two passages
+# Blocks: the boss door with the rooms behind it. The others are side-view rooms
 LAYOUT = """
     .. .. .. .. .. .. .. ..
     .. .. .. 60 61 .. .. ..
@@ -73,7 +71,7 @@ def _box(left, top, right, bottom, tile):
 
 
 def _wall(side, *door, corners=(0, 1)):
-    """A plain wall on this side of a room (its corners: at which ends), but for a door: (where it starts, the object)"""
+    """A plain wall on this side of a room, or a wall with a door: (where it starts, the object)"""
     end = 9 if side in "NS" else 7
     corner = {"N": (0x25, 0x26), "S": (0x27, 0x28), "W": (0x25, 0x27), "E": (0x26, 0x28)}[side]
     cells = [corner[n == end] if n in (0, end) else dict(N=0x21, S=0x22, W=0x23, E=0x24)[side] for n in range(end + 1)]
@@ -89,9 +87,9 @@ def _dry(*corners):
 
 
 _N, _S, _W, _E = 0xF4, 0xF5, 0xF6, 0xF7  # an open doorway on this side
-# What closes the other ways between two rooms, and what is new inside. The raised walkway round the crossroads (0x16A 0x16F 0x170 0x174 0x176 0x177
-# 0x178 0x179) is gone, and the chests at its ends are down in their rooms. Where the water went on there is a wall with a doorway, with shallow
-# water before it: a door can have a lock. (0x0E: deep, 0x1B: shallow)
+# Closes the other ways between rooms. The raised walkway around the crossroads is gone, and its chests are down in the rooms.
+# Where water went on there is now a wall with a doorway and shallow water in front, so a door there can have a lock.
+# Tiles: 0x0E deep water, 0x1B shallow
 CUTS = [
     (0x163, ((0, 6, 0x27), (1, 6, 0x22), (2, 6, 0x22), (3, 6, 0x22), *_box(0, 7, 3, 7, 0x03))),  # the ledge down into 0x168
     (0x165, ((4, 7, 0x22), (5, 7, _S), (7, 7, 0x22), (6, 5, 0x1B), (6, 6, 0x1B), *_dry((8, 6)))),
@@ -134,9 +132,7 @@ STAIRS = [
     ((0x15E, 0x15F), (0x16D, DOWN, "D4 Gel Chest Room"), (0x16E, DOWN, "D4 Before Boss Passageway")),
 ]
 STAIRS_AT = {0x167: (8, 1), 0x16D: (1, 1), 0x16E: (1, 1), 0x172: (2, 6)}  # (in cells of 16x16)
-# New stairs (doorrando.Doors.new_stairs): {room: [(x, y, the place in the logic there)]}: free floor in a corner, where nobody has to go. All of a
-# room's at once leave its ways open. Rooms with stairs of the game's own (STAIRS) are here too. Not here: the miniboss's room, the boss's and the ones
-# behind his door, the parts of 0x16A and 0x16E with the stairs (a star flies about in the one)
+# New stairs (see logic/doors3.py). Not the boss and miniboss rooms, nor the stair parts of 0x16A and 0x16E (a star flies about in one)
 SPOTS = {
     0x160: [(1, 6, "D4 Fireball Statue Room"), (7, 6, "D4 Fireball Statue Room")],
     0x161: [(8, 6, "D4 Corner By Moving Blocks")],
@@ -164,7 +160,7 @@ SPOTS = {
     0x17A: [(1, 1, "D4 Entrance"), (8, 1, "D4 Entrance")],
     0x17B: [(1, 1, "D4 Crystal Room")],
 }
-# The order of the tiles is shown in 0x163, for 0x167; the pits of 0x169 (its key falls into one) and the stairs of 0x16A lead to the same side-view rooms; the boss
+# 0x163 shows the tile order for 0x167. 0x169's pits and 0x16A's stairs lead to the same side-view rooms. The boss
 TOGETHER = [(0x163, 0x167), (0x169, 0x16A, 0x17C), (0x166, 0x1EF)]
 SWITCHES = []
 TO_ENTRANCE = ("D4 Miniboss Room",)
@@ -177,7 +173,7 @@ def cut(c, options, r):
     c.kills = {0x160: enemy["ZOL"], 0x177: beetles, 0x178: beetles, 0x17B: enemy["WATER_TEKTITE"]}
     if c.number in c.doors.links:
         return _cutCrossed(c, options, r)
-    # places that span rooms: the first name keeps 0x169 and 0x16F, 0x16D and 0x172, 0x163, 0x16B and 0x171
+    # Split places that span rooms. The old name keeps 0x169 and 0x16F, 0x16D and 0x172, 0x163, 0x16B and 0x171
     entrance, statues, miniboss, water, puzzle, east, north, south = "D4 Entrance", "D4 Fireball Statue Room", "D4 Before Miniboss", \
         "D4 Water Tektite Area", "D4 North Tile Puzzle", "D4 East of Crossroads", "D4 North of Crossroads", "D4 South of Crossroads"
     keyblock = c.split(miniboss, "D4 Keyblock Room", ["D4 Stairs Before Miniboss", north])  # 0x16A
@@ -217,7 +213,7 @@ def cut(c, options, r):
 
 
 def _cutCrossed(c, options, r):
-    """The dungeon in the blocks of rooms it falls into (BLOCKS), with the walls and the new ways of CUTS"""
+    """Crossed doors: the logic split into blocks, as CUTS makes the rooms"""
     entrance, statues, miniboss, puzzle, spawned = "D4 Entrance", "D4 Fireball Statue Room", "D4 Before Miniboss", "D4 North Tile Puzzle", "D4 Puzzle Stairs Spawn"
     east, north, south, cue_ball, after = "D4 East of Crossroads", "D4 North of Crossroads", "D4 South of Crossroads", "D4 Miniboss Room", "D4 After Miniboss"
     water, nook, before_b, before_boss = "D4 Water Tektite Area", "D4 Flying Heart Room", "D4 Before Boss Passageway", "D4 Before Boss Door"
@@ -225,7 +221,7 @@ def _cutCrossed(c, options, r):
     west_statues, stairs, pit, ladder = "D4 Statue Room SW", "D4 Stairs Before Miniboss", "D4 Sidescroller Pit Entrance", "D4 Sidescroller Ladder Entrance"
     hard, glitched, hell = options.logic in ("hard", "glitched", "hell"), options.logic in ("glitched", "hell"), options.logic == "hell"
 
-    # the places that span rooms: the first name keeps 0x169, 0x172, 0x171, 0x172's ledge (0x17A, 0x16A below the key block, 0x175)
+    # Split places that span rooms. The old name keeps 0x169, 0x172, 0x171, 0x172's ledge
     beaten = c.drop(miniboss, cue_ball)[1]
     keyblock = c.split(miniboss, "D4 Keyblock Room", [stairs, north])                 # 0x16A
     owl = c.split(miniboss, "D4 Owl Statue Room", c.checks(0x16F))                    # 0x16F

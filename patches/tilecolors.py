@@ -1,7 +1,6 @@
-# With the LoZR core (command 15), a pot, bush, rock, tree or chest that holds a check has colors of its own: its tiles have
-# attribute bit 4 (the hardware ignores it), and the core takes their colors from a table of ours. No background
-# palette is needed for it, so it works in every room, and in the rooms the free camera shows around.
-# Other emulators borrow a palette the room does not use (patches/spotcolors.py, patches/chestcolors.py).
+# Colors for things with a check, in the LoZR core (command 15): pots, bushes, rocks, trees, chests.
+# Their tiles have attribute bit 4, which the hardware ignores, and the core takes their colors from our table. This needs no
+# palette, so it works in every room. Other emulators: patches/spotcolors.py, patches/chestcolors.py.
 import binascii
 import assembler
 from assembler import ASM

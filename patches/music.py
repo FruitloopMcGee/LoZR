@@ -48,12 +48,9 @@ def randomizeMusic(rom, rnd):
         rom.banks[0x02][0x100 + n] = rnd.choice(_LOOPING_MUSIC)
 
 
-# Music pack (an MSU-1 pack, played by the LoZR RetroArch core next to the ROM): per Link's Awakening song, the
-# pack's tracks to play (the first the pack has; 100 + n: its "<n>alt" track). Chosen for the user's "cadence" pack
-# (Cadence of Hyrule, numbered 1-76: its "track list.txt"). Versions of one song in a pack's "sync set" (the same loop
-# point and length, on one timeline: 10/11/12 Cave, 70/71/73 Temple of Brainstorms...) are swapped by the core where
-# they are, crossfaded: the 2D rooms (the Pause versions), the caves without enemies, the final boss.
-# Songs not listed are the game's own (jingles, the instruments, the Ballad, Marin, the Mambo, Richard's villa).
+# Music pack (MSU-1, played by the LoZR core): for each song of the game, the pack's tracks for it, first one found wins.
+# 100 + n means its "<n>alt" track. Made for the "Cadence of Hyrule" pack (tracks 1-76). Tracks of one "sync set" have the same
+# length, so the core can fade between them mid-song (side view, calm caves, final boss). Other songs stay the game's own
 MSU_SONGS = [
     ((0x01, 0x0D, 0x1A, 0x11, 0x3C, 0x60), (1,)),           # title, file select: Main Menu (Lullaby)
     ((0x05, 0x1D, 0x31), (5,)),                              # the overworld: Overworld (Yarna Desert: MSU_DESERT)
@@ -146,12 +143,10 @@ def _witchHutSong(rom):
 
 
 def writeMusicPackTable(rom):
-    """The song choices for a music pack, where the LoZR core finds them (by the magic): "LoZRMSU2", then per song 3
-    tracks and flags (1: plays once, 2: Yarna Desert's first, 4: its dungeon's boss track first, 8: its miniboss
-    track first, 16: in a 2D room the 2D track first, 32: in a room without enemies the calm track first); the
-    desert's 3 tracks (and 0); per dungeon (D1-D8, the egg, the Color Dungeon) its boss, miniboss and 2D tracks (and
-    0); the 2D track outside dungeons and the calm track (and 0, 0); a bit per room $100-$2FF: no enemies.
-    After the enemies are placed (the enemizer)."""
+    """The song choices, for the LoZR core. Run after the enemizer.
+    "LoZRMSU2", then per song 3 tracks and flags (1: once, 2: Yarna Desert, 4: boss first, 8: miniboss first, 16: side view first,
+    32: calm first); the desert's 3 tracks, 0; per dungeon (1-8, egg, Color Dungeon) boss, miniboss, side view, 0;
+    side view outside, calm, 0, 0; a bit per room $100-$2FF: no enemies"""
     from patches.enemizer import ENEMIES
     rows = [[0, 0, 0, 0] for _ in range(MSU_SONG_COUNT)]
     for songs, tracks in MSU_SONGS:
@@ -194,8 +189,7 @@ def shiftedMusic(rom):
         rom.banks[0x1E][0x09C0 + n * 2] = (freq >> 8) & 0xFF
 
 def importMusic(rom, rnd, music_directory):
-    """Puts the songs of a music directory in random spots of their kind. Song sizes differ, so an order can need more
-    room than a bank has: then another order is tried (LoZR)."""
+    """Puts a directory's songs in random places of their kind. Songs differ in size, so it retries when a bank is full"""
     directory = os.path.join(os.path.dirname(__file__), "..", "music", music_directory)
     banks = {bank: bytes(rom.banks[bank]) for bank in (0x1B, 0x1E)}
     for attempt in range(20):

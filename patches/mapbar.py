@@ -1,21 +1,15 @@
-"""Checks on map: a 2-line bar at the top of the overworld map with the name of the area under the cursor
-and how many of its checks are left.
+"""Checks on map: a 2-line bar on the overworld map with the area under the cursor and its checks. Also the dungeon pages.
 
-The map is moved down 8 pixels (background scroll and sprites), so the top border row and the row above it
-(background rows 0 and 31) show the bar. The bottom border goes off screen.
+The map moves down 8 pixels, so background rows 31 and 0 show the bar.
 
-Each check belongs to the map cell where you go to reach it: outdoor checks to their own cell, indoor checks
-to the cell of the door that leads to them (with shuffled entrances too). An area is a region of the map
-(the game's region names; shops, houses and dungeon doors are part of the region around them). Dungeon checks
-count on the dungeon's own map page, not in a region. A check is done when its room flag is set; the
-flags are the ones the Magpie tracker reads.
+Outdoor checks count for their own cell, indoor checks for the door that leads to them (shuffled entrances too).
+An area is one of the game's named regions, with its shops, houses and dungeon doors. Dungeon checks count on the dungeon's page.
+A check is done when its room flag is set, the same flags the Magpie tracker reads.
 
-Start flips to the maps of the dungeons whose map you have; in such a dungeon the map opens on its page. The pages are
-always there, also without the bar. A dungeon with more floors than one (crossed.py): Up and Down flip through them.
+Start flips to the dungeons whose map you have. Inside one, the map opens on its page. Up and Down flip through its floors.
+The pages work without the bar, too.
 
-Code and data go into the free end of bank $3D. Two bank 0 trampolines (in the unused bytes before $0100) call
-it at the start and the end of every frame of the interactive map screen.
-"""
+The code is at the end of bank $3D. Two trampolines before $0100 call it at the start and end of every map frame."""
 import binascii
 import assembler
 from assembler import ASM, Assembler
@@ -107,8 +101,7 @@ def checkCells(rom, logic):
 
 
 def checkDoors(rom, logic, drops=True):
-    """The map cells of every check: its own outside, else those of all doors that lead into its cave or house (and of the
-    places where one falls into it)."""
+    """The map cells of every check: its own, or all doors and pits that lead to it"""
     world = logic.world
     entrances = getattr(world, "entrances", {})
     mapping = getattr(logic.world_setup, "entrance_mapping", None) or {}
@@ -162,8 +155,7 @@ def checkDoors(rom, logic, drops=True):
                     if info.target == item.room:
                         result[item] = {info.room}
                         break
-    # The doors that are never shuffled and the logic knows nothing of (the well, the fishing pond, the fisher under the
-    # bridge): the screen they are on, by the rooms' own data
+    # Doors that never shuffle and that the logic does not know (well, fishing pond, fisher under the bridge): use the rooms' own data
     lost = [item for item in logic.iteminfo_list if not isinstance(item, KeyLocation) and item.room is not None and item not in result
             and (item.location is None or item.location.dungeon is None)]
     if lost:
@@ -181,8 +173,7 @@ def checkDoors(rom, logic, drops=True):
 
 
 def _cellNameIds(rom):
-    """The region name (text id) of every map cell. Places with a name of their own (shops, houses, dungeon doors)
-    are part of the region around them."""
+    """The region name (text id) of every cell. Shops, houses and dungeon doors belong to the region around them"""
     names = rom.banks[1][0x18C9:0x18C9 + 64]
     result = []
     for cell in range(256):
@@ -226,8 +217,7 @@ def _roomStatus(room):
 
 
 def dungeonDoor(mapping, name):
-    """The overworld door that leads into dungeon name (shuffled entrances too). Wild modes can put a dungeon behind
-    a door inside another building: that building's door."""
+    """The overworld door that leads to this dungeon. In wild modes it can be another building's door"""
     door = next((source for source, target in mapping.items() if target == name + ":inside"), name)
     return door[:-len(":inside")] if door.endswith(":inside") else door
 
@@ -261,8 +251,7 @@ def warpDestinations(rom, logic, dungeons):
 
 
 def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fishing=False):
-    """show_checks: the bar shows the checks left on the map. warps: None, "holes" or "dungeons": Manbo's Mambo opens the
-    map to warp. notes: map notes are on; the bar shows the note of the cell under the cursor."""
+    """show_checks: show the bar. warps: None, "holes" or "dungeons": Manbo's Mambo opens the map to warp. notes: map notes are on"""
     name_ids = _cellNameIds(rom)
     groups = sorted(set(name_ids))
     group_of_cell = [groups.index(i) for i in name_ids]
@@ -674,8 +663,7 @@ rSTAT           := $FF41
 rVBK            := $FF4F
 ApplyMapFadeOutTransitionWithNoise := $0C7D
 
-; Manbo's Mambo was played (bank 2, instead of "ld a, [wSelectedSongIndex]"). Outside of the dungeons it opens the
-; map to pick a warp: then a = 0, so the song does nothing more.
+; Manbo's Mambo was played (bank 2). Outside of dungeons, open the map to pick a warp. a = 0 ends the song's own effect
 SongHook:
     ld   a, [$DB4A]         ; wSelectedSongIndex
     cp   $01
@@ -711,8 +699,7 @@ SongHook:
     ld   a, $01
     ret
 
-; Start of a map frame: take the sprites back up, the game draws them again for this frame.
-; Carry: we warp, the map handler stops here.
+; Start of a map frame: move the sprites back up. Carry: Link warps, skip the rest of the map handler
 MapBarStart:
     ld   a, [wGameplaySub]
     cp   $04
@@ -916,8 +903,7 @@ PrevWarp:
     jr   nz, .loop
     ret
 
-; Start flips the map pages: the world map, then the map of each dungeon whose map you have. On a dungeon page,
-; Left/Right go to the previous/next dungeon map you have. No carry.
+; Start: next page. On a dungeon page, Left/Right: other dungeons, Up/Down: floors. No carry
 MapPages:
     ld   a, [wDialogState]
     and  a
@@ -1089,7 +1075,7 @@ PageFlags:
     add  hl, de
     ret
 
-; Link's place on the page of the dungeon he is in: a blinking marker on his room (none in side view passages)
+; Blinking marker on Link's room, on the page of his dungeon (not in side view)
 DrawPlace:
     call CurrentPage
     ret  c

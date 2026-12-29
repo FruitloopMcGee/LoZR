@@ -1,17 +1,12 @@
-"""Setting nothing (Accessibility: Beatable only) and nothingsound: only what it takes to win is left in the seed, and EXTRAS; every
-other check is empty, the item NOTHING (locations/items.py).
+"""Minimal Items (setting nothing, needs Accessibility: Beatable): only what it takes to win stays, plus EXTRAS. Every other check is empty.
 
-emptyChecks, once the seed's items are placed: item after item goes while the logic still gets to the end without it. EXTRAS and
-the rupees for the purchases the way there needs then lie where Link can get to, and what they make needless goes too. A dungeon
-keeps as many small keys as any order of its locked doors takes. Gifts, what a shop sells and the bosses' heart containers are
-never empty: refills.
+emptyChecks runs once all items are placed. It removes one item after the other as long as the seed can still be won, then
+puts EXTRAS and the rupees for needed purchases within reach. Small keys stay as long as some order of doors needs them.
+Gifts, shops and heart containers are never empty.
 
-In the game: a chest opens and that is all (ChestNothing in NOTHING_BANK, from RenderChestItem, patches/bank3e.asm/chest.asm); of a
-pot, bush, rock, tree or enemy no item comes (the code this puts at POT_NOTHING, called by patches/pots.py: PotLookup and
-PotSpawnAt); what is buried, in a tree, under water or dropped once a room is done is gone as it appears. It counts as done then,
-and the chosen sound plays. What would lie in plain sight is no check at all (NO_CHECK, dropNoChecks): the lists of the checks
-leave it out, and it is gone as Link comes in.
-"""
+In the game an empty chest just opens (patches/bank3e.asm/chest.asm). An empty pot, bush, rock, tree or enemy drops nothing
+(POT_NOTHING, called by patches/pots.py). Buried, hanging, sunken or dropped things vanish as they appear. They count as done, with
+the chosen sound. Things in plain sight are no checks at all (NO_CHECK, dropNoChecks)."""
 import binascii
 import assembler
 import explorer
@@ -229,9 +224,8 @@ def addNothing(rom, settings, pots):
         assert not any(rom.banks[bank][address - 0x4000:address - 0x4000 + len(code)]), "nothing.py: in use"
         rom.banks[bank][address - 0x4000:address - 0x4000 + len(code)] = code
 
-    # bc: the item's entity, not drawn, and gone: a chest's (entity $07; its item was given as the chest opened, 03:509C), or a thing
-    # on the ground, as if Link had taken it (its room is done: 03:512A; unless it is NO_CHECK it counts, with the sound). l: 0.
-    # Keeps bc
+    # bc: the entity of an empty item, never drawn: a chest's ($07) or one on the ground, which counts as taken (03:512A).
+    # l: 0. Keeps bc
     put(NOTHING_BANK, 0x4000, ("""
         jp   show
         jp   playSound          ; $4003: Link opens it (GiveItemFromChest)
@@ -311,8 +305,8 @@ def addNothing(rom, settings, pots):
         set  6, [hl]
     noShell:""" if settings.seashellsensor else "") + table)
     if pots:
-        # bc: a check's index, hl, d: its byte and bit (PotBit). It holds something: back (keeps bc, d, hl). It holds nothing: it is
-        # taken now, and back to where the routine that called this was called from: h 0 and l 1
+        # bc: a check's index, hl, d: its byte and bit (PotBit). Holds something: return (keeps bc, d, hl).
+        # Empty: mark it as taken and return to the caller's caller with h 0, l 1
         put(POT_BANK, POT_NOTHING, ("""
             jr   lookup             ; PotLookup: something comes out: NotGone
             nop

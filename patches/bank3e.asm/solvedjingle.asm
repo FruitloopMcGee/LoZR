@@ -1,8 +1,6 @@
 SolvedJingleMain:
-    ; MarkTriggerAsResolved (00:0C71, patches/core.py quietSolvedRooms): a room's trigger met again when Link comes
-    ; back plays no jingle: its event was done before (a chest, key or stairs shown), or it is a kill-all trigger and
-    ; nothing died this visit (its enemies were dead already; the game resets wKillCount and wEnemyWasKilled on
-    ; entering a room). Else the game's own rule: the jingle unless wC19D.
+    ; MarkTriggerAsResolved (00:0C71, patches/core.py quietSolvedRooms): no jingle when Link comes back to a solved room:
+    ; its event is done, or all its enemies were dead already. Else as in the game: the jingle unless wC19D
     ldh  a, [$FFF8]         ; hRoomStatus: the event done before
     and  $10
     ret  nz

@@ -1,27 +1,25 @@
-"""Crossed doors: the dungeons of doorrando.CROSSED swap rooms, any two to nine of them. Which doorway leads where, and a map of 8x8 rooms for
-each dungeon on which the doorways that join are next to each other (the game goes from room to room on it): a room is in the dungeon whose
-map it is on.
+"""Crossed doors: dungeons swap rooms. This picks each dungeon's rooms and lays them out on its map.
 
-A dungeon's rooms come in blocks (logic/doors*.py BLOCKS: the rooms of a hall, a ledge or a walkway that goes on in the next room; any
-other room is one of its own), and the blocks in parts: what a switch joins stays in one dungeon (TOGETHER). The entrance, the boss and what a
-dungeon's story needs stay in their own (ENTRANCE, BOSS, STAYS). How pick makes the dungeons:
-- each gets a size it would like: any from SMALLEST to a full map, none more often than another (_sizes). The parts are dealt out by that, then
-  parts of two dungeons change places as long as more doorways can join that way (_Share)
-- then each has a map of its own (_grow): the big blocks come first, then block after block goes on with a doorway, where the most doorways
-  join. When none can, one goes to free cells, for stairs to lead there. A doorway with nothing that fits beside it is a wall
-- the stairs (_dealStairs), and new stairs to what nothing leads to yet (_newStairs): from a free corner (SPOTS) to another. Sometimes a
-  pair more: another way around. And the doors (doorrando.py). What does not work out for a dungeon is tried again for this one
+The game moves from room to room on an 8x8 map, so rooms joined by a doorway must be next to each other on it.
 
-Contained: each entrance is a dungeon of its own, no way leads from one into another. The stairs (STAIRS) are dealt anew for that: each end
-gets another one in the same dungeon as its other end. Stairs that go down lead to ones that go up, or to the top of a ladder in a
-side-view passage, stairs that go up to the bottom of one. A passage is in the dungeon of its ends (two cells beside each other).
-Else the stairs are as in the game, and these and the new ones can lead into another dungeon.
+Words used here (the lists are in logic/doors*.py):
+- block: rooms that stay together (BLOCKS), like a hall or a ledge that goes on in the next room
+- part: blocks that stay in one dungeon (TOGETHER), like a switch and its blocks
+- ENTRANCE, BOSS, STAYS: rooms that never leave their dungeon
 
-Dungeon floors (setting dungeonfloors): a dungeon's map can have up to MOST_FLOORS of 8x8 rooms, below each other in Plan.cells: row 8 is the first
-of the second floor. No doorway leads from one to another, stairs do. The entrance is on the first.
+How pick works:
+1. _Share gives each dungeon a random size and deals out the parts, then swaps some so more doorways fit
+2. _grow lays out one dungeon: big blocks first, then whatever joins the most doorways. A doorway with no match becomes a wall
+3. _dealStairs and _newStairs join what doorways could not reach
+4. doorrando.py picks the doors. A dungeon that fails is tried again
 
-logic/crossed.py: the logic of it.
-"""
+Contained: no stairs lead out of a dungeon, so the game's stairs get new partners (down to up, or through a side-view passage).
+Otherwise the game's stairs stay as they are, and new ones can lead to another dungeon.
+
+Floors (setting dungeonfloors): up to MOST_FLOORS maps for one dungeon. In Plan.cells, rows 0-7 are floor 1, rows 8-15 floor 2...
+Only stairs go between floors. The entrance is on floor 1.
+
+The logic for this is in logic/crossed.py."""
 
 import doorrando
 from logic.doorkinds import DOWN, KEY, OPEN, UP
@@ -117,10 +115,10 @@ class Pieces:
         with_spots = {self.block[room] for room in [*self.spots, *self.entrances, *(end_at if contained else ())]} | tunnels
         # (stairs as in the game: they lead there from a block with a spot)
         with_spots |= {self.block[other[1]] for _, *two in self.stairs for one, other in (two, two[::-1]) if self.block[one[1]] in with_spots}
-        # can a block go to free cells? (stairs can lead there, or it has no doorway: then the dungeon has a way of its own to it)
+        # Blocks that may sit on their own: stairs can reach them, or they have no doorways
         self.by_stairs = [n in with_spots or not any(self.doors[room] for room in block) for n, block in enumerate(self.blocks)]
         self.rooms, self.ends_in, self.cells, self.openings, self.key_blocks = {}, {}, {}, {}, {}
-        # {part: its rooms; the stairs' ends; how many cells it takes; {(side, kind of place): how many doorways}; locks that are always there}
+        # By part: rooms, stair ends, cells needed, {(side, kind of place): doorways}, fixed locks
         half = 2 * len(tunnels) / max(1, len(self.ends)) if contained else 0  # (an end of the stairs: half a passage, if all have one)
         self.lock_rooms = [room for module in modules.values() for room in module.LOCK_ROOMS]
         for part, numbers in self.parts.items():
@@ -140,8 +138,8 @@ class Pieces:
                     assert self.fixed.setdefault(self.part[self.block[room]], dungeon) == dungeon
 
     def scarceDoors(self, alone):
-        """{part: [the doorways that can lead to a block of it, which nothing else does, if there are few that fit them: [(side, kind of place),
-        how many of these the part has itself]]}. alone: such blocks, besides those without by_stairs"""
+        """{part: [doorways that could reach it, if few fit: [(side, kind of place), how many the part has itself]]}.
+        alone: blocks that need a doorway because stairs did not help"""
         every, scarce = {}, {}
         for openings in self.openings.values():
             for door, count in openings.items():
@@ -230,8 +228,8 @@ def _next(cell, side):
 
 
 def pick(rnd, dungeons, contained, leads, most, doors, floors=1):
-    """The plans of these dungeons. leads: logic/crossed.py Leads; most: {dungeon: the most locks}; doors(plans): gives these plans their doors
-    (False: there are none that fit). floors: the most a dungeon can have. None: it did not work out"""
+    """The dungeons' plans, or None if it did not work out. leads: logic/crossed.py Leads. most: {dungeon: most locks}.
+    doors(plans) picks their doors (False: none fit). floors: the most a dungeon can have"""
     p = pieces(dungeons, contained)
     alone = set()  # blocks with stairs or a spot that did not help: a doorway has to lead there
     for tries in range(ROUNDS):
@@ -280,7 +278,7 @@ def _sizes(rnd, least, most, total):
 
 
 def _floorSizes(rnd, least, floors, total):
-    """As _sizes, with floors: one dungeon or two are bigger than one floor, the others share the rest"""
+    """Like _sizes, with floors: one or two dungeons are bigger than a floor, the others share the rest"""
     big = rnd.sample(list(least), rnd.choice((1, 1, 2)) if len(least) > 3 else 1)
     sizes, left = {}, total
     for dungeon in big:
@@ -293,7 +291,7 @@ def _floorSizes(rnd, least, floors, total):
 
 
 class _Share:
-    """Which parts go in which dungeon. full: the most cells of a floor, floors: the most a dungeon has"""
+    """Decides which parts go in which dungeon. full: the most cells per floor. floors: the most per dungeon"""
     def __init__(self, rnd, p, leads, most, full, alone, floors=1):
         self.rnd, self.p, self.most, self.floors = rnd, p, most, floors
         self.scarce_doors = p.scarceDoors(alone)
@@ -303,7 +301,7 @@ class _Share:
         self.alike = sum(one[2] == other[2] for _, one, other in p.stairs)  # pairs of stairs with both ends down, or up
         self.each_key = "dungeon_keys" in leads.stay
         self.now = {part: dungeon for part, dungeon in p.fixed.items()}
-        # by dungeon: {(side, kind of place): how many doorways}, how many stairs that go down, up, checks, key blocks, cells
+        # By dungeon: {(side, kind of place): doorways}, stairs down, stairs up, checks, key blocks, cells
         self.openings = {dungeon: {} for dungeon in p.dungeons}
         self.down, self.up, self.checks, self.locks, self.size = (dict.fromkeys(p.dungeons, 0) for _ in range(5))
         for part, dungeon in self.now.items():
@@ -341,8 +339,7 @@ class _Share:
                 - 2 * max(0, abs(self.size[dungeon] - self.like[dungeon]) - 1) - 6 * max(0, self.size[dungeon] - self.full[dungeon]))
 
     def stairsWorth(self):
-        """How far the stairs are from being pairs (see pairs): one has no other end, too many go up in one dungeon and down in another, or too many
-        dungeons need a pair of both"""
+        """A penalty for stairs that can't be paired up inside their dungeons"""
         if not self.p.contained:
             return 0
         down, up = self.down, self.up
@@ -406,15 +403,14 @@ class _Share:
         return pairs and (blocks, pairs, levels)
 
     def pairs(self, room):
-        """Which pairs of stairs are in each dungeon: {dungeon: [number]}. They have ends of these kinds there, and a place for the passage
-        (room: how many each dungeon has)"""
+        """{dungeon: [numbers of its stair pairs]}. room: {dungeon: how many passages have space}"""
         p, rnd, dungeons = self.p, self.rnd, self.p.dungeons
         left = {kinds: [] for kinds in ((DOWN, UP), (DOWN, DOWN), (UP, UP))}
         for n, (_, one, other) in enumerate(p.stairs):
             left[(DOWN, UP) if one[2] != other[2] else (one[2], one[2])].append(n)
         if any((self.down[dungeon] + self.up[dungeon]) % 2 for dungeon in dungeons):
             return None
-        # how many pairs with both ends up: at least as many as the ends that go up are more, at most all of these
+        # Pairs with both ends up: at least the surplus of up ends, at most all of them
         up = {dungeon: max(0, (self.up[dungeon] - self.down[dungeon]) // 2) for dungeon in dungeons}
         more = len(left[UP, UP]) - sum(up.values())
         while more > 0:
@@ -466,8 +462,8 @@ def _plan(rnd, p, dungeon, blocks, pairs, alone, floors=1):
 
 
 def _grow(rnd, p, blocks, tunnels, by_stairs, floors=1):
-    """A map with these blocks, and free cells for so many passages: ({(x, y): room}, how good it is), or None: they don't fit.
-    by_stairs: the blocks that can go to free cells"""
+    """Lays out these blocks and leaves space for the passages: ({(x, y): room}, score), or None if they don't fit.
+    by_stairs: blocks that may sit on their own"""
     cells, left = {}, set(blocks)
     need = {}    # {an empty cell beside a doorway: {side of it: the doorway's kind of place}}
     fits = {}    # {(side, kind of place): the rooms with such a doorway: [(block, where the room is in it)]}
@@ -480,7 +476,7 @@ def _grow(rnd, p, blocks, tunnels, by_stairs, floors=1):
     at_cell, of_block = {}, {}  # {a cell, a block: those with it}
 
     def look(n, x, y):
-        """(the block's cells with its first room there, how many doorways join (rare), how many become walls, how many wait for another), or None"""
+        """Try the block here: (its cells, doorways joined, new walls, doorways still open), or None"""
         here, joined, walls, open_ = [], 0, 0, 0
         floor = y // 8
         for room, (dx, dy) in p.blocks[n].items():
@@ -655,7 +651,7 @@ def _groups(p, cells):
 
 
 def _rows(cells, floors):
-    """Places for passages: as many cells beside each other, two and two, as there are without a room"""
+    """Free cells side by side, for passages"""
     pairs = []
     for y in range(8 * floors):
         x = 0
@@ -669,7 +665,7 @@ def _rows(cells, floors):
 
 
 def _dealStairs(rnd, p, plan, blocks, pairs, floors):
-    """Contained: which ends the pairs of stairs in this dungeon have now, and the passages on its map"""
+    """Contained: gives this dungeon's stairs their partners and puts the passages on its map"""
     rooms, best = set(plan.rooms), None
     numbers = [n for n, end in enumerate(p.ends) if end[1] in rooms]
     groups = _groups(p, plan.cells)
@@ -704,8 +700,8 @@ def _lonely(p, plan):
 
 
 def _newStairs(rnd, p, plans, leads, alone):
-    """New stairs (Plan.new) in these plans, from one to another if there are more: first those that are needed. The dungeons
-    with rooms they can't lead to (none: it is done). alone: see pick"""
+    """Adds new stairs (Plan.new) until every room can be reached, sometimes one pair more.
+    Returns the dungeons it could not solve (empty: done). alone: see pick"""
     for plan in plans:
         plan.new = []
     now = {room: plan for plan in plans for room in plan.rooms}

@@ -1,29 +1,24 @@
-"""Crossed doors: new stairs, pairs of plain stairs that the game does not have (doorrando.Doors.new_stairs).
+"""Crossed doors: new stairs that the game does not have (doorrando.Doors.new_stairs).
 
-The room data has no space for them, so they are not in it: STAIRS_BANK has a list of its own for each room, and as the room is loaded
-(00:328E, the end of LoadRoom) their objects go into wRoomObjects and their warps into the free places of the game's list of warps.
-  The game has one staircase a room (hStaircase and its place), and indoors only takes the first warp of the list. So the staircase next to
-Link becomes the room's as he comes near it (02:5503), and its warp becomes the first when he takes it (02:5560). The room's own stairs are
-in the list too, without a warp: theirs stays where it is, for a vacuum or a pit too.
-  A new room's list is all that is needed: the warp itself goes as any other (patches/crossed.py: the dungeon and the cell of the room).
+Room data has no space for them. STAIRS_BANK keeps a list per room, added to the room as it loads (00:328E).
+The game only knows one staircase per room and only uses the first warp indoors. So the stairs nearest to Link become
+"the" staircase (02:5503), and their warp becomes the first one when he takes them (02:5560).
 
-How they look: the game's stairs down (0xBE) are in every dungeon. Its stairs up (0xCB) are of the room's own tiles, which only some rooms
-have (the others show a block or a statue there). So the new ones have an object of their own, STAIRS_UP, with four tiles that no room of a
-dungeon uses, loaded with the tiles all dungeons share (00:2C66).
+Looks: the game's stairs down (0xBE) exist in every dungeon. Stairs up (0xCB) don't, so STAIRS_UP is a new object with its own
+four tiles, loaded with the tiles all dungeons share (00:2C66).
 
-Read by patches/freecamera.py indoorObjects (and with it patches/slide.py): roomStairs.
-"""
+patches/freecamera.py and patches/slide.py read them with roomStairs."""
 from assembler import ASM, Assembler
 from patches import banks
 from roomEditor import RoomEditor
 
 STAIRS_BANK = banks.STAIRS_NEW
 PAIRS, SIDES, ROOMS, LISTS, LISTS_END, CODE, TILES = 0x4000, 0x4300, 0x4400, 0x4A00, 0x6000, 0x6000, 0x6400
-# PAIRS: SIGN, how many, then for each end: the room (2 bytes), its cell. ROOMS: by room (0x100 on), the address of its list, 0: none.
-# LISTS, 8 bytes each: the cell (bit 7: the last one), the object (0: the room's own stairs), where Link stands on it (x, y), the warp's
-# map, room, x, y. TILES: what 2D:4000 has, for the dungeons and for the rest
-# SIDES: the stairs of fights in side view (patches/sidefights.py), how many, then the room (2 bytes), the cell, the object. They go one way: into
-# side view (a warp of type 2), and have $40 + the map in the list
+# PAIRS: SIGN, how many, then per end: room (2 bytes), cell. ROOMS: address of each room's list (from 0x100 on), 0: none
+# LISTS, 8 bytes each: cell (bit 7: the last), object (0: the room's own stairs), Link's x and y, warp map, room, x, y
+# TILES: what 2D:4000 has, for dungeons and for the rest
+# SIDES: stairs to the fish and eagle (patches/sidefights.py): how many, then room (2 bytes), cell, object.
+# One way, into side view (warp type 2). Their map in the list has $40 added
 SIGN = b"STAIRS1"
 STUB_1, STUB_2 = 0x7FB0, 0x62A0      # banks 1 and 2, free (behind patches/crossed.py's, patches/slide.py's)
 OWN_STAIRS = (0xBE, 0xBF, 0xCB)      # the game's: down, down once something reveals them, up
@@ -32,7 +27,7 @@ STAIRS_UP = 0x7A                     # no indoor room has it
 UP_TILES = (0x5A, 0x61, 0x63, 0x71)  # (caves and houses use three of them, no dungeon does)
 GAME_UP_TILES = (0x2D, 0x5080)       # as the first tileset of the rooms has them ($08-$0B)
 SHARED_TILES, SHARED_SIZE = (0x2D, 0x4000), 0x600  # tiles $20-$7F of every room inside
-# By object, for the rooms inside and the Color Dungeon: 4 tiles, how Link walks on it (bank $08)
+# Per object: its 4 tiles and how Link walks on it (bank $08), for normal rooms and for the Color Dungeon
 TILEMAPS, PHYSICS = (0x03B0, 0x0760), (0x0BD4, 0x0CD4)
 ATTRIBUTES, COLOR_ATTRIBUTES = 0x2076, 0x2000  # bank $1A, by map: the address in bank $23 of 4 attributes for each object; the Color Dungeon's
 
@@ -115,7 +110,7 @@ LoadStairs:
     ldh  [hStaircasePosY], a
     ld   a, $01                 ; STAIRCASE_INACTIVE
     ldh  [hStaircase], a
-    ; its warp, if there is a free place of the 4: 5 bytes from wWarpStructs ($D401) + hFreeWarpDataAddress, its cell in wWarpPositions ($D416)
+    ; Add its warp if one of the 4 places is free: 5 bytes at $D401 + hFreeWarpDataAddress, its cell in $D416
     ldh  a, [$FFE6]
     cp   $14
     jr   nc, .done
@@ -246,7 +241,7 @@ TakeStairs:
     jr   .next
 """
 
-# With stairs into side view. hl: the warp's map in the list -> a: the warp's type; its map
+# With stairs into side view. hl: the warp's map in the list -> a: warp type; its map
 SIDE_ASM = """
 WarpType:
     ld   a, [hl]
@@ -307,7 +302,7 @@ def _homes(rom):
 
 
 def addStairs(rom, new_stairs, side=()):
-    """new_stairs: [((room, x, y), (room, x, y))]: the first end goes down, the second up. x, y: the cell. After patches/crossed.py
+    """new_stairs: [((room, x, y), (room, x, y))], first end down, second up. Run after patches/crossed.py.
     side: patches/sidefights.py sideStairs"""
     if not new_stairs and not side:
         return
@@ -403,7 +398,7 @@ def addStairs(rom, new_stairs, side=()):
 
 
 def _setLook(rom, shared):
-    """STAIRS_UP: Link walks on it as on the stairs down, and it has their colours (the walls' or the status bar's: every room has them)"""
+    """STAIRS_UP walks like the stairs down and uses their colors, which every room has"""
     tiles = rom.banks[SHARED_TILES[0]][SHARED_TILES[1] - 0x4000:][:SHARED_SIZE]
     _put(rom, STAIRS_BANK, TILES + SHARED_SIZE, tiles)
     for n, tile in enumerate(UP_TILES):

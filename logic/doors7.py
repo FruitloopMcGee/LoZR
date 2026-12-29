@@ -1,11 +1,11 @@
-"""Door rando in Eagle's Tower (doorrando.py). The doorways the wrecking ball goes through on the 2nd floor stay as they are, and so
-do those with switch blocks in them, and those of the four rooms of the 3rd floor that are others once the tower has collapsed.
-0x211 and 0x214: no room for a bomb wall, a block stands behind it. 0x20F and 0x210: Link can hop
-up from the ledge below the opening and would be in the wall. 0x20B and 0x20F: nothing without that one, there is a way around.
+"""Door rando in Eagle's Tower (doorrando.py).
 
-Crossed doors: the ball, its four pillars and the four rooms of the tower's top stay in Eagle's Tower (STAYS), in two blocks. All else is single
-rooms (CUTS): the walkway round the 1st floor is gone, each of its two chests has steps in its own room. A pit does not lead to the floor below any more
-(PITS). The switch blocks are gone but for those round the chest in 0x21A, which has a switch: one state for all of them does not matter then."""
+These doorways stay as they are: those the wrecking ball goes through, those with switch blocks, and the four rooms that change
+when the tower falls. 0x211 0x214: a block leaves no space for a bomb wall. 0x20F 0x210: Link could hop up from the ledge into the wall.
+0x20B 0x20F: there is a way around.
+
+Crossed doors: the ball, its four pillars and the tower's top stay here (STAYS). All other rooms stand alone (CUTS): the walkway on floor 1
+is gone, its chests have steps now, and pits no longer lead to the floor below (PITS). Switch blocks only stay in 0x21A, which has its own switch."""
 from logic.location import Location
 from logic.requirements import *
 from logic.doorkinds import OPEN, KEY, DOWN, UP
@@ -65,8 +65,7 @@ MAX_LOCKS = 4
 # Crossed doors: all doorways lead elsewhere, or are a wall
 MOVES = [doorway[:2] for doorway in DOORWAYS]
 WALLS = []
-# The game's map of it, without the four rooms that are there once the tower fell (SHADOWS). The rooms that stay together: the ball's, with the
-# pillars, the top of the tower, the boss's
+# The map before the tower falls (SHADOWS has the rooms after). Blocks: the ball with its pillars, the top, the boss
 LAYOUT = """
     .. 11 12 .. .. .. .. E8
     13 14 15 16 .. .. .. F8
@@ -165,8 +164,8 @@ CUTS = [
     (0x22D, ((0, 2, 0x21), (9, 5, 0x0D), (0, 7, 0x27), (5, 7, 0x22), (6, 7, 0x22), (7, 7, 0x22), (0, 3, 0xF6), (1, 7, 0xF5))),
     (0x22E, ((0, 5, 0x0D), (2, 7, 0x22), (3, 7, 0xF5))),
 ]
-# The Anti-Kirby, on the bridges. The two blocks that slide together before the ball's room and the lever for them are gone (None): with a wall on
-# the other side he would be shut in there without the bracelet
+# The Anti-Kirby on the bridges. The sliding blocks before the ball's room and their lever are gone (None):
+# with a wall on the other side Link would be shut in without the bracelet
 MOVED_ENTITIES = [(0x206, 2, 2, 4, 4), (0x216, 1, 2, None, None), (0x216, 1, 5, None, None), (0x216, 8, 0, None, None)]
 ENTRANCE, BOSS = 0x20E, 0x2E8
 STAIRS = [
@@ -176,8 +175,7 @@ STAIRS = [
     (None, (0x20C, UP, "D7 Key Locked Staircase"), (0x21A, DOWN, "D7 Pit Switch Room")),
     (None, (0x21D, UP, "D7 Staircase by Fenced Switch"), (0x22A, DOWN, "D7 3rd Floor Staircase")),
 ]
-# New stairs (see logic/doors8.py). Not here: the three rooms of the tower's top with a floor (others take their places), the bridges in 0x206, the belts in 0x220,
-# and 0x21A (switch blocks, and its own stairs)
+# New stairs (see logic/doors8.py). Not the tower's top, 0x206 (bridges), 0x220 (belts), 0x21A (switch blocks and stairs)
 SPOTS = {
     0x201: [(8, 1, "D7 West Ledge"), (1, 6, "D7 West Ledge"), (8, 6, "D7 West Ledge")],
     0x202: [(8, 6, "D7 1st Floor NW Staircase"), (1, 6, "D7 1st Floor NW Staircase")],
@@ -246,7 +244,7 @@ def cut(c, options, r):
     if hell:  # in 0x20C, over its blocks
         c[entrance].connect(c[before_a], OR(r.boots_superbump, r.boots_superpoke), back=AND(OR(r.super_jump_boots, r.zoomerang), r.zoomerang_shovel))
 
-    # floor 1, north: the switch is east of the doorway of 0x207 and 0x208. Once it is hit, the lowered blocks beside it are a way too
+    # Floor 1, north: the switch is east of the doorway of 0x207 and 0x208. The lowered blocks beside it are a way too
     to_c, from_c = c.drop(north, before_c)
     owl = ["0x204-Owl"] if "0x204-Owl" in c.places else []
     switch = c.split(north, "D7 Switch Room", ["D7 1st Floor Switch", "D7 1st Floor Switch (From Pegs)", entrance, east_ledge, before_d] + owl)  # 0x204, 0x208
@@ -270,7 +268,7 @@ def cut(c, options, r):
     c.way(0x217, 0x21B, sw_stairs, hinox, None, None)
     c.way(0x21B, 0x21C, hinox, fight, None, None)
     c.way(0x21C, 0x21D, fight, fence, None, None)
-    # the chest of the three-of-a-kind does not stay for long: the way to it is through 0x21B and 0x217
+    # The three-of-a-kind chest does not stay for long: the way to it is through 0x21B and 0x217
     clear, _ = c.drop(fight, toak_clear)
     cleared, on_the_way = Location(dungeon=7), Location(dungeon=7)
     fight.connect(cleared, clear, back=False)
@@ -303,7 +301,7 @@ def cut(c, options, r):
 
 
 def _cutCrossed(c, options, r):
-    """The dungeon in single rooms and the two blocks that stay (BLOCKS), as CUTS makes them: a place for each room (three for the top of the tower)"""
+    """Crossed doors: a place for each room, and three for the tower's top"""
     enemy, boss = r.enemy_requirements, r.miniboss_requirements
     hard, glitched = options.logic in ("hard", "glitched", "hell"), options.logic in ("glitched", "hell")
     miniboss, boss_room = "D7 Miniboss Room", "D7 Boss Room"
@@ -345,7 +343,7 @@ def _cutCrossed(c, options, r):
 
     c["0x210"].items[0].forced_item = None  # (the game's key for the door there: it can be any item, and in any dungeon)
 
-    # the ball's rooms: from 0x216 by 0x215 to the pillars there, in 0x219 and in 0x214, and through the bombed wall into 0x218
+    # The ball's way: 0x216, 0x215, the pillars there and in 0x219 and 0x214, then through the bombed wall to 0x218
     ball, ne, nw, sw, se = at(0x216), at(0x215), at(0x214), at(0x218), at(0x219)
     ball.connect(c["D7 Ball Access"], POWER_BRACELET, back=False)
     ball.connect(ne)

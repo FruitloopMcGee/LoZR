@@ -1,8 +1,7 @@
-# Pot sanity (settings potsanity): the pots world_setup.pots picked (worldSetup.py), each a check in the logic.
-# A pot in a room with another check is reached with that check (and the Power Bracelet, to lift it); a pot in a
-# room with none, once every check of its dungeon can be reached (safe: never too soon). A dungeon's spots_at: rooms
-# whose check can be had from elsewhere too, and where their pots are. Its room_places (door rando): the places a room
-# is, that can be behind a door with no check.
+# Pot sanity in the logic: the pots of world_setup.pots (worldSetup.py).
+# A pot in a room with another check is reached like that check, plus the Power Bracelet. In a room without one it waits for all checks
+# of its dungeon, so it is never too early. spots_at: rooms whose check can also be reached from elsewhere, and where
+# their pots are. room_places (door rando): the places of rooms that can be behind a door and have no check.
 from .requirements import AND, OR, POWER_BRACELET, FLIPPERS, SWORD, BOOMERANG, MAGIC_ROD, HOOKSHOT, PEGASUS_BOOTS, FEATHER, ROOSTER, TRADING_ITEM_SCALE
 from .location import Location
 from locations.pot import Pot
@@ -84,12 +83,9 @@ def addHouses(world, pots):
 
 
 def addOverworldSpots(world, r, pots, options):
-    # A bush or rock of the overworld, or a pot, rock or bush of a cave or house: reached from the outside of the
-    # entrances locations/overworldSpots.py lists (the inside of those locations/indoorSpots.py lists)
-    # (found by flooding the overworld's tiles), with what the way there takes (level 1: bushes cut, 2: rocks lifted
-    # too, 3: swimming, 4: all of them; 5: a bush across a gap, cut and its item fetched from afar, in hard logic; the
-    # others: locations/moreSpots.py)
-    # and what the spot takes (a bush cut, a rock lifted, a tree rammed: locations/overworldTrees.py)
+    # A spot of the overworld, or of a cave or house: reached from the entrances listed for it (locations/overworldSpots.py,
+    # indoorSpots.py, overworldTrees.py, moreSpots.py), with what the way takes and what the spot takes.
+    # Levels of the way: 1 bushes cut, 2 rocks lifted too, 3 swimming, 4 all of them, 5 across a gap (hard logic)
     from locations.overworldSpots import overworldSpots
     from locations.indoorSpots import INDOOR_SPOTS
     from locations.overworldTrees import overworldTrees

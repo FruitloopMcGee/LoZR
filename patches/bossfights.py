@@ -1,18 +1,15 @@
-"""Insane Mode: bosses in ordinary rooms (doorrando.Doors.fights: {room: the number of a boss of patches/enemies.py BOSS_ENTITIES, or a miniboss's
-name of its MINIBOSS_ENTITIES}).
+"""Insane Mode: runs the fights in ordinary rooms (doorrando.Doors.fights). patches/sidefights.py has the fish and the eagle.
 
-Once Link is in, the room shuts, what lives there goes up in smoke, the boss's sprites and colours are loaded and there he is. Beaten, he
-leaves the check instead of a heart container, the doors open and the room has its own sprites and colours again. Its own event (a chest, a
-key...) waits until then; its enemies are back on the next visit. He is in none of the room's lists: the game and the free camera know
-nothing of him until the doors are shut. A miniboss leaves nothing: his doors open.
+Link comes in, the doors shut, the room's enemies vanish and the boss appears with his own sprites and colors.
+Once beaten, a boss leaves the check, a miniboss nothing. The doors open and the room looks normal again.
+The room's own event (chest, key...) waits until then. Its enemies are back on the next visit.
 
-That he is beaten and that the item was taken are two bits of the pots' (patches/pots.py): saved as those are, and the room's own status
-(a chest, an owl, a key) is not touched. The numbers: the items' go on after the enemies' (firstItem), the other ones count down from the last.
+Two bits per fight, beaten and item taken, are kept with the pots (patches/pots.py), so the room's own status stays untouched.
+Items count up after the enemies (firstItem), "beaten" counts down from the last bit.
 
-BOSSES bank: the code at $4000 (each frame, before the room's event: from the stub of patches/doors.py, whose code it calls at the end);
-ROOMS: by room, 1xx 2xx 3xx, which fight (1 on, 0 none); FIGHTS: 32 bytes each; PALETTES: 16 bytes a set.
-$C190 (wShutterDoorEventExecuted, 0 as a room loads) holds how far it is: $10 to $40.
-"""
+BOSSES bank: code at $4000, run every frame before the room's event (from patches/doors.py's stub, whose code it calls last).
+ROOMS: per room, which fight (from 1, 0: none). FIGHTS: 32 bytes each. PALETTES: 16 bytes a set.
+$C190 (wShutterDoorEventExecuted) says how far the fight is: $10 to $40. It is 0 when a room loads."""
 import binascii
 
 import entityData
@@ -267,8 +264,8 @@ Come:
     ld   [B_TIMER], a
     ret
 
-; a: a field with an entity, X and Y. -> de: it. Carry: no place for it.
-; In the first free place: what he leaves behind takes the last one, and has its turn after ours
+; a: a field with entity, X, Y. -> de: the new entity. Carry: no room for it.
+; Uses the first free slot, so it runs before anything he drops
 Spawn:
     ld   b, a
     ld   de, $0000
@@ -496,8 +493,8 @@ Back:
     ld   a, c
     jp   Spawn
 
-; The Grim Creeper flees once the room's event is done (18:6FF1), when all of his bats are beaten: here that is not the room's own event.
-; Keeps b (his bats are entities of his kind, marked for the event as he is until all of them are there)
+; The Grim Creeper flees once the room's event is done (18:6FF1): here, when all his bats are beaten.
+; His bats are entities of his own kind, marked like him until all are there. Keeps b
 Bats:
     ld   de, $000F
     ld   c, $00
@@ -528,7 +525,7 @@ Bats:
     ld   [$C18F], a             ; wRoomEventEffectExecuted
     ret
 
-; Blaino's punch sends Link by the room's first warp: to the dungeon's entrance, whatever warp the room has. Keeps b
+; Blaino's punch uses the room's first warp: make it lead to the dungeon's entrance. Keeps b
 Punch:
     ld   a, [$C11C]             ; wLinkMotionState
     cp   $0A
@@ -551,7 +548,7 @@ Punch:
     ld   [de], a
     ret
 
-; Only bombs hurt him, and the room is shut: when Link has run out of them, one lies where he came in. Keeps b
+; Only bombs hurt him and the doors are shut. If Link has none left, put one where he came in. Keeps b
 Bombs:
     ldh  a, [$FFE7]             ; hFrameCounter
     and  a
@@ -597,7 +594,7 @@ Bombs:
     ld   [hl], $80
     ret
 
-; The room is done (its status, bit 5): what some minibosses have for this only knows the maps they are on in the game (minibossFixes)
+; Mark the room as done (status bit 5), for minibosses that only know their own maps (minibossFixes)
 MarkRoom:
     call RoomStatus
     ld   a, [$DBA5]             ; wIsIndoor
@@ -631,7 +628,7 @@ RoomStatus:
     ld   h, $DD
     ret
 
-; The room's entities that go (F_GOES), and whatever came later that can hurt Link; at the end also all that is left of the boss
+; Remove the room's entities (F_GOES) and anything new that can hurt Link. At the end, the boss's leftovers too
 Clear:
     ld   de, $000F
 .next:
@@ -734,8 +731,8 @@ Look:
     jr   nz, .next
     ret
 
-; Link left in the middle of a fight (by a locked door, stairs...). The new room has loaded its sprites, but the last two sprite palettes
-; can stay as they are from room to room: if they are still his, the room's again. (Not after a warp, which loads all of them)
+; Link left in the middle of a fight. The last two sprite palettes can survive a room change:
+; if they are still the boss's, give the room its own back. (A warp loads all of them anyway)
 Left:
     xor  a
     ld   [B_DRESSED], a
@@ -805,7 +802,7 @@ Sheets:
     ldh  [$FF91], a
     ret
 
-; The game's own copy of the last two sprite palettes (WRAM bank 2: the first can be in the middle of a fade)
+; The game's clean copy of the last two sprite palettes (WRAM bank 2). The first copy can be mid-fade
 KeepPalettes:
     ld   hl, $DC80
     ld   de, B_PALS
@@ -1033,7 +1030,7 @@ def _nearest(floor, x, y):
 
 
 def _goes(rom, entity):
-    """Does it leave the room for the fight? Enemies do, and what needs sprites of its own: the boss's take their place"""
+    """Must this entity go for the fight? Enemies, and all that need sprites of their own"""
     return not rom.banks[3][OPTIONS1 + entity] & EXCLUDED or entityData.SPRITE_DATA[entity] is not None
 
 
@@ -1068,8 +1065,8 @@ def _ways(doors, room):
 
 
 def _placeMini(floor, cells, ways, x, y, needs, taken=None):
-    """The one of these cells nearest to x, y with floor around it, not where Link comes in or where the other one is. needs: what has to be floor
-    too, from there"""
+    """The free cell nearest to x, y with floor around it, away from Link's ways in and from the other one.
+    needs: cells next to it that must be floor, too"""
     around = lambda cell: sum((cell[0] + a, cell[1] + b) in floor for a in (-1, 0, 1) for b in (-1, 0, 1))
     near = lambda cell, others, far: any(abs(cell[0] - a) + abs(cell[1] - b) < far for a, b in others)
     return min(cells, key=lambda cell: (near(cell, [taken] if taken else (), 2), sum((cell[0] + a, cell[1] + b) not in floor for a, b in needs),
@@ -1113,10 +1110,10 @@ def minibossFight(rom, room, name, flag, palettes, doors):
 def minibossFixes(rom, names, mark_room):
     """What minibosses need outside of their own rooms, once each (more is in patches/enemies.py changeMiniBosses, in every seed)"""
     if "ROLLING_BONES" in names:
-        # The bar notes that it is gone by its load order, which is none here: the room's enemies would be, too (his own rooms' marks do without)
+        # The bar would mark itself as gone by its load order. It has none here, so it would mark the room's enemies
         rom.patch(0x06, 0x2F27, ASM("ld hl, $C460"), "1813", fill_nop=True)
-    # Those of the dungeons' own miniboss rooms are random in Insane Mode, too. The Grim Creeper and Blaino came back in the Color Dungeon (SetRoomStatus20
-    # did not know its map), Avalaunch and the Giant Buzz Blob know no other one: they wrote over other memory (in 0x130 Zols came out of nowhere)
+    # Minibosses that mark a room as done only know their own maps: the Grim Creeper and Blaino came back in the Color Dungeon,
+    # Avalaunch and the Giant Buzz Blob wrote over other memory. Use MarkRoom instead
     for bank, addr, old in ((0x18, 0x3FB9, "2100D8F0F65FFAA5DB57F0F7FE1A3005FE06380114197EF62077E0F8C9"), (0x36, 0x1C80, "21E0DDF0F65F5019CBEEC9")):
         rom.patch(bank, addr, old, ASM("""
             ld   a, $%02X
@@ -1162,14 +1159,14 @@ def addBossFights(rom, world_setup, first_flag=LAST):
 
     minibossFixes(rom, bosses, next(addr for name, addr in labels.items() if name.upper() == "MARKROOM"))
 
-    # No item on stairs: Link would be gone before he has it (patches/lostchecks.py KINDS, indoors and the Color Dungeon: he walks there, no more)
+    # No item on stairs, or Link would leave before he has it (patches/lostchecks.py KINDS)
     from patches import lostchecks
     for page in (1, 2):
         for tile in STAIRS:
             at = lostchecks.KINDS - 0x4000 + page * 0x100 + tile
             rom.banks[banks.LOST_CHECKS][at] = max(1, rom.banks[banks.LOST_CHECKS][at])
 
-    # Each frame, before the room's event: the stub of patches/doors.py (02:6240) calls this instead of its own code, in every room
+    # Run each frame before the room's event: patches/doors.py's stub (02:6240) calls this first, in every room
     from patches import doors
     stub = bytes.fromhex("FA8AC1A7C4%02X%02XFA8EC1C93E02F52100403E%02XC3F53F" % ((doors.STUB_ADDR + 11) & 0xFF, doors.STUB_ADDR + 11 >> 8, banks.DOORS))
     at = doors.STUB_ADDR - 0x4000
@@ -1177,8 +1174,8 @@ def addBossFights(rom, world_setup, first_flag=LAST):
     rom.banks[2][at:at + len(stub)] = bytes.fromhex("00000000CD") + stub[5:18] + bytes([BANK]) + stub[19:]
 
     if 5 in bosses:
-        # Facade's tiles fly out of the floor of his room and leave another one (04:5628): not in other rooms
-        # (two of the ways to 04:5628 do the same: one is enough, and there is room for the question)
+        # Facade's tiles tear up the floor of his room (04:5628): not in other rooms.
+        # Two ways lead there and do the same, so one of them has space for the check
         rom.patch(0x04, 0x1566, "C32356", ASM("jp $561C"))
         for at, old, new in ((0x160C, "181A", "1813"), (0x1613, "1813", "180C"), (0x161A, "180C", "1805")):  # (to change)
             rom.patch(0x04, at, old, new)
@@ -1196,7 +1193,7 @@ def addBossFights(rom, world_setup, first_flag=LAST):
         for room in [room for room, boss in fights if boss == 4]:  # the tiles of the Slime Eel's holes in the walls (as changeBosses)
             rom.banks[0x20][0x2EB3 + room - 0x100] = 0x06
 
-    # A boss does not load in a room that has something done (03:48BE, with boss souls patches/bank3e.asm/bosssoulcheck.asm): here he does
+    # Bosses don't load in a room that is done (03:48BE, patches/bank3e.asm/bosssoulcheck.asm). These do
     init = bytes.fromhex("F0F8E6302803C38D3F")
     if bytes(rom.banks[3][0x08BE:0x08BE + len(init)]) == init:
         rom.patch(0x03, LOAD_STUB - 0x4000, "00" * 11, ASM("""

@@ -66,8 +66,7 @@ GOOMBA = 0x9F
 OVERWORLD_LOGIC_ROOMS = {0x24, 0xE2, 0xF2, 0x5A, 0x58}  # the logic needs their enemies (as patches.enemies)
 ROOM_COUNT = 0x316
 VIRE = 0xBD
-# The villages (where the village music plays: Mabe, Animal Village); no Vire in them or in a room around them, as
-# it flies over walls (and with the free camera from room to room)
+# Rooms with village music. No Vire in or around them: it flies over walls
 VILLAGE_ROOMS = {0x81, 0x82, 0x83, 0x90, 0x91, 0x92, 0x93, 0xA0, 0xA1, 0xA2, 0xA3, 0xB0, 0xB1, 0xB2, 0xB3,
                  0xCC, 0xCD, 0xDC, 0xDD}
 NO_VIRE_ROOMS = {(y + dy) * 16 + x + dx for r in VILLAGE_ROOMS for y, x in [divmod(r, 16)]
@@ -120,9 +119,8 @@ def _tierAllowed(difficulty, original, candidate, target=None, slack=0):
 
 
 def _fixedSlots(room, re):
-    """Sprite slots that patches.aesthetics.updateSpriteData sets for the room whatever its entities.
-    Indoors the room keeps the sprite sheets it has (the table of indoor sprite sheets is full), so only
-    enemies whose graphics are in those sheets can come in."""
+    """Sprite slots that are fixed whatever enemies the room has (patches.aesthetics.updateSpriteData).
+    Indoors all are, so only enemies from the sheets already there can come in"""
     slots = [None, None, None, None]
     if room >= 0x100 and INDOOR_SPRITES is not None:
         for n, sheet in enumerate(INDOOR_SPRITES[room - 0x100]):
@@ -148,9 +146,8 @@ def _valid(room, re, types, replacements):
 
 
 def _pickRoom(rnd, settings, room, re, types, to_replace, pool, req, target=None, same_req=False):
-    """Replacements for the enemy types of one room, or {} when nothing fits the sprite slots.
-    target: the tier for the room with the Ramp difficulty. same_req: an overworld room with an enemy that holds a
-    check (patches/enemydrops.py): replacements the logic kills the same way, as indoors."""
+    """New enemy types for one room, or {} if nothing fits. target: the tier for Ramp difficulty.
+    same_req: only enemies that take the same items to kill (for rooms with an enemy's check)"""
     def filtered(e, slots, any_tier, slack):
         return [c for c in pool
                 if (any_tier or _tierAllowed(settings.enemydifficulty, ENEMIES[e][0], ENEMIES[c][0], target, slack))
@@ -338,11 +335,9 @@ def randomizeEnemies(rom, rnd, settings, enemy_swaps=None, logic=None):
     patches.enemies.fixGhoulDoorCheck(rom)
 
 
-# --- Enemy item locks (setting enemylocks) ---------------------------------------------------------
-# Each dungeon gets its own swaps ("in D3 every Keese becomes a Pols Voice"), picked with the world setup
-# so the logic can follow: in that dungeon an enemy's kill requirement becomes AND(old enemy, new enemy).
-# Picking happens before any ROM is loaded, so it uses enemizer_dungeons.json: per dungeon room (from the
-# original game) the enemy types in it and the enemies whose graphics fit its sprite sheets.
+# --- Enemy item locks (setting enemylocks) ---
+# Each dungeon has its own swaps, like "every Keese in D3 is a Pols Voice". They are picked with the world setup, so the logic
+# can ask for both enemies' items. No ROM is loaded then: enemizer_dungeons.json lists each room's enemies and who fits
 import json
 import os
 import random as _random

@@ -18,7 +18,7 @@ DOORWAYS = [
     (0x310, 0x311, "h", 3, 3, OPEN),
     (0x311, 0x315, "v", 4, 4, OPEN),
     (0x314, 0x315, "h", 3, 3, OPEN),
-    # Crossed doors only (ONLY_CROSSED): the ways to and from the two minibosses, the one way door of 0x314, the entrance's
+    # Crossed doors only: around the two minibosses, the one-way door of 0x314, the entrance
     (0x302, 0x303, "h", 3, 3, OPEN),
     (0x303, 0x309, "v", 4, 4, KEY),
     (0x30B, 0x30C, "h", 3, 3, OPEN),
@@ -31,7 +31,7 @@ KILL_ROOMS = (0x305, 0x306, 0x307, 0x309, 0x30E, 0x311, 0x315)
 ORIGINAL_KILL_ROOMS = (0x309, 0x30E, 0x315)
 # Crossed doors: these lead elsewhere, or are a wall
 MOVES = [doorway[:2] for doorway in DOORWAYS]
-# The game's map of it, and the rooms that stay together: the boss's with the ones before and behind it
+# The rooms before and behind the boss stay with him
 LAYOUT = """
     .. .. .. .. .. .. .. ..
     .. .. .. .. .. .. .. ..
@@ -53,8 +53,7 @@ CUTS = [
 WALLS = []
 ENTRANCE, BOSS = 0x312, 0x300
 STAIRS = []
-# New stairs (doorrando.Doors.new_stairs): {room: [(x, y, the place in the logic there)]}: free floor in a corner, where nobody has to go (see
-# logic/doors3.py). Not here: the rooms of the boss and the minibosses, the one behind the boss
+# New stairs: free corners that nobody has to walk through (see logic/doors3.py). Not the boss and miniboss rooms
 SPOTS = {
     0x302: [(1, 6, "D0 Nightmare Chest Room")],
     0x304: [(8, 1, "D0 Room Before Boss"), (6, 1, "D0 Outside Boss Door")],
@@ -164,7 +163,7 @@ def _cutCrossed(c, options, r):
         "D0 Outside Boss Door": 0x304, "D0 Boss Room": 0x300, "D0 Fairy Room": 0x301, camo: 0x315, putters: 0x314, rupees: 0x313,
     })
 
-    # by new stairs Link can come in at the boss door: back over the raised blocks (the switch is too far away)
+    # From new stairs at the boss door Link must jump over the raised blocks: the switch is too far away
     jump = AND(PEGASUS_BOOTS, FEATHER)
     if options.logic in ('hard', 'glitched', 'hell'):
         jump = OR(jump, r.tight_jump)
@@ -183,7 +182,7 @@ def _cutCrossed(c, options, r):
     c.way(0x314, 0x315, putters, camo, None, None)
     c.way(0x30E, 0x312, camo_first, entrance, None, None)
     c.way(0x310, 0x314, floor, putters, None, None)
-    # rooms where a puzzle opens the shutters: 0x30A (nine orbs), 0x30B (the button under the pot), the minibosses'
+    # Rooms where a puzzle opens the shutters: 0x30A (nine orbs), 0x30B (button under the pot), the minibosses
     c.way(0x30A, 0x305, west, zol_room, None, None, puzzle=r.hit_switch_color)
     c.through(0x30A, 0x30B, west, button, None, puzzle=r.hit_switch_color)
     c.through(0x30B, 0x30A, button, west, None, puzzle=POWER_BRACELET)

@@ -1,6 +1,8 @@
-"""Door rando (doorrando.py) in the logic. Tail Cave has its rooms written out (logic/dungeon1.py). The others take their own logic as
-it is (logic/dungeon2.py...) and cut it (logic/doors2.py...) at the doorways that can be another one: Cut.split makes two places of one that spans rooms
-such a doorway is between, Cut.way puts the seed's door there. With the game's own doors all is as in the dungeon's own logic."""
+"""Door rando in the logic.
+
+Tail Cave has its rooms written out (logic/dungeon1.py). The others start from their normal logic and cut it at the doorways (logic/doors2.py...):
+Cut.split turns a place that spans two rooms into two, Cut.way puts the seed's door between them.
+With the game's own doors the result is the normal logic."""
 import copy
 import itertools
 import re
@@ -24,7 +26,7 @@ def need(*requirements):
 
 
 class Beaten:
-    """Insane Mode: what beating enemies takes in a dungeon's logic, so that Cut finds it: in a room with a fight (Doors.fights) they are gone"""
+    """Marks what beating enemies takes, so Insane Mode can drop it in rooms where a fight replaces them"""
     def __init__(self, requirement):
         self.requirement = requirement
 
@@ -97,7 +99,7 @@ class Cut:
         return False
 
     def split(self, name, new, moved):
-        """A place that spans two rooms becomes two: the ways between it and moved are the new one's. (None between the two: see way)"""
+        """Splits a place that spans two rooms. moved: the places that now connect to the new one"""
         old, new = self[name], Location(new, dungeon=self.number)
         self.places[new.name] = new
         for other in moved:
@@ -117,8 +119,8 @@ class Cut:
         return [name for name, place in self.places.items() if any(item.room in rooms and item.nameId == name for item in place.items)]
 
     def apart(self, rooms):
-        """Crossed doors: only the ways within a block of rooms stay, those from one into another go (CUTS). rooms: {a place: a room of it,
-        None: it is no more}; the places of checks are where their check is. (The stairs and the ways back to the entrance stay)"""
+        """Crossed doors: removes all ways between different blocks, except stairs and ways back to the entrance.
+        rooms: {place: a room of it, or None if it is gone}"""
         module = doorrando.DUNGEONS[self.number]
         block = {room: n for n, rooms_in in enumerate(module.BLOCKS) for room in rooms_in}
         at = {self[name]: room for name, room in rooms.items()}
@@ -134,10 +136,9 @@ class Cut:
                     self.__remove(place, other)
 
     def way(self, a, b, first, second, there=OWN, back=OWN, puzzle=None, keys=0, keys_back=None):
-        """The doorway between rooms a and b (DOORWAYS), which are these places. there, back: what the way takes besides its door (None:
-        nothing, False: it does not go that way; OWN: what it takes in the dungeon's own logic, for a doorway that is open there).
-        puzzle: what the game's own puzzle takes that keeps it shut there (it goes with another door). keys: what the dungeon's own
-        logic counts for this lock (tests). For another way through the same doorway: see through"""
+        """Puts the seed's door between rooms a and b, which are the places first and second.
+        there, back: what the way takes besides the door (None: nothing, False: one way only, OWN: as in the normal logic).
+        puzzle: what the game's own puzzle takes, dropped with another door. keys: the normal logic's key count (for tests)"""
         own, own_back = self.drop(first, second)
         self.through(a, b, first, second, own if there is OWN else there, puzzle, keys)
         self.through(b, a, second, first, own_back if back is OWN else back, None, keys if keys_back is None else keys_back)
@@ -181,8 +182,8 @@ class Cut:
         return self.r.fight_requirements[self.doors.fights[room]]
 
     def __fights(self):
-        """Insane Mode: all that is in a room with a fight, and each way in it, takes the fight (and nothing its own enemies took). What parted such a
-        room is gone (fights.py ROOMS): its places lead to each other"""
+        """Insane Mode: everything in a room with a fight, and every way through it, needs the fight instead of its own enemies.
+        Its places connect freely, as the fight removes what was between them"""
         from logic.crossed import _places
         rooms = {place: {room} for place, room in self.at.items()}
         for room, places in self.room_places.items():
@@ -242,8 +243,8 @@ class Cut:
 
 
 def addLocks(entrances, inside, locks, original=False):
-    """The ways through the locks take small keys: 1 more than the other locks of that dungeon Link can use one on before, with every item.
-    inside(place): only through these. locks: Cut.locks, with the dungeon of its keys before each"""
+    """Connects the locks. Each takes 1 key more than the locks Link could open before it, whatever the order.
+    inside(place): stay in these. locks: Cut.locks with the dungeon first"""
     ways_at = {}
     for number, which, first, second, _, _ in locks:
         ways_at.setdefault(first, []).append((number, which, second))
@@ -290,7 +291,7 @@ def cutDungeon(dungeon, number, options, world_setup, r):
 
 
 class Everything(dict):
-    """Every item, but only the events (KeyLocation: a switch, a room cleared) and small keys that are put in"""
+    """Has every item, but only the events and small keys that are put in"""
     def __init__(self, events, more):
         super().__init__(more)
         self.events = events
@@ -327,14 +328,14 @@ def reach(starts, inside, inventory, ways=None):
 
 
 def _spots(start, events, key, keys, without=()):
-    """How many checks of the dungeon Link gets to with every item (but those of without), but this many small keys"""
+    """How many checks Link reaches with every item (except without) and this many small keys"""
     seen = reach([start], lambda place: place.dungeon == start.dungeon, Everything(events | {key, key + "_USED", *without}, {key: keys} if keys else {}))
     return sum(type(item) is not KeyLocation for place in seen for item in place.items)
 
 
 def keysFit(options, world_setup):
-    """fits(dungeon, doors) for doorrando.pick: is there always a check in reach for the next small key, if they stay in their dungeon?
-    For crossed dungeons: fits.leads(dungeons): logic/crossed.py Leads, and fits.crossed(doors): all of them, as the logic will have them"""
+    """Returns fits(dungeon, doors) for doorrando.pick: is there always a free check for the next small key?
+    For Crossed doors: fits.leads (fast, logic/crossed.py Leads) and fits.crossed (the real logic)"""
     import patches.enemizer
     import logic.crossed
     from logic import dungeon1, dungeon2, dungeon3, dungeon4, dungeon5, dungeon6, dungeon7, dungeon8, dungeonColor
@@ -360,7 +361,7 @@ def keysFit(options, world_setup):
         key, locks = "KEY%d" % number, doors.locks(number)
         everything = _spots(start, events, key, locks)
         if nightmare:
-            # its door has something behind it, and there is always a check for the next small key and for the nightmare key
+            # There must be something behind the nightmare door, and a free check for each key before it
             without = {"NIGHTMARE_KEY%d" % number}
             outside = _spots(start, events, key, locks, without)
             if outside == everything or not outside and not free_nightmare:

@@ -1,13 +1,11 @@
-"""The LoZR tracker's view of a seed (www/tracker.html), read from the generated ROM, so a ROM made anywhere works.
+"""What the tracker (www/tracker.html) knows about a seed, read from the finished ROM.
 
-fromRom(data) gives a JSON-ready dict:
-  header: the ROM's bytes $0134-$014F. The tracker finds the seed RetroArch runs by them (the checksum differs per seed).
-  seed, settings (the short settings string), race.
-  goal: the goal setting and how many instruments or triforce pieces open the egg (from its text).
-  checks: each check's id, name, area, dungeon, map cell (the overworld room where you go to reach it) and the memory
-    that says it is done: address & mask (or alt & mask) set. Pots, bushes, rocks and enemy drops: their bit at $B300.
-It holds no item placements, so it is safe in races.
-"""
+fromRom(data) gives a dict for JSON:
+header: ROM bytes $0134-$014F, to recognize the seed RetroArch is running
+seed, settings (short string), race
+goal: the goal and how many instruments or triforce pieces it takes
+checks: id, name, area, dungeon, map cell, and the memory that says it is done: address & mask (or alt & mask)
+It never says where items are, so it is fine for races."""
 import base64
 import io
 import re
@@ -25,8 +23,7 @@ POT_BITS = 0xB300  # patches/pots.py PotBit: a spot's bit (pots, bushes, rocks a
 HEADER = (0x134, 0x150)
 
 
-# Item icons, drawn from the ROM's own sprites as the game shows them in chests (patches/bank3e.asm/chest.asm
-# ItemSpriteTable and LargeItemSpriteTable): (tile, attributes) for each 8x16 sprite, left to right.
+# Item icons from the ROM's own sprites (patches/bank3e.asm/chest.asm ItemSpriteTable): (tile, attributes) per 8x16 sprite
 ICONS = {
     "sword": [(0x84, 0x15)], "shield": [(0x86, 0x15)], "bracelet": [(0x82, 0x15)], "bow": [(0x88, 0x14)],
     "hookshot": [(0x8A, 0x14)], "rod": [(0x8C, 0x14)], "boots": [(0x98, 0x16)], "ocarina": [(0x80, 0x1F)],
@@ -106,8 +103,7 @@ def icon(rom, sprites, palettes=None):
     return bytes(pixels)
 
 
-# The instruments in the colours of the game's artwork (the game itself cycles them through a rainbow): (outline and
-# light parts, main fill), Full Moon Cello to Thunder Drum
+# Instrument colors, as in the game's artwork: (outline and light parts, main fill), Full Moon Cello to Thunder Drum
 INSTRUMENT_COLORS = (
     ((136, 72, 200), (248, 208, 48)),   # Full Moon Cello: yellow, purple neck
     ((248, 200, 56), (232, 56, 40)),    # Conch Horn: red and yellow
@@ -149,9 +145,7 @@ def icons(rom):
     return result
 
 
-# Boss pictures for the boss souls: each boss drawn as the game does (its sprite list for RenderActiveEntitySpritesRect,
-# ladx-disassembly src/code/entities), from its own sprite sheets (entityData.SPRITE_DATA): (entity, bank, address,
-# sprite count), dungeons 1 to 8.
+# Boss pictures for the boss souls, dungeons 1 to 8, drawn from the game's sprite lists: (entity, bank, address, sprite count)
 BOSS_SPRITES = (
     (0x59, 0x04, 0x57F2, 8),   # Moldorm
     (0x5C, 0x04, 0x4655, 10),  # Genie
@@ -173,8 +167,7 @@ def _sheet(rom, sheet):
 
 
 def entityPicture(rom, entity, bank, address, count, palettes, palette=None):
-    """An entity drawn as the game does (its sprite list for RenderActiveEntitySpritesRect) from its own sprite sheets
-    (entityData.SPRITE_DATA), cropped: {"w", "h", "rgba"}. palette: one palette for all its sprites."""
+    """Draws an entity from its own sprites, cropped: {"w", "h", "rgba"}. palette: one for all its sprites"""
     import entityData
     data = entityData.SPRITE_DATA[entity]
     slots = {data[n]: _sheet(rom, data[n + 1]) for n in range(0, len(data), 2)}
@@ -241,8 +234,7 @@ def _bingoText(data):
 DUNGEON_NUMBERS = {"Tail Cave": "D1", "Bottle Grotto": "D2", "Key Cavern": "D3", "Angler's Tunnel": "D4",
                    "Catfish's Maw": "D5", "Face Shrine": "D6", "Eagle's Tower": "D7", "Turtle Rock": "D8",
                    "Color Dungeon": "D0"}
-# A square's item icon (regular expression on its text, icon or two joined by +, badge), else its item goal
-# (patches/bingo.py InventoryGoal: tiles of ITEM_TILES)
+# Icons for bingo squares: (pattern for the text, icon or two joined by +, badge). Item goals use ITEM_TILES
 BINGO_ICONS = (
     (r"L2 Power Bracelet", "bracelet", "L2"), (r"L2 Shield", "shield", "L2"), (r"L2 Sword", "sword", "L2"),
     (r"Tail key", "tailkey", ""), (r"Angler key", "anglerkey", ""), (r"Face key", "facekey", ""),
@@ -358,9 +350,8 @@ def _photoTiles(rom, goal, raw=False):
                                   flipH=info.flipH).get(rom)
 
 
-# The board's grey squares in colour: (text, palette of the left half, of the right half if not the same). A palette is
-# a sprite palette 0-7, (room, map, palette) for sprite palette 6 or 7 in a room, or ("bg", room, map, palette) for a
-# background palette (its colour 0 is not see-through). From the sprites' palettes in the game where it has them.
+# Colors for the board's gray squares: (text, palette, right half's palette if different). A palette is a sprite palette 0-7,
+# (room, map, palette) for a room's sprite palette 6 or 7, or ("bg", room, map, palette) for a background one
 OVERWORLD = None
 BINGO_COLORS = (
     (r"buzz blob", 0), (r"Turtle Rock Entrance Boss", (0x10, OVERWORLD, 7)), (r"Master Stalfos", 0), (r"Dethl", 4),
@@ -428,9 +419,8 @@ def bingoColor(rom, text, goal, palettes):
 
 
 def bingo(rom):
-    """The bingo board, or None: each square's text and icon, and bank $0D with the game's own check of each square
-    (patches/bingo.py setBingoGoal: messageTable, then the texts, then goalCheck: rst 0 and 25 pointers to the checks),
-    so the tracker runs the same checks on the game's memory."""
+    """The bingo board, or None: text and icon of each square, and bank $0D with the game's own checks (patches/bingo.py setBingoGoal),
+    which the tracker runs on the game's memory"""
     bank = rom.banks[0x0D]
     checks = None
     for at in range(0x2F00):
@@ -450,8 +440,7 @@ def bingo(rom):
             break
     if texts is None:
         return None
-    # The squares' icons: 4 tiles each in bank $30 at $3000, after 8 wall tiles (top left, bottom left, top right,
-    # bottom right), in the board's grey palette
+    # The squares' icons: bank $30 at $3000, 8 wall tiles first, then 4 each (top left, bottom left, top right, bottom right)
     grey = ((255, 255, 255), (173, 173, 173), (82, 82, 82), (0, 0, 0))
     import patches.bingo
     import utils
@@ -502,7 +491,7 @@ def neededCount(rom):
 
 
 def _requirement(req):
-    """A logic requirement as JSON: an item name, 1 (none), 0 (never), ["&" or "|", ...], ["#", item, count],
+    """A logic requirement as JSON: an item, 1 (nothing), 0 (never), ["&" or "|", ...], ["#", item, count],
     ["+", [items], count], ["f", item, count found] or ["$", rupees]"""
     from logic import requirements as r
     if req is None or req is True:
@@ -527,8 +516,8 @@ def _requirement(req):
 
 
 def logicGraph(seed_logic):
-    """The seed's logic for Go Mode (www/js/tracker.js reachable): its locations, each with the events found there
-    (KeyLocation) and its connections [target, requirement]; where you start, and the Wind Fish. No item placements."""
+    """The seed's logic for Go Mode (www/js/tracker.js reachable): locations with their events (KeyLocation) and connections
+    [target, requirement], the start and the Wind Fish. No items"""
     index = {location: n for n, location in enumerate(seed_logic.location_list)}
     locations = []
     for location in seed_logic.location_list:
@@ -594,8 +583,7 @@ def _warpKey(warp):
     return "i:%02x:%02x" % (warp.map_nr, warp.room & 0xFF)
 
 
-# Where each door is in its map room: the spot the game puts you at when you come out of it (from an unshuffled
-# seed; for the lines on the tracker's map)
+# Where each door is in its map room, for the lines on the tracker's map: where Link stands when he comes out
 DOOR_SPOTS = {
     "d8": (88, 16), "phone_d8": (104, 50), "fire_cave_exit": (72, 80), "fire_cave_entrance": (88, 16),
     "madbatter_taltal": (120, 112), "left_taltal_entrance": (136, 64), "obstacle_cave_entrance": (56, 50),
@@ -632,11 +620,10 @@ DOOR_SPOTS = {
 
 
 def entrances(seed_logic, settings, world_setup, rom=None):
-    """With shuffled entrances: the doors whose way in is unknown until found ({id, name, cell: the overworld room,
-    to: the entrance it leads to, room: that entrance's own inside room (its visited flag finds it), or None when it
-    cannot tell}), the places behind them (name, group: the interior, shared by the ends of a connector, reach: the
-    other places of it you can walk to, not back past a one-way passage), and the places each check is in (www/js/tracker.js shows a check on the map once a door to its place is known). None
-    without shuffled entrances."""
+    """Shuffled entrances for the tracker, or None without:
+    doors: {id, name, cell: overworld room, to: where it leads, room: the room whose visit reveals it, or None}
+    places: {name, group: the interior, reach: other ways out of it Link can walk to}
+    and which places each check is in (www/js/tracker.js shows it once a door there is known)"""
     from entranceInfo import ENTRANCE_INFO
     mapping = world_setup.entrance_mapping
     shuffled = set(world_setup.getEntrancePool(settings)) | set(world_setup.getEntrancePool(settings, True))
@@ -694,8 +681,7 @@ def entrances(seed_logic, settings, world_setup, rom=None):
     # where each door is on the map, in map pixels
     spots = {name: [(ENTRANCE_INFO[name].room & 0x0F) * 160 + x, (ENTRANCE_INFO[name].room >> 4) * 128 + y]
              for name, (x, y) in DOOR_SPOTS.items() if name in ENTRANCE_INFO}
-    # each place behind a shuffled door: the checks reached from it without going out, and the other ways in. (Not
-    # through the warps of the shuffle: with insanity, an exit can lead into another place, found by going through.)
+    # For each place: the checks and other exits Link reaches without going outside. Shuffled warps don't count
     warped = set()
     for source, target in mapping.items():
         se, te, seen_targets = world.entrances.get(source), world.entrances.get(target), {target}

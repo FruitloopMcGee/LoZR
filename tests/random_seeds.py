@@ -1,0 +1,176 @@
+"""Makes seeds with all kinds of settings, reads them back from the ROM and compares.
+
+For every seed:
+- it can be won, and no order of opening doors leaves Link without a key (logic/keyorder.py)
+- the ROM holds the same doors, rooms, stairs and fights as the randomizer picked, and the same item in every check
+- the spoiler log and the tracker agree with that, and dungeon items are in the right dungeon
+- with Crossed doors, Link can walk to every room (tiles.py)
+
+    python3 tests/random_seeds.py zelda.gbc
+    python3 tests/random_seeds.py zelda.gbc -s crossdoors=contained -s insane=many
+"""
+import argparse
+import contextlib
+import io
+import os
+import random
+import re
+
+import common
+
+
+def settingsFor(number, args):
+    r = random.Random("random%d" % number)
+    crossed, chain = r.random() < .7, r.random() < .2
+    settings = {
+        "seed": "random%d" % number,
+        "logic": r.choice(["casual", "", "", "hard", "glitched", "hell"]),
+        "accessibility": r.choice(["all", "all", "goal"]),
+        "itempool": r.choice(["", "", "casual", "pain", "keyup"]),
+        "goal": r.choice(["vanilla", "instruments", "seashells", "bingo", "open", "triforce"]),
+        # Where things are
+        "entranceshuffle": r.choice(["none", "none", "simple", "split", "mixed", "wild", "chaos", "insane", "madness"]),
+        "dungeonshuffle": r.random() < .5, "randomstartlocation": r.random() < .3,
+        "boss": r.choice(["default", "shuffle", "random"]), "miniboss": r.choice(["default", "shuffle", "random"]),
+        # Dungeons
+        "crossdoors": r.choice(["contained", "contained", "stairs"]) if crossed else "",
+        "insane": r.choice(["", "rare", "common", "many", "random"]) if crossed else "",
+        "dungeonfloors": r.choice(["", "2", "4"]) if crossed else "",
+        "doorrando": r.random() < .5, "bosssouls": r.random() < .3, "keyrings": r.random() < .2,
+        "dungeon_keys": r.choice(["", "", "keysanity", "removed"]), "nightmare_keys": r.choice(["", "", "keysanity", "removed"]),
+        "dungeon_maps": r.choice(["", "keysanity"]),
+        # More checks
+        "heartpiece": r.random() < .8, "seashells": r.random() < .7, "tradequest": r.random() < .7, "owlstatues": r.choice(["", "both"]),
+        "potsanity": r.choice(["", "", "rare", "many"]), "enemysanity": r.choice(["", "", "rare", "many"]), "bushsanity": r.choice(["", "", "common"]),
+        # The rest
+        "freecamera": r.random() < .3, "bombcaves": r.random() < .3, "lostwoods": r.random() < .5, "rooster": r.random() < .6,
+        "hpmode": r.choice(["default", "default", "5hit", "1", "low"]), "traps": r.choice(["", "", "many"]), "checksleft": r.random() < .5,
+    }
+    if chain:
+        settings.update(overworld="dungeonchain", entranceshuffle="none", randomstartlocation=False, dungeonshuffle=False,
+                        dungeonchainlength=r.choice("345678"), goal=r.choice(["instruments", "bingo"]), potsanity="", enemysanity="", bushsanity="")
+    return common.withSettings(settings, args)
+
+
+def checksOf(logic):
+    from locations.keyLocation import KeyLocation
+    return {check.nameId: check for check in logic.iteminfo_list if type(check) is not KeyLocation}
+
+
+def picks(doors):
+    return (doors.kinds, doors.kill_rooms, doors.links, doors.layouts, doors.stairs, doors.new_stairs, doors.fights) if doors else None
+
+
+def readBack(rom, settings):
+    """The spoiler log, made from the ROM alone"""
+    import spoilerLog
+    arguments = argparse.Namespace(dump=None, test=False, spoilerformat="console")
+    with contextlib.redirect_stdout(io.StringIO()):
+        return spoilerLog.SpoilerLog(settings, arguments, rom)
+
+
+def problems(logic, filename, rom, settings):
+    """What is wrong with the seed, as a list of texts. logic: the randomizer's, with its items"""
+    import explorer
+    import patches.doors
+    import trackerData
+    from logic.keyorder import KeyOrder
+    bad = []
+    if settings.logic != "nologic":
+        player = explorer.Explorer()
+        player.visit(logic.start)
+        if logic.windfish not in player.getAccessableLocations():
+            bad.append("can't be won")
+        bad += ["can get stuck with %s" % key for key in KeyOrder(logic).stuck()]
+
+    log = readBack(rom, settings)
+    doors, made, read = patches.doors.readDoors(rom), checksOf(logic), checksOf(log.logic)
+    if picks(doors) != picks(logic.world_setup.doors):
+        bad.append("other doors in the ROM")
+    if not settings.nothing:
+        if set(made) != set(read):
+            bad.append("other checks in the spoiler log: %s" % sorted(set(made) ^ set(read))[:5])
+        if log.inaccessibleItems and settings.accessibility == "all" and settings.logic != "nologic":
+            bad.append("spoiler log: %d items out of reach" % len(log.inaccessibleItems))
+    dungeon_of = {name: check._location.dungeon for name, check in made.items()}
+    for name in made:
+        if name in read and type(made[name]).__name__ != "StartItem" and (made[name].item, dungeon_of[name]) != (read[name].item, read[name]._location.dungeon):
+            bad.append("%s: %s in the seed, %s in the ROM" % (name, made[name].item, read[name].item))
+    with open(filename, "rb") as f:
+        tracker = trackerData.fromRom(f.read())
+    bad += ["tracker: %s in the wrong dungeon" % check["id"] for check in tracker["checks"] if check["id"] in made and check["dungeon"] != dungeon_of[check["id"]]]
+    for name, check in made.items():
+        item = re.fullmatch(r"(KEY|KEYRING|NIGHTMARE_KEY|MAP|COMPASS)(\d)", check.item or "")
+        if item:
+            setting = {"MAP": "dungeon_maps", "COMPASS": "dungeon_maps", "NIGHTMARE_KEY": "nightmare_keys"}.get(item[1], "dungeon_keys")
+            if getattr(settings, setting) == "" and dungeon_of[name] != int(item[2]):
+                bad.append("%s is outside of its dungeon: %s" % (item[0], name))
+    if doors and doors.links:
+        bad += walkingProblems(made, doors, rom, settings)
+    return bad
+
+
+def walkingProblems(checks, doors, rom, settings):
+    import tiles
+    from places import TOWER_AFTER
+    bad, graph = [], tiles.Graph(rom, doors, careful=settings.logic in ("", "casual"))
+    dungeons = tuple(doors.links)
+    everywhere = graph.roomsOf(graph.flood(dungeons, lambda need: True))
+    missing = set(graph.rooms.at) - everywhere - tiles.BOSS_VIEWS
+    if missing:
+        bad.append("no way into %s" % " ".join("%03X" % room for room in sorted(missing)))
+    if settings.crossdoors != "contained" or settings.dungeon_keys or settings.keyrings or settings.nothing or settings.accessibility != "all" \
+            or settings.logic in ("glitched", "hell", "nologic"):
+        return bad  # (keys can be elsewhere, or there are ways past the doors)
+    before = {after: room for room, after in TOWER_AFTER.items()}
+    for dungeon in dungeons:
+        found = lambda item: [before.get(check.room, check.room) for check in checks.values() if check.item == item + str(dungeon) and check._location.dungeon == dungeon]
+        problem = outOfKeys(graph, dungeon, found("KEY"), found("NIGHTMARE_KEY"))
+        if problem:
+            bad.append("dungeon %d: %s" % (dungeon, problem))
+    return bad
+
+
+def outOfKeys(graph, dungeon, key_rooms, nightmare_rooms, most=60):
+    """Opens the dungeon's doors in any order (up to most situations): does Link ever stand at a door without a key?"""
+    todo, done = [frozenset()], set()
+    while todo and len(done) < most:
+        opened = todo.pop()
+        if opened in done:
+            continue
+        done.add(opened)
+        nightmare = not nightmare_rooms
+        while True:
+            areas = graph.flood((dungeon,), lambda need: (need.lock is None or need.lock in opened) and (need.nightmare is None or nightmare))
+            rooms = graph.roomsOf(areas)
+            if nightmare or not rooms & set(nightmare_rooms):
+                break
+            nightmare = True
+        closed = set().union(*(graph.near[area] for area in areas)) - opened
+        keys = sum(room in rooms for room in key_rooms)
+        if closed and keys <= len(opened):
+            return "no key left after %d doors" % len(opened)
+        todo += [opened | {lock} for lock in closed]
+    return None
+
+
+def test(number, args):
+    from romTables import ROMWithTables
+    from settings import Settings
+    settings = settingsFor(number, args)
+    filename = "test_random%d.gbc" % args.part
+    try:
+        logic = common.makeSeed(args.rom, settings, filename)
+    except common.NoSeed as e:
+        return None, "%s %s" % (e, common.describe(settings))
+    with open(filename, "rb") as f:
+        rom = ROMWithTables(f)
+    used = Settings()  # (as the seed has them: some settings change others)
+    used.loadShortString(rom.readShortSettings())
+    bad = problems(logic, filename, rom, used)
+    os.remove(filename)
+    return not bad, "%s %s" % ("; ".join(bad[:8]), common.describe(settings))
+
+
+if __name__ == "__main__":
+    common.run(common.arguments(__doc__), test)

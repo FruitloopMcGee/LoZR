@@ -1,7 +1,6 @@
-"""Wallets (LoZR): the rupee count is kept in the wallet (none 0, small 99, large 999, tycoon 9999; wWallet = $DB59,
-a saved byte the game leaves unused), counts from 1000 show as 4 narrow digits, there are 1, 5 and max rupees, every
-rupee value has its own color, and dropped rupees are worth 1, 5 or 20.
-The code is in bank $3E (patches/bank3e.asm/wallet.asm); this file hooks it into banks 2 and 3 and adds the sprites."""
+"""Wallets: the wallet limits the rupees (none 0, small 99, large 999, tycoon 9999; $DB59). From 1000 on the count uses 4 narrow
+digits. Adds 1, 5 and max rupees, a color for each value, and drops worth 1, 5 or 20.
+The code is in patches/bank3e.asm/wallet.asm. This file hooks it into banks 2 and 3 and adds the sprites."""
 import os
 from assembler import ASM
 import assembler
@@ -67,8 +66,7 @@ def addWallets(rom):
     wallet = createTileData(WALLET.strip("\n").replace(".", " "), " 123")
     _tile(rom, WALLET_GOLD_TILE, remap(wallet, {1: 3, 2: 1, 3: 2}))
 
-    # Bank 2: a call into bank $3E that comes back to bank 2 (the rst 8 trampoline returns to wCurrentBank, which is
-    # not always 2 here: LoadHeartsAndRupeesCount maps bank 2 without it)
+    # Call bank $3E and come back to bank 2. rst 8 returns to wCurrentBank, which is not always 2 here
     labels = {}
     stubs = ASM("""
     FarStub:            ; a = the bank $3E jump table entry; keeps de (bc is kept by wallet.asm WalletFar)

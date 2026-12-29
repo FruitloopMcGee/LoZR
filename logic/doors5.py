@@ -16,7 +16,7 @@ DOORWAYS = [
     (0x19B, 0x19C, "h", 3, 3, OPEN),
     (0x19D, 0x19F, "v", 4, 4, KEY),
     (0x19E, 0x19F, "h", 3, 3, OPEN),
-    # Crossed doors only (ONLY_CROSSED), as CUTS makes them: other ways in the game, or the shutters of a Master Stalfos room
+    # Crossed doors only: made by CUTS
     (0x180, 0x181, "h", 3, 3, OPEN),
     (0x183, 0x184, "h", 5, 5, OPEN),
     (0x184, 0x187, "v", 4, 4, OPEN),
@@ -36,7 +36,7 @@ DOORWAYS = [
 ONLY_CROSSED = 15
 NO_BOMB_WALL = ((0x188, 0x18E),)  # (a hole in the wall is one tile wide, right behind a pot, which Link cannot lift from there)
 KILL_ROOMS = (0x189, 0x18A, 0x18D, 0x190, 0x19B, 0x19C, 0x19E, 0x19F)  # (0x19C and 0x19F shut in the game too, but for their open side)
-# (not 0x196: the floor inside its doorway cracks: Link would come back over that hole again and again while it is shut)
+# Not 0x196: the floor in its doorway cracks, so Link would keep falling while it is shut
 ORIGINAL_KILL_ROOMS = (0x18A, 0x19C, 0x19E, 0x19F)
 FLOOR = {(0x191, 0x196): ((0x196, 4, 1, 0x0D),)}  # (it cracks: Link would fall while he pushes the door)
 OTHER_LOCKS = 2  # the key blocks before the miniboss and the boss
@@ -44,7 +44,7 @@ MAX_LOCKS = 4
 # Crossed doors: these lead elsewhere, or are a wall: all
 MOVES = [doorway[:2] for doorway in DOORWAYS]
 WALLS = []
-# The game's map of it, and the rooms that stay together: the boss's with the hallway and the pits before him, a side-view passage
+# Blocks: the boss with the hallway and pits before him, a side-view passage
 LAYOUT = """
     .. 80 81 82 83 84 .. ..
     .. .. .. 85 86 87 88 ..
@@ -56,7 +56,7 @@ LAYOUT = """
     A8 A9 .. .. 9E 9F A0 A1
 """
 BLOCKS = [(0x182, 0x185, 0x18B, 0x18C), (0x1A2, 0x1A3), (0x1A4, 0x1A5), (0x1A6, 0x1A7), (0x1A8, 0x1A9)]
-# What closes the other ways between two rooms (logic/doors8.py), and new ways instead inside a room, so that Link can leave each part of it
+# Closes the other ways between rooms (see logic/doors8.py), and opens new ones inside so Link can leave every part
 CUTS = [
     (0x183, ((9, 5, 0xF7),)),
     (0x187, ((4, 4, 0x0D), (5, 4, 0x0D), (9, 4, 0x0D), (9, 5, 0x2C), (3, 7, 0x0D), (4, 7, 0x2C))),
@@ -95,8 +95,8 @@ STAIRS = [
     ((0x1A6, 0x1A7), (0x189, DOWN, "D5 Fireball Torches Room"), (0x196, DOWN, "D5 South of Crossroads")),
     ((0x1A8, 0x1A9), (0x181, DOWN, "D5 Crystal Room Entrance"), (0x19E, DOWN, "D5 Room West of Entrance")),
 ]
-# New stairs, as in logic/doors3.py. Not here: the boss's room and the one behind it, the miniboss's, those with no such floor (sparks that run along
-# the walls: 0x187 0x18F's part by the doorway, 0x191 0x19B 0x19E 0x1A0; what flies about in 0x18A; the spike traps of 0x190)
+# New stairs (see logic/doors3.py). Not the boss and miniboss rooms, nor rooms with sparks or traps in every corner
+# (0x187 0x18F 0x191 0x19B 0x19E 0x1A0 0x18A 0x190)
 SPOTS = {
     0x180: [(1, 5, "D5 Master Stalfos 4")],
     0x181: [(1, 1, "D5 Crystal Room"), (1, 6, "D5 Crystal Room")],
@@ -138,7 +138,7 @@ def cut(c, options, r):
     if c.number in c.doors.links:
         return _cutCrossed(c, r)
     hard = options.logic in ('hard', 'glitched', 'hell')
-    # places that span rooms: the first name keeps 0x19D (with 0x19C and 0x19A), 0x196, 0x190, 0x188 (with 0x18E)
+    # Split places that span rooms. The old name keeps 0x19D (with 0x19C 0x19A), 0x196, 0x190, 0x188 (with 0x18E)
     entrance, crystals, statues, before_miniboss = "D5 Entrance", "D5 Crystal River Area", "D5 Fireball Statue Room", "D5 Before Miniboss"
     chest, west, north, zol = "D5 South of Crossroads", "D5 West of Crossroads", "D5 North of Crossroads", "D5 Zol Above Water Defeated"
     ledge = ["D5 Hookshot Tile"] if hard else []
@@ -153,14 +153,14 @@ def cut(c, options, r):
     c.way(0x189, 0x18A, "D5 Fireball Torches Room", "D5 Star Owl Room", None, None)
     c.way(0x18A, 0x18B, "D5 Star Owl Room", "D5 Spark Hallway", None, None)
     c.way(0x18D, 0x190, water, west, None, None)
-    # The block in the middle of the crossroads goes one step, away from Link, and is back once he was in another room: from the south to the
-    # north he has to go through the west doorway (or the Master Stalfos room, that the button in the north opens)
+    # The crossroads block moves one step away from Link and comes back later. So from south to north he must
+    # use the west doorway (or the Master Stalfos room, opened by the button in the north)
     c.drop(south_arm, west)
     for arm in (south_arm, north_arm):
         c.through(0x191, 0x190, arm, west, None)
         c.through(0x190, 0x191, west, arm, None)
     c.way(0x191, 0x196, south_arm, chest, None, None)
-    # Two shutters nothing in their rooms opens: only a way in. (Places of their own: there is another way beside each)
+    # Two shutters that nothing in their room opens: a way in only
     arrows = c.split(before_miniboss, "D5 Before Miniboss South Doorway", [])  # 0x194
     arrows.connect(c[before_miniboss])
     c.through(0x194, 0x199, arrows, statues, None)
@@ -189,7 +189,7 @@ def cut(c, options, r):
 
 
 def _cutCrossed(c, r):
-    """The dungeon in the blocks of rooms it falls into (BLOCKS), with the walls and the new ways of CUTS"""
+    """Crossed doors: the logic split into blocks, as CUTS makes the rooms"""
     enemy, stalfos = r.enemy_requirements, r.enemy_requirements["MASTER_STALFOS"]
     both_stalfos = AND(enemy["STALFOS_AGGRESSIVE"], enemy["STALFOS_EVASIVE"])
     entrance, compass, crystals, statues, messy = "D5 Entrance", "D5 Room West of Entrance", "D5 Crystal River Area", "D5 Fireball Statue Room", "D5 Messy Room"

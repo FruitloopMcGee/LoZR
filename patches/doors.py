@@ -1,13 +1,10 @@
-"""Door rando in the ROM (doorrando.py): each doorway's two sides, the rooms that shut, and what the seed picked (readDoors: the tracker).
+"""Door rando in the ROM: both sides of each doorway, the rooms that shut, and the picks (readDoors reads them back).
 
-The game opens locked doors and bombed walls for good, on both sides (the rooms' status bits), wherever they are. A room whose event
-is "beat them all: the doors open" shuts its shutters behind Link. A room's event does one thing: a room with a chest, a key or
-stairs for beating them all can't open doors too. DOORS_BANK does that for it (called each frame by the stub at 02:STUB_ADDR while a
-room has shutters): it shuts them as the game would, and opens them once the room's own event is done. Not on a later visit.
+The game already opens locked doors and bombed walls for good, on both sides.
+A room event can only do one thing. If a room's event gives a chest, key or stairs, it can't also open the doors.
+DOORS_BANK does that part: called every frame, it shuts the doors and opens them once the event is done.
 
-Crossed doors: the game goes from room to room on the dungeon's 8x8 map (14:4220), and so do its doors that open on both sides and the
-map on the pause screen: patches/crossed.py. The free camera stops at the doorways that lead elsewhere (movedDoorways). Stairs with another partner: the rooms' warps change places.
-"""
+Crossed doors: moving between rooms is in patches/crossed.py. Here, stairs with a new partner get each other's warps."""
 import binascii
 
 import doorrando
@@ -22,7 +19,7 @@ DOORS_BANK = banks.DOORS
 DATA = 0x7C00            # in it: SIGN, then for each dungeon: its number, a kind per doorway, how many rooms shut, their low bytes; $FF $FF.
 #   (A crossed dungeon's number is + CROSSED: it has all of DOORWAYS, Doors.doorways)
 LINKS = 0x6000           # crossed dungeons: SIGN, then for each: its number, its floors, the doorways' links (Doors.links; $FFFF: a wall),
-#   its map (64 rooms a floor, 0: none), its stairs (Doors.stairs); $FF. All but the first two are 2 bytes each
+# floors, map (64 rooms a floor, 0: none), stairs (Doors.stairs); $FF. All but the first two are 2 bytes each
 CROSSED = 0x80
 SIGN = b"DOOR"
 STUB_ADDR = 0x6240       # bank 2: free behind patches/rupees.py instantCount's code
@@ -43,8 +40,7 @@ def _edge(side, n):
 
 
 def _setDoor(rom, room, side, at, kind, other_opening=False, floor=()):
-    """The doorway in this side of the room, whose 2 tiles start at at (OTHER_OPENINGS, FLOOR: doorrando.py). kind None: a wall.
-    True: it was a shutter"""
+    """Puts a doorway in this side of the room, starting at tile at. kind None: a wall. True if it was a shutter"""
     re = RoomEditor(rom, room)
     tiles = re.getTileArray()
     length = 10 if side in (TOP, BOTTOM) else 8
@@ -59,7 +55,7 @@ def _setDoor(rom, room, side, at, kind, other_opening=False, floor=()):
     while last < length - 2 and not beside(last + 1) and not corner(last + 1, 0):
         last += 1
     was_shutter = any(obj.type_id == OBJECTS["shutter"] + side for obj in re.objects)
-    # The pieces of the old opening go: mostly the room has a plain wall there then (the rooms' storage is nearly full)
+    # Remove the old opening. The wall behind it is mostly there already, and room storage is nearly full
     re.objects = [obj for obj in re.objects if type(obj) is not Object or (obj.x, obj.y) not in here[first:last + 1]]
     door = [] if kind is None else [Object(*here[at], BOMB_WALL[side] if kind == BOMBABLE else OBJECTS[kind] + side)]
     tiles = re.getTileArray()
@@ -70,7 +66,7 @@ def _setDoor(rom, room, side, at, kind, other_opening=False, floor=()):
     if kind is None:
         re.objects += [Object(*here[n], SHUT_ENDS[side][tiles[here[n][0] + here[n][1] * 10]]) for n in (first - 1, last + 1)
                        if tiles[here[n][0] + here[n][1] * 10] in SHUT_ENDS[side]]
-    # An open door that other tiles hide (0x163, 0x23A, many in Eagle's Tower): the game would mark this side as opened (00:36C4)
+    # Remove open doors hidden under other tiles (0x163, 0x23A, Eagle's Tower): the game would mark this side as open (00:36C4)
     for hidden in [obj for obj in re.objects if type(obj) is Object and obj.type_id == OBJECTS[OPEN] + side] if kind != OPEN else ():
         before, n = re.getTileArray(), next(n for n, obj in enumerate(re.objects) if obj is hidden)
         del re.objects[n]
@@ -87,15 +83,13 @@ def _walled(rom, room, side, at):
     return all(tiles[x + y * 10] in BESIDE for x, y in (_edge(side, at - 1), _edge(side, at + 2)))
 
 
-# Objects that do something while the game reads them (00:32A9), or that other patches look for (pots): _shorten keeps them as they are.
-# A torch, a conveyor belt and a switch count once for each object
+# Objects _shorten must not touch: the game reacts to them while loading (00:32A9), counts them, or other patches look for them
 AS_THEY_ARE = {0x20, 0x8E, 0xA0, 0xA1, 0xA9, 0xAA, 0xAB, 0xBE, 0xBF, 0xCB, 0xCF, 0xD0, 0xD1, 0xD2, 0xD5, 0xD6, 0xD7, 0xD8, 0xDB, 0xDC, 0xDE, *BOMB_WALL, 0x47, 0x48, 0x49, 0x4A,
                *range(0xEC, 0x100)}
 
 
 def _shorten(re):
-    """The same room in fewer bytes (bank $0A is full): no objects under others, and rows and columns of one tile as one object. (Under
-    0x25E's stairs, which are not there at first, is the room's plain floor)"""
+    """Stores the same room in fewer bytes (bank $0A is full): drops hidden objects and merges rows and columns of one tile"""
     tiles, keep = re.getTileArray(), [obj for obj in re.objects if isinstance(obj, ObjectWarp) or obj.type_id in AS_THEY_ARE]
     objects, re.objects = re.objects, keep
     there = re.getTileArray()
@@ -124,8 +118,8 @@ PIT_STUB = 0x7F90         # bank 2: free (0x7FC6: patches/crossed.py)
 
 
 def _setPits(rom, dungeons):
-    """Eagle's Tower: the pits lead to the room below by the room's warp. In a crossed dungeon that can be anywhere: in the rooms of PITS Link
-    is back where he came in, as with any other pit (02:512B asks for the kind of pit he fell into, 00:DBCB)"""
+    """Eagle's Tower: pits warp to the room below, which can be anywhere now. In the rooms of PITS Link comes back up
+    where he entered, like any other pit (02:512B, 00:DBCB)"""
     rooms = [room for dungeon in dungeons for room in getattr(DUNGEONS[dungeon], "PITS", ())]
     if not rooms:
         return
@@ -166,8 +160,7 @@ SHADOWS_STUB = 0x7FC0     # bank 7: free behind patches/crossed.py's
 
 
 def _setShadows(rom, dungeons):
-    """Eagle's Tower: as its top falls (07:5EFE) other rooms take the places of four (SHADOWS). Those have doorways to other rooms in a crossed
-    dungeon: what is open there (the rooms' status, bits 0-3) stays open"""
+    """Eagle's Tower: four rooms are replaced when its top falls (07:5EFE). Doors already open there stay open (room status, bits 0-3)"""
     shadows = [pair for dungeon in dungeons for pair in getattr(DUNGEONS[dungeon], "SHADOWS", {}).items()]
     if not shadows:
         return
@@ -237,7 +230,7 @@ START_PLACES = (0x14, 0x0E41)    # by map: the entrance's place on that map, for
 
 
 def _setStairs(rom, doors):
-    """The stairs' ends that belong together now lead to each other: each warp is one the game has, in another room"""
+    """Points each pair of stairs at each other, by swapping the game's warps between rooms"""
     def warpOf(room):
         return next(obj for obj in RoomEditor(rom, room).objects if isinstance(obj, ObjectWarp))
 
@@ -284,14 +277,14 @@ def addDoors(rom, doors):
                     continue
                 kind = doors.kindAt(dungeon, room, a, b)
                 shut, was = doors.shut(dungeon, room, a, b), original.shut(dungeon, room, a, b)
-                # (a doorway that shuts on one side is as narrow on the other: Link would come through into the wall beside it)
+                # If one side shuts, the other gets the same width, or Link would come through into the wall
                 there = doors.across(dungeon, room, b if room == a else a)
                 across = any(doors.shut(dungeon, *sides) and not original.shut(dungeon, *sides) for sides in ((room, a, b), (there[0], *there)))
                 puzzle = not was and _hasShutter(rom, room, side)
                 other_opening = (a, b) in other_openings
-                # (Turtle Rock has a locked door with lava beside it: a wall instead, or Link could get around it)
+                # Turtle Rock: lava beside a locked door becomes wall, or Link could walk around it
                 around = kind in (KEY, NIGHTMARE) and not as_game and not other_opening and not _walled(rom, room, side, at)
-                # (the Color Dungeon has a lock and a bomb wall on one side only: a crossed dungeon can have another room there)
+                # The Color Dungeon has a lock and a bomb wall on one side only. Another room can be there now
                 half = doors.links and kind in (KEY, BOMBABLE) and not _hasDoor(rom, room, side, kind)
                 # (CUTS has an open doorway in the lower side of 0x1CB, which shuts in the game)
                 fight = shut and room in doors.fights and not _hasShutter(rom, room, side)
@@ -420,7 +413,7 @@ def _rooms(dungeons):
 
 
 def movedDoorways(rom):
-    """Crossed doors: {map: {(room, "R" or "D": its right or lower side)}}: the doorways that lead elsewhere (the free camera stops there)"""
+    """Crossed doors: {map: {(room, "R" or "D")}} of doorways that lead elsewhere, where the free camera stops"""
     doors, result = readDoors(rom), {}
     for dungeon in doors.links if doors else ():
         way = {doorway[:2]: doorway[2] for doorway in doorrando.DOORWAYS[dungeon]}

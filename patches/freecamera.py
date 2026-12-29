@@ -1,15 +1,13 @@
-"""Free camera (proof of concept): in a block of 3x3 overworld rooms around Mabe Village the view follows Link
-and shows the neighbouring rooms, instead of one screen per room.
+"""Free camera: the view follows Link and shows the rooms around him, instead of one screen per room.
 
-How it works:
-- The tiles and CGB attributes of the whole block are worked out here from the ROM and stored in a free bank,
-  as one big map (60x48 tiles).
-- Every frame (bank $3E MainLoop) the camera moves towards Link. The camera is an offset from the room's
-  origin, added to the BG scroll (wScrollXOffset, wScreenShakeVertical) and subtracted from every sprite
-  in the OAM buffer, so the game itself still works one room at a time.
-- When the view moves onto a new tile column or row, that column/row of the neighbouring rooms is copied into
-  the BG map with the game's draw commands (the current room's own tiles are left alone: the game draws them).
-"""
+The game still works one room at a time. This adds, in ROM banks and WRAM of its own:
+- Maps: every room's tiles and attributes, worked out here from the ROM (tables per "world": overworld, dungeons...)
+- Camera: every frame (bank $3E MainLoop) it moves towards Link. Its offset is added to the background scroll and
+  taken from every sprite. New rows and columns of the rooms around are copied in as they come into view
+- Areas: which rooms may show together (OpenMask). The camera stops at the edge of an area
+- Entities: enemies of the rooms around live in "shadows" (WRAM bank 7) and run in their own room's coordinates
+- Quick room changes: inside an area the game's scroll is skipped, as the view is already right
+- Core helpers: the LoZR core draws each room with its own tiles and colors, and adds extra sprites (emulator-core/)"""
 from assembler import ASM
 from patches import banks, tilecolors
 from utils import Error
@@ -64,10 +62,8 @@ def roomVariant(rom, room):
 
 
 def roomVariants(rom, room):
-    """The other layouts the game loads for an overworld room once its status says so (LoadRoom): one of the
-    alternate rooms (Eagle's Tower open...), or objects replaced (a bombed cave entrance, an opened gate, the monkey
-    bridge, stairs under a cut bush, the pushed weather vane). A list of (status room, status mask, display objects,
-    logic objects): the first whose bits are all set counts; mask 0: always (the check was patched out)."""
+    """An overworld room's other layouts (LoadRoom), once its status says so: Eagle's Tower open, a bombed cave, an open gate...
+    A list of (status room, status mask, display objects, logic objects). The first with all bits set counts. Mask 0: always"""
     from roomEditor import RoomEditor
     # 00:31C1: six checks of 16 bytes: cp room / jr nz / ld a, [wOverworldRoomStatus + room] / and $10 / ...
     for n, name in enumerate(("Alt0E", "Alt8C", "Alt79", "Alt06", "Alt1B", "Alt2B")):
@@ -455,12 +451,9 @@ def indoorWorlds(rom):
     return worlds
 
 
-# Dungeons: their rooms are placed by the map's 8x8 layout (the game's room changes, 02:7A4C), not by number. The
-# camera joins only the rooms listed: where a walkway or a door that is never locked leads from one to the other (trap
-# rooms too: they lock the view while they are shut). Not the ones behind a key, a bomb wall or a boss door, dark rooms,
-# bosses, minibosses (Turtle Rock's too), Master Stalfos and three of a kind. By the layout: each room has a virtual
-# number, (row + 1) * 16 + column + 1, that the camera's room geometry uses (VTAB: per world, the virtual number of each
-# room, then the room at each virtual number; 0: none).
+# Dungeons: rooms lie by the 8x8 map, not by number. Only rooms joined by an open way show together. Never behind a key,
+# bomb wall or boss door, and no dark rooms, bosses, minibosses, Master Stalfos or three of a kind.
+# VTAB, per world: the virtual number of each room ((row + 1) * 16 + column + 1), then the room at each virtual number; 0: none
 TOWER, TOWER_DOWN = 0x06, 0x0C  # Eagle's Tower; once its top fell on the floor below (no map of the game's: its layout, 14:5838)
 DUNGEON_MAPS = (0x00, 0x01, 0x02, 0x03, 0x04, 0x05, TOWER, 0x07, TOWER_DOWN)  # WORLD DUNGEON_WORLD on
 DUNGEON_WORLD = len(INDOOR_MAPS) + 1
@@ -608,19 +601,13 @@ AREA_UNIONS = (  # overworld areas made by hand (areaMasks): rectangles, so the 
 
 
 def areaMasks(masks, groups, unions=(), tileset=None, merge=False, walls=False):
-    """ALttP-style areas: {room: OpenMask} (rooms of one 16x16 map) cut into rectangles whose rooms all fit in the
-    view together (each pair next to each other, both ways), the biggest first. The returned masks keep only the
-    rooms of the same rectangle: the camera follows Link within his area, and stops at its edges (the game scrolls to
-    the next area itself). A rectangle never has a closed corner, so the view never jumps from one side to another.
-    merge: then areas next to each other join where all their rooms fit together as a union's do, with one tileset:
-    the room changes between them are quick, the camera keeps away from the closed corners (MoveCamera, CornerClamp).
-    walls: two rooms of such an area can have a wall between them (no way from one to the other): where they meet two others,
-    the view shows only one of the rooms next to Link's at a time, as at a closed corner, so it is the same from each room.
-    groups(rooms): the animated tiles groups that show all these rooms right: per room and side the camera looks
-    to (bit 0: right, bit 1: down), one has to show the rooms of its area the view shows then (2x2 at most).
-    Next to a closed corner the view does not stay level as Link walks along (it moves away from the corner): no
-    scroll there instead.
-    Returns the masks and, per room, those 4 groups (None: its own one for all)."""
+    """Cuts rooms into areas like ALttP's: rectangles whose rooms all fit in the view together, biggest first.
+    {room: OpenMask} -> the masks with only the rooms of the same area, and the 4 groups per room (None: its own).
+    A rectangle has no closed corner, so the view never jumps around one.
+    merge: join neighboring areas with one tileset. The camera then keeps away from the corners (MoveCamera, CornerClamp).
+    walls: rooms of an area may have a wall between them. Where two others meet it, only one neighbor shows at a time.
+    groups(rooms): animated tile groups that are right for all these rooms. One per direction the view looks
+    (bit 0: right, bit 1: down), for up to 2x2 rooms."""
     INDEX = (0, 1, 2, 3, 5, 6, 7, 8)
     def joined(a, b):  # a and b are next to each other (or the same): they fit together
         if a == b:
@@ -787,10 +774,8 @@ BORDER_KEPT_INDOORS = (0xD0, 0xD1, 0xD2, 0xD3)  # and the rooms' walls, solid on
 
 
 def contextEdges(rom, var_rooms):
-    """EDGES (ContextFill), per overworld room 36 bytes: its left column, right column, top row, bottom row (8, 8, 10,
-    10 objects, from its camera map) as the rooms next to it see them in an entity pass: the objects the borders
-    keep (BORDER_KEPT), the rest ground ($04, GROUND). A room with another layout (var_rooms: the room of each such
-    layout, in VarList order): $FF first in each, its two layouts after the 256 rooms (VarEntry)."""
+    """EDGES (ContextFill), 36 bytes per overworld room: its left column, right column, top row, bottom row, as entities next door
+    see them: BORDER_KEPT objects stay, the rest is GROUND. $FF first: the room has another layout, found after the 256 rooms (VarEntry)"""
     mask = wallMask(rom, 0x0AD4, BORDER_KEPT)
     maps = [(MAPS_BANK + room // ROOMS_PER_BANK, (room % ROOMS_PER_BANK) * ROOM_DATA) for room in range(256)]
     for n, room in enumerate(var_rooms, 256):
@@ -919,10 +904,8 @@ def roomBgPlace(world):
 
 
 def blendSlots(bg, cells):
-    """For the colour blend of the view (RoomBg): per row of a WORLD's per-room BG table (bg) the palette slots its room and the
-    one on its right use for the same things (bit p: slot p), then those with the one below. Only they blend: another area's
-    slot for something else would change this one's colours (the swamp's ground by the colour of the mountain's rocks).
-    cells: {row: [(tiles, attributes)]} (each map of the room)."""
+    """For blending colors between rooms (RoomBg): the palettes each room uses for the same things as the one on its right, then
+    the one below (bit p: palette p). Others don't blend. cells: {row: [(tiles, attributes)]}"""
     def uses(row):
         slots = [set() for _ in range(8)]
         entry = bytes(bg[row * 8:row * 8 + 8])
@@ -976,10 +959,9 @@ ZONES = False  # False: no zones (every room $FE): the view follows Link in the 
 
 
 def zoneData(rom, variants, open_mask):
-    """The overworld's zones: in each area (OpenMask), the cells Link walks on (ground, bushes and rocks too) that
-    connect, and the water ones apart (swimming). The camera stays in the box of Link's zone (ZoneLimits), grown
-    through the walls around it up to another zone or the area's edge: it shows the walls, not what is past them.
-    Per room: its zone, or $FF and a map of the zone of each cell ($FE: none; tiny pockets of under 4 cells too)."""
+    """The overworld's zones: cells in an area that Link can walk between; water is separate. The camera stays in the box of his
+    zone (ZoneLimits), so it shows the walls around it but not what is behind them.
+    Per room: its zone, or $FF and a map with the zone of each cell ($FE: none)"""
     from roomEditor import RoomEditor
     physics = _read(rom, OVERWORLD_PHYSICS[0], OVERWORLD_PHYSICS[1], 0x100)
     WALL, LAND, WATER = 0, 1, 2
@@ -1070,12 +1052,9 @@ def lockedRooms(rom):
 
 
 def roomKeys(rom, variants, tileset, core=True):
-    """Per room: (OpenMask, NeedTs, TsKey). Bit n of OpenMask: the room next to it in direction n (window index
-    0-8 without 4) fits in the view with it, both ways: same palettes, and the animated tiles each one uses look the
-    same with the other's animation; and tilesets that do not clash. NeedTs: only if the loaded tileset is the
-    other room's (this one keeps the tileset of an earlier room).
-    core: the emulator draws each room with its own palettes, tileset and animated tiles (helper 8, RoomBgTable):
-    any rooms fit together (but locked ones)."""
+    """Per room: (OpenMask, NeedTs, TsKey). OpenMask, bit n: the room in direction n fits in the view, both ways: same palettes,
+    animated tiles and tilesets that go together. NeedTs: only while the other room's tileset is loaded.
+    core: the emulator draws each room with its own tiles and colors, so all fit but locked ones"""
     from roomEditor import RoomEditor
     pages = rom.banks[ANIMATED_TILES[0]]
     def frames(group):
@@ -1157,14 +1136,10 @@ def roomKeys(rom, variants, tileset, core=True):
 
 
 def keepEdges(masks, tileset, groups, animation, areas, area_group):
-    """KeepEdge, per room: bit direction * 2 + side (direction: right 0, left 1, up 2, down 3, as
-    wRoomTransitionDirection; side: up/left 0, down/right 1): the game's own room change (its scroll) that way can
-    keep the view's offset to that side (KeepDraw draws the new room's neighbour there as it scrolls): the room, the
-    new one and the two next to them that side all fit together (masks: OpenMask before the areas), with one
-    tileset and the new room's animated tiles group for that side (area_group: AreaAnimation's); and the new room
-    can look that way (areas: OpenMask, its area's).
-    GlideEdge: the same without the last: the view glides back to the new room as the game scrolls, the rooms next
-    to them get drawn as they show."""
+    """KeepEdge and GlideEdge, per room: a bit for direction (right, left, up, down) * 2 + side (0: up or left, 1: down or right).
+    KeepEdge: the game's own scroll that way can keep the view's offset to that side, as all four rooms fit together.
+    GlideEdge: only the animated tiles don't fit, so the view glides back to the new room during the scroll.
+    masks: OpenMask before the areas. areas: after"""
     INDEX = (0, 1, 2, 3, 5, 6, 7, 8)
     def joined(a, b):
         dx, dy = (b & 0x0F) - (a & 0x0F), (b >> 4) - (a >> 4)
@@ -1831,11 +1806,8 @@ FillBorders:
     ld   e, $00
     jp   SideBorders
 
-; An entity pass in room a's context: the borders on the sides of its area that one of its entities is near
-; (NearEdges) get the objects of the rooms there (ContextFill), the rest $FF (a wall to entities), so that its
-; entities go over its edges into those rooms (Migrate). Kept for its next passes (BORDER_ROOM, with BORDER_OPEN $FF:
-; a side is filled when its first cell is not $FF, FreeSides); Link's again after the entity loop (FillBorders,
-; LinkBorders).
+; Room a's entities are about to run: near an edge of its area, copy in the objects of the room beyond (NearEdges, ContextFill),
+; so they can walk over (Migrate). Other borders are $FF, a wall. The borders stay until Link's own come back (LinkBorders)
 ContextBorders:
     ld   d, a
     call ContextSides
@@ -2408,10 +2380,8 @@ SidesOnly:                  ; (the other borders as they are)
     inc  h
     jr   .side
 
-; c cells from hl (de apart) keep the objects of the mask in B_DST (BorderMask: the neighbours' walls, and the
-; ground that goes on across the line: water, lava, currents): the rest is $FF, as the game has them. Link goes past
-; it into the room change, and meets it in that room (ledges, the cliffs' jump $E9, doors, stairs, pits...). The
-; game's last scroll step of a quick room change has Link stand there a frame: on water he swims on.
+; Clean c border cells from hl (de apart): keep walls, water, lava and currents (the mask in B_DST), the rest becomes $FF.
+; Link meets ledges, doors, stairs and pits once he is in that room
 BorderCells:
     push de
     push hl
@@ -2712,11 +2682,8 @@ AdvanceTransition:
     ld   a, $02
     jp   $3AA6              ; ld [rSelectROMBank], a / jp hl
 
-; The game's room change scrolls 160/128 pixels in 40/32 frames. Between two rooms of the block it is not needed
-; (the view does not move): once the new room is loaded and the scroll targets are set (state 4), put the scroll
-; one step before its target and Link at the same place in the new room's coordinates (BOUNDS_CODE lets him go a
-; little further before the room changes, so he does not land on the edge that changes it back). The game
-; finishes the room change (music, entry position...) in the next frame.
+; A room change inside an area needs no scroll, as the view does not move. Once the new room is loaded (state 4), put the
+; scroll one step before its end and Link at the same place in the new room. The game finishes it (music, entry...) next frame
 QuickRoomChange:
     ld   a, [$C124]
     cp   $04
@@ -3652,10 +3619,8 @@ SideAir:
     cp   $02
     sbc  a, a
     ret
-; Link just past the line, on the new room's side: not in the band of FreeCameraBounds that changes room back
-; (X under 0 / from 160, Y under 8 / from 136). The game left him at his last whole pixel there: a slow move
-; (swimming) stays in it, where the game stops him until he heads back over the line. Per direction: HRAM
-; register, (position + add) under limit -> value
+; Put Link just inside the new room, or a slow move (swimming) would leave him on the line that changes the room back.
+; Per direction: HRAM register, (position + add) under limit -> value
 QuickInside:
     ld   a, [$C125]
     add  a, a
@@ -3828,11 +3793,8 @@ ApplyLocked:
     ld   a, [$C124]
     cp   $04
     jp   nz, ApplyCamera
-    ; a quick room change's frame: the sprites were drawn by an entity loop that ran in the old room
-    ; (HOME_ROOM: the room change started after it) or in the new one; the background, Link (drawn in the VBlank
-    ; interrupt) and the view go by the scroll, a step short of its target (QuickRoomChange). The sprites go by
-    ; the target in the new room's coordinates (the view the next frame has: the entities are where they are
-    ; in their rooms), or in the old room's: a room further
+    ; The frame of a quick room change: background, Link and view already use the scroll, one step before its end.
+    ; The sprites were drawn in the old room (HOME_ROOM) or the new one: move them to match
     ld   a, [$C12C]         ; wRoomTransitionTargetScrollX/Y
     ld   b, a
     ldh  a, [$FF96]
@@ -4424,10 +4386,9 @@ LookTargets:
     ld   [TY], a
     ret
 
-; A closed corner in a dungeon (they have many): b = TY, c = TX, neither 0. x, y = how far Link is from the room's middle to
-; its lines (0-1): the view looks along the axis he is further on, by (x - y) / (1 - y) (the other way round: (y - x) /
-; (1 - x)): it follows him on the axes, stays on the room towards the corner, and is all the way at a line wherever he
-; crosses it, as in the next room: no jump, and the same place from every side
+; A closed corner in a dungeon. b = TY, c = TX, neither 0. x, y: how far Link is from the middle to the edges (0-1).
+; The view looks along the axis he is further on, by (x - y) / (1 - y), or (y - x) / (1 - x). So it never jumps,
+; and looks the same from both rooms
 CornerShare:
     push bc
     ld   a, c
@@ -4560,11 +4521,8 @@ CornerClamp:
     ld   [hl], $00
     ret
 
-; Link walks towards a side whose room does not fit in the view (the game will scroll there itself): in the last
-; 40 pixels the other axis goes back to the room, so that the game's scroll starts from a view of the room only
-; (during the scroll the game copies the new room a line a frame, in the frames the draw buffers are empty: the
-; side strip of the new room could not be drawn). It stays so while Link stands still or gets nudged along a wall,
-; until he walks away from that side, or along it for 16 frames.
+; Link walks towards a room that does not fit in the view. In the last 40 pixels the other axis returns to the room, as the
+; game's scroll must start from there. Stays until he walks away, or along that side for 16 frames
 EdgeAhead:
     ld   a, [MOVE_X]
     ld   b, a
@@ -5947,13 +5905,11 @@ EmitHeader:
 
 
 ; ---------------------------------------------------------------------------------------------------------------
-; Neighbour rooms' entities. The game has 16 entity slots and runs them in the current room's coordinates. The
-; entities of the rooms next to the current one live outside the slots, in WRAM bank 7 ("shadows", each a copy of
-; the 48 entity tables $C200-$C4F0 for one slot), in their own room's coordinates (the game tags every entity with
-; its room, wEntitiesRoomTable). Every frame each shadow is copied into a free slot and run by the game's
-; AnimateEntity, with its room as the current one: hMapRoom, hRoomStatus, Link's position in that room's
-; coordinates and that room's objects for collisions. Its sprites are then moved to where that room is on screen.
-; When Link changes room, the old room's entities become shadows and the new room's shadows the room's entities.
+; Entities of the rooms around Link.
+; The game has 16 slots and runs them in the current room. The neighbors' entities wait in WRAM bank 7 ("shadows": copies of
+; the tables $C200-$C4F0), in their own room's coordinates. Every frame each shadow goes into a free slot and runs with its
+; room as the current one: hMapRoom, hRoomStatus, Link's position, objects. Then its sprites move to where that room is on screen.
+; When Link changes room, the old room's entities become shadows, and the new room's shadows become entities.
 ; ---------------------------------------------------------------------------------------------------------------
 PAGE_NO   := $DDBC          ; EntityLoop: the page whose entities are in the slots' tables (0: the game's own)
 PAGE_OAM  := $DDCA          ; RunPages: wOAMNextAvailableSlot before the last page entity drew
@@ -7617,10 +7573,8 @@ BoxRows:                    ; hl = PARAMS + 4: the rows shown, the box's first r
     ld   [hl], a
     ret
 
-; Before the entities draw (FLUSH_ON): what the dynamic sprites hold goes to the extra sprites, and each entity
-; draws from the first one (its sprites never go past the end of the buffer: the game would put the second of a pair
-; at sprite 36, outside it). The emulator learns where the sprite sheets are (helper 6), and the free slots'
-; SHEET_ROOM goes (the game never clears it: the entities it loads there are their room's).
+; Before the entities draw (FLUSH_ON): move the sprites so far to the extra ones, so each entity has the whole buffer.
+; Tell the emulator where the sprite sheets are (helper 6), and clear SHEET_ROOM of the free slots
 FlushStart:
     ld   a, [FLUSH_ON]
     and  a
@@ -8100,11 +8054,9 @@ ConvertSlots:
     inc  a
     ret
 
-; Entity c just ran in its room's pass: a pixel into a room of its area next to it (projectiles: before their 6 pixels
-; a frame take them past the border column) (the window's), it becomes
-; that room's. Only its room changes: the pass converts it into that room's coordinates as it ends (ConvertSlots).
-; Its load order gets bit 7: its room's list of killed entities is not its new room's, and its check stays with it
-; (patches/enemydrops.py Held: with SHEET_ROOM, its room). Back in its room it is as it was. Keeps c (b = 0).
+; Entity c just ran. If it is a pixel into the next room of its area, it belongs to that room now. ConvertSlots changes its
+; coordinates later. Bit 7 of its load order: it came from another room, so it is not on this one's list of killed
+; entities, and keeps its check (patches/enemydrops.py Held). Keeps c (b = 0)
 Migrate:
     call PassRoom
     ret  z
@@ -8871,9 +8823,8 @@ AtRest:
     and  a
     ret
 
-; Entity c of room [hl], an item at rest (AtRest). Carry: it is done: out of the picture (it waits), or drawn as it was the last
-; time it ran (KeepItem). It runs every 8th frame, and while Link, the boomerang or the hookshot is near (40 pixels). hl kept.
-; (A room full of cut bushes has 30 of them: run each frame they took more time than all the rest.)
+; Entity c of room [hl] is an item at rest. Carry: skip it, and draw it as last time (KeepItem). It only runs every 8th
+; frame, or while Link, the boomerang or the hookshot is within 40 pixels: 30 cut bushes would be too slow. Keeps hl
 RestItem:
     ld   a, [FLUSH_ON]      ; (without the extra sprites: as the others)
     and  a
@@ -9230,11 +9181,9 @@ FarCopyCode:
 FarCopyCodeEnd:
 
 ; ---------------------------------------------------------------------------------------------------------------
-; Cells of the current room whose attributes the game gives otherwise than the room's table (spots that hold a
-; check, chest colours, merged palettes: the hooks at 1A:6638). The camera draws rooms from their tables (the game
-; did not draw the room Link walked into), so CellSync asks the game for each cell, a few a frame, keeps the ones
-; that differ in CELLS (EmitLive draws them from there) and redraws them. When Link leaves a room its cells go back
-; to its table's: the colours the rooms around the current one get.
+; Cells whose colors differ from the room's table: spots with a check, chest colors, merged palettes (hooks at 1A:6638).
+; CellSync asks the game about a few cells each frame, keeps the different ones in CELLS and redraws them (EmitLive).
+; When Link leaves the room they go back to the table's colors.
 ; ---------------------------------------------------------------------------------------------------------------
 CellSync:
     ld   a, CELL_HOOKS
@@ -9700,10 +9649,8 @@ EnsureObjects:
     pop  bc
     ret
 
-; Entity c, as it runs: the sides of its room's area it is near (NearEdges) get filled if they are not, while the
-; borders are its room's (ContextBorders filled those its entities were near when the pass began: not one that got
-; there since, a bomb dropped there...). Not with the camera off: the room's own ($FF), a house has the number of the
-; room outside too (a sword beam went out by its door, and round and round). Keeps bc.
+; Entity c came near an edge of its room's area after the pass began (a dropped bomb, for example): fill that border now
+; (ContextBorders did the others). Not with the camera off: a house has the same number as the room outside. Keeps bc
 EntityBorders:
     call PassRoom
     ret  z
@@ -10289,10 +10236,8 @@ KeyDropOnce:
     pop  bc
     ret
 
-; Link at a room's line (02:6D7C): l = 1: the room change goes on. Towards a room in the view (OPENB, by the side the game
-; goes to: hMultiPurpose0, its e) it is quick, so what makes the game hold Link at the line does not: being in the air
-; (the game's rule, but in side view), and a shaking screen (a dash that hit something: held there, he lost the dash's
-; speed for good and ran on the spot). The shake ends at the line.
+; Link at a room's edge (02:6D7C): l = 1: the room change goes on. Into a room in the view it is quick, so jumping or a
+; shaking screen don't have to hold him back. The shake ends there. OPENB: by side (hMultiPurpose0)
 AirRoomChange:
     ld   a, [ACTIVE]
     and  a
@@ -10549,10 +10494,8 @@ Shows:
     inc  a
     ret
 
-; What Link carries (status 7: lifted; Shows: what he just picked up), in the slots or the pages, at a quick room change:
-; it is the new room's, and over his head where he is now (the game puts it there each frame after drawing it, from where he was then: it would
-; trail by the room change's steps). Its sprite sheets stay its old room's (SHEET_ROOM, as Migrate), and it is on no
-; room's list of killed entities.
+; What Link carries or just picked up comes along in a quick room change, and moves to where he is now.
+; Its sprites stay its old room's (SHEET_ROOM), and it is on no room's list of killed entities
 HeldFollow:
     ld   de, $C200          ; (Shows goes by de: the entity's X)
     ld   c, 16
@@ -11694,12 +11637,10 @@ Bias:
 """
 
 
-# Bank 2 CheckPositionForMapTransition: where Link's position starts a room change. The game's edges are 4 pixels
-# either side of the line between two rooms (Y 8 / 136, X 0 / 160: his sword and the tiles he stands on change room
-# there). Towards a room of the block a room change keeps Link where he is (see QuickRoomChange), so it happens just
-# past that line instead: down at Y 138, up under 6, right at X 166, left under 2 (X does not go under 0). The two
-# edges of an axis must be 132 (Y) / 164 (X) apart: the room change's last step moves Link 4 pixels back before the
-# next check (QuickStepBack moves him forward again after it), and a dash moves him 2 a frame.
+# Bank 2 CheckPositionForMapTransition: where a room change starts. The game does it 4 pixels before the edge
+# (Y 8 / 136, X 0 / 160). Into a room in the view Link stays where he is, so it is just past the edge instead:
+# down at Y 138, up under 6, right at X 166, left under 2.
+# The two edges of an axis must be 132 (Y) / 164 (X) apart: the last step moves Link 4 pixels back, a dash 2 a frame.
 # Bank 2 is free from $7CA1: $7D00 quick lift stub (patches/controls.py, 40 bytes), $7E00 egg path, $7F00 lost woods
 BOUNDS_ADDR = 0x7D28  # bank 2, free (after the quick lift stub)
 QUICK_FLAG_ADDR = 0x0D82  # bank 0: the last 9 of the 11 bytes TsBase frees ($0D80)
@@ -12028,10 +11969,9 @@ def roomImage(objects, shown, attrs):
     return image
 
 
-# What a shot or a bomb takes away in a room next to Link's (a bush cut, burnt or blown up, a frozen block...): the game does
-# it to that room's objects, which are only there while its entities run (EnsureObjects). A record of the room (as RecordRoom
-# keeps of one Link left) holds it from then on: all that reads the rooms around looks there first, and it is the room Link
-# finds when he walks in. The records start as the room's image (roomImage).
+# Things Link destroys in the room next door (a bush, a frozen block...). The game changes that room's objects, which are only
+# there while its entities run (EnsureObjects). So a record of the room keeps it. Everything reads the records first, and
+# Link finds the room like that. They start as the room's image (roomImage)
 CUT_SRC = r"""
 CUT_BUF   := $CC00          ; 80 bytes, and the next ones: only used within a call (the game uses none of $C5E0-$CE7F)
 CUT_FROM  := $CC50          ; 2 bytes (CutCopy: from CUT_FROM in CUT_BANK)
@@ -12782,9 +12722,8 @@ RoomyPage:
     scf
     ret
 
-; e = the slot whose entity matters least, carry. Up to class b: 1 a butterfly, 2 one of another room that gets by on its own
-; (AloneTypes), 3 an item on the ground of another room, 4 of Link's room, 5 anything else of another room (enemies; kids who
-; play ball, weights...: they look for each other in the slots), but what is shot, Link's and who follows him. No carry: none.
+; e = the slot that matters least, carry. No carry: none. Up to class b: 1 butterflies, 2 loners of another room (AloneTypes),
+; 3 items on another room's floor, 4 those of Link's room, 5 all else of another room. Never shots, Link's things or followers
 Victim:
     inc  b
     ld   a, b
@@ -14009,10 +13948,8 @@ GridAddr:
     add  hl, hl
     ret
 
-; A part of window room PART_WIN was drawn: from its map (c = 0: its attributes at ATTR_PTR, its first tile at
-; (TX, TY)), its record (c = 1, LIVE_REC: ATTR_PTR and TX or TY are past it, EmitLive) or the live objects of the room Link is
-; in (c = 2, the same). Its cells whose check is still there (MARK_GRID) get the check's colours; in a record and in the
-; current room, while the object there is still a check's.
+; Part of window room PART_WIN was drawn. c = 0: from its map, 1: from its record (LIVE_REC), 2: from Link's current room.
+; Cells whose check is still there (MARK_GRID) get the check's colors. ATTR_PTR, TX, TY: see EmitLive
 MarkPart:
     ld   a, [PART_WIN]
     ld   [MARK_Q], a
@@ -14304,11 +14241,9 @@ EdgeShut:
     swap a
     and  $0F
     ret
-; Carry: the current room is locked (LockedRoom): its shutters shut, about to or not all open yet, or its enemies
-; still to kill. The game sees a cleared room's event done only a frame after Link is in, and never touches
-; wShutterDoorsMask then. So a room whose enemies were all dead already as he came in has it done at once
-; (wRoomEventEffectExecuted, as MarkTriggerAsResolved does): its doors never shut, whoever walked in since.
-; A room that is not in KillRooms never locks: its shutters, if any, leave the way he came open (a puzzle's door ahead).
+; Carry: the current room is locked (LockedRoom): its shutters are shut, about to shut, or not all open yet, or it still has
+; enemies to beat. If all are dead when Link comes in, the event counts as done at once, so the doors never shut.
+; Rooms not in KillRooms never lock
 RoomLocked:
     push bc
     call CurRoom
@@ -15296,10 +15231,8 @@ def addFreeCamera(rom, check_colors=None):
     bounds = binascii.unhexlify(ASM(BOUNDS_CODE, BOUNDS_ADDR))
     assert all(b == 0 for b in rom.banks[2][BOUNDS_ADDR - 0x4000:BOUNDS_ADDR - 0x4000 + len(bounds)])
     rom.banks[2][BOUNDS_ADDR - 0x4000:BOUNDS_ADDR - 0x4000 + len(bounds)] = bounds
-    # SpawnNewEntityInRange's end (03:6521 scf; ccf; ret): the new entity (de) takes the SHEET_ROOM of the one that
-    # spawned it (bc): a rock keeps its octorok's sprite sheets wherever that one went. What Link's own code makes (his shots,
-    # LOOP_KIND $FE) starts in his room: bc is no entity there, and the signs the game takes from "it" (whatever is in memory)
-    # sent some shots to the next room, where they were gone (Migrate)
+    # A new entity (de) gets the SHEET_ROOM of the one that spawned it (bc, 03:6521), so a rock looks right wherever its octorok went.
+    # Things Link's own code makes (LOOP_KIND $FE) start in his room, as bc is no entity then
     rom.patch(0x03, 0x2521, "373FC9", ASM("jp $50D6"))
     rom.patch(0x03, 0x10D6, "00" * 48, ASM("""
     NewEntity:
@@ -15475,11 +15408,9 @@ def addFreeCamera(rom, check_colors=None):
     # hold the neighbour rooms' too): bank $3E KillCountSkip, KillAllSkip (e = 0: it counts)
     rom.patch(0x02, 0x2008, "2130C4097EE602281B", "3E34CF7BA7281D0000")
     rom.patch(0x02, 0x1D80, "2140C3097EE680201F", "3E35CF7BA720210000")
-    # The game skips whole frames while it copies a new room's sprite sheets to VRAM (00:02EF: 4 frames after a room
-    # change). The emulator draws entities from the ROM's sheets meanwhile (helper 6), so in the camera's rooms only the
-    # tileset waits: no stop at a quick room change between rooms with other enemies. The game's own scroll needs the
-    # stop, as do the rooms without the camera: the vblank that copies a sheet does not do the draw commands, and the
-    # scroll's first columns were lost (bank $3E TilesToWait: l = what to wait for)
+    # The game stops for 4 frames to copy a new room's sprites (00:02EF). The LoZR core draws them from the ROM meanwhile
+    # (helper 6), so in the camera's rooms only the tileset waits. Rooms without the camera still need the stop, or the scroll's
+    # first columns get lost (bank $3E TilesToWait: l = what to wait for)
     rom.patch(0x00, 0x02F1, "2191FFB6210EC1B6", ASM("""
         ld   a, $3C
         rst  8

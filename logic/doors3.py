@@ -28,10 +28,9 @@ DOORWAYS = [
 ONLY_CROSSED = 2
 KILL_ROOMS = (0x141, 0x142, 0x143, 0x14D, 0x14F, 0x154, 0x155, 0x156, 0x158, 0x15B, 0x15C)
 ORIGINAL_KILL_ROOMS = (0x143, 0x14F, 0x15C)
-# Crossed doors: these lead elsewhere, or are a wall (the other two are between rooms of one block)
+# Crossed doors: these lead elsewhere or become walls. The other two are inside a block
 MOVES = [doorway[:2] for doorway in DOORWAYS if doorway[:2] not in ((0x147, 0x14B), (0x14A, 0x14B))]
-# The game's map of it, and the rooms that stay together: those of the way with the key blocks and the ledge with
-# the chest beside them, the boss's, a side-view passage
+# Blocks: the way with the key blocks and the ledge beside it, the boss rooms, a side-view passage
 LAYOUT = """
     40 41 42 43 .. AA AB ..
     44 45 46 47 .. .. .. ..
@@ -43,7 +42,7 @@ LAYOUT = """
     .. 52 53 .. .. .. 5B 5C
 """
 BLOCKS = [(0x145, 0x146, 0x147, 0x149, 0x14A, 0x14B), (0x159, 0x15A, 0x15B), (0x1AA, 0x1AB)]
-# What closes the other ways between two blocks: the fenced walkway round the north and the long hall in the west go (see logic/doors8.py)
+# Closes the other ways between blocks (see logic/doors8.py): the fenced walkway and the long hall in the west go
 CUTS = [
     (0x140, ((4, 7, 0xF5), (8, 5, 0x22), *((x, y, 0x03) for y in (6, 7) for x in (7, 8, 9)))),
     (0x141, tuple((x, y, 0x03) for y in (6, 7) for x in range(10))),
@@ -70,9 +69,8 @@ STAIRS = [
     (None, (0x14D, DOWN, "D3 Five Zols Room"), (0x157, UP, "D3 East Key Room")),
     ((0x1AA, 0x1AB), (0x14A, DOWN, "D3 Boss Path 4"), (0x15C, UP, "D3 Three Pairodd Room")),
 ]
-# New stairs (doorrando.Doors.new_stairs): {room: [(x, y, the place in the logic there)]}: free floor in a corner, where nobody has to go. All of a
-# room's at once leave its ways open. Rooms with stairs of the game's own (STAIRS) are here too. Not here: the
-# miniboss's room, the boss's and the one behind it
+# New stairs: {room: [(x, y, place in the logic)]}. Free corners that nobody has to walk through, even with all of them used.
+# Not the boss and miniboss rooms
 SPOTS = {
     0x140: [(1, 6, "D3 Flying Bomb Room"), (8, 4, "D3 Flying Bomb Room")],
     0x141: [(1, 1, "D3 Bouncing Bombite Room")],
@@ -177,14 +175,14 @@ def _keyBlocks(c, main):
 
 
 def _cutCrossed(c, options, r):
-    """The dungeon in the blocks of rooms it falls into (BLOCKS), with the walls and the new ways of CUTS"""
+    """Crossed doors: the logic split into blocks, as CUTS makes the rooms"""
     enemy = r.enemy_requirements
     entrance, stairs, main, pit = "D3 Entrance", "D3 Near 1st Staircase", "D3 Main Area", "D3 Bombable Wall Room"
     crossroads, slime, bombites, zol_pairs = "D3 Key Door Crossroads", "D3 Slime Room", "D3 Bouncing Bombite Room", "D3 Two Zol, Two Pairodd Room"
     pot_door, pedestal, timers, three_zols, zol_stalfos = "D3 After Pot Door", "D3 Stalfos Pedestal Room", "D3 Timer Bombite Room", "D3 Three Zol, Stalfos Room", "D3 Two Zol, Stalfos Room"
     hall, walkway, boss_path = "D3 Long Hallway", "D3 Fenced Walkway", "D3 Boss Path %d"
 
-    # the places that span rooms: the first name keeps 0x152, 0x14C, 0x149 (with 0x14A, 0x146 and 0x147), 0x14B
+    # Split places that span rooms. The old name keeps 0x152, 0x14C, 0x149 (with 0x14A 0x146 0x147), 0x14B
     vacuum = c.split(entrance, "D3 Vacuum Room", ["0x153"])                    # 0x153
     stalfos = c.split(stairs, "D3 Two Stalfos Room", ["0x14E"])                # 0x14E
     c.split(main, "D3 Five Zols Room", ["D3 East Key Room", "0x14D"])          # 0x14D
@@ -203,7 +201,7 @@ def _cutCrossed(c, options, r):
         **({"D3 South Key Room Cleared": 0x158, "D3 West Key Room Cleared": 0x155} if "D3 South Key Room Cleared" in c.places else {}),
     })
 
-    # inside the rooms: what was in the hall is in 0x14E, the walkway's part in 0x144 opens to the room
+    # Inside the rooms: the hall's contents are in 0x14E, the walkway in 0x144 is part of the room
     stalfos.connect(c["D3 Hallway Gel Defeated"], enemy["GEL"], back=False)
     c[zol_stalfos].connect(c["0x144"], AND("D3_ZOLS_CLEAR", "D3_STALFOS_CLEAR"), back=False)
     against_it, _ = c.drop(vacuum, "0x153")

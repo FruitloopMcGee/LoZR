@@ -16,7 +16,7 @@ DOORWAYS = [
     (0x132, 0x137, "v", 4, 4, KEY),
     (0x134, 0x135, "h", 3, 3, OPEN),
     (0x134, 0x139, "v", 4, 4, OPEN),
-    # Crossed doors only (ONLY_CROSSED), as CUTS makes them: other ways in the game, or shutters of the miniboss's room
+    # Crossed doors only: made by CUTS
     (0x121, 0x122, "h", 3, 3, OPEN),
     (0x122, 0x123, "h", 3, 3, OPEN),
     (0x123, 0x124, "h", 3, 3, OPEN),
@@ -47,9 +47,9 @@ LAYOUT = """
     .. .. 36 37 38 39 .. ..
 """
 BLOCKS = [(0x12A, 0x12B, 0x12D), (0x13A, 0x13B), (0x13C, 0x13D), (0x13E, 0x13F)]
-# What closes the other ways between two rooms (logic/doors8.py). The switch blocks: all of the dungeon's go up and down together, whichever
-# switch Link hits. So each room is made to have a way through it with either of them up: a lane along the sides of 0x122 and 0x123, gaps in
-# 0x132, 0x133 and 0x138. The shutter the torches of 0x131 open is a plain doorway: Link could come in by it, without fire, and find walls elsewhere
+# Closes the other ways between rooms (see logic/doors8.py).
+# One switch flips every block in the dungeon, so each room gets a way through with either set up.
+# 0x131's torch shutter is a plain doorway: Link could come in without fire and find only walls
 CUTS = [
     (0x121, ((9, 0, 0x26), (9, 1, 0x24), (9, 2, 0x24), (8, 3, 0x0D), (9, 3, 0xF7), (8, 4, 0x0D), (8, 5, 0x0D), (9, 5, 0x24), (9, 6, 0x24),
               (5, 7, 0x0D), (6, 7, 0x2C), (9, 7, 0x28))),
@@ -83,8 +83,7 @@ STAIRS = [
     ((0x13C, 0x13D), (0x129, UP, "D2 Blocked Staircase"), (0x127, UP, "D2 Enemy Order Room")),
     ((0x13E, 0x13F), (0x12C, DOWN, "D2 Before Miniboss"), (0x12F, DOWN, "D2 Pushblock Room Passage Spawn")),
 ]
-# New stairs, as in logic/doors3.py. Not here: the boss's room and the one behind it, the miniboss's, those with no such floor (pits, sparks that run
-# along the walls: 0x12C 0x12F 0x131 0x133, spike traps: 0x130), 0x129 (pits, and the middle has stairs)
+# New stairs (see logic/doors3.py). Not the boss and miniboss rooms, 0x12C 0x12F 0x131 0x133 (pits, sparks), 0x130 (spike traps), 0x129
 SPOTS = {
     0x120: [(7, 5, "D2 Boo Buddies Room"), (2, 4, "D2 Boo Buddies Room")],
     0x121: [(8, 6, "D2 Pots And Pits Room")],
@@ -146,7 +145,7 @@ def cut(c, options, r):
 
 
 def _cutCrossed(c, r):
-    """The dungeon in the blocks of rooms it falls into (BLOCKS), with the walls and the new ways of CUTS"""
+    """Crossed doors: the logic split into blocks, as CUTS makes the rooms"""
     enemy = r.enemy_requirements
     entrance, blades, hardhats, stalfos, goriya = "D2 Entrance", "D2 West of Torches", "D2 Hardhat Beetle Room", "D2 East of Torches", "D2 Mimic Room"
     statues, locked, pits, mimics, blocks = "D2 1st Switch Room", "D2 Locked Switch Room", "D2 Pits & Pegs Room", "D2 Mimic & Beetle Area", "D2 Pushblock Room"
@@ -183,7 +182,7 @@ def _cutCrossed(c, r):
     c[before_b].connect(corner, corner_walk, back=pit_buffer)
     c.drop(mimics, "0x134")
     c[mimics].connect(c["0x134"], enemy["MASKED_MIMIC_GORIYA"], back=False)
-    # (0x139: with either blocks up there is a way to each part, by the switch in its corner)
+    # 0x139: with either set of blocks up, the switch in the corner opens the way to each part
     c.drop(pits, "0x139")
     c[pits].connect(pits_north, AND(FEATHER, r.hit_switch))
     for place in (c[pits], pits_north):

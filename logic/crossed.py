@@ -1,8 +1,8 @@
-"""Crossed doors (crossed.py) in the logic. Each of the dungeons that swap rooms has its own logic, cut at the doorways that lead elsewhere
-(logic/doors.py Cut). join makes one of them: each place is of the dungeon its room is in now (Location.dungeon: its locks take that
-dungeon's small keys, its checks can hold that dungeon's items), and the doorways and stairs lead where the seed has them (new stairs: both
-ways, they take nothing). With the setting's "stairs" they can lead from one dungeon into the other, so what is counted is counted from all
-entrances, through all of them (when each dungeon is contained that is the same as from its own alone: nothing leads out of it)."""
+"""Crossed doors in the logic.
+
+Each dungeon's own logic is cut at its doorways (logic/doors.py Cut). join puts the pieces together as the seed has them:
+every place belongs to the dungeon its room is in now, which decides its keys and items.
+If stairs lead to other dungeons, keys are counted from all entrances at once."""
 import heapq
 import itertools
 import re
@@ -61,7 +61,7 @@ def join(dungeons, doors):
                 locks.append((now[place], doors.joint(number, a, b), place, target, requirement, 0))
             else:
                 place.connect(target, need(requirement, "NIGHTMARE_KEY%d" % now[place] if kind == NIGHTMARE else None), back=False)
-    # the stairs: a place of its own on the way, as two rooms can have another way too
+    # Stairs get a place of their own in between, as two rooms can also share another way
     takes, ways = [way for number in sorted(cuts) for way in cuts[number].stairs], []
     for (passage, one, other), (there, back) in zip(doors.stairways(), takes):
         first, second = (cuts[number][name] for number, _, _, name in (one, other))
@@ -109,8 +109,8 @@ KEY_COST = 100  # (of a way that takes a key: more than all others together)
 
 
 def _indoorSwitches(places):
-    """Each entrance sets the switch blocks back. A dungeon with two of them (stairs from another one) can have the switch at one and its
-    blocks at the other: they take a way indoors from the switch to them, too"""
+    """Every entrance resets the switch blocks. If the switch and its blocks are far apart, this adds the need for
+    an indoor way from the switch to the blocks"""
     switches = {item.OPTIONS[0]: place for place in places for item in place.items if type(item) is KeyLocation and item.OPTIONS[0].startswith("SWITCH")}
     if not switches:
         return
@@ -172,7 +172,7 @@ def _places(cut):
 
 
 def _roomsOf(cuts, home):
-    """{place: its rooms, and those of the places it has a way to (but for ways back to the entrance. Not the stairs')}"""
+    """{place: its rooms and those next to it}, without stairs and ways back to the entrance"""
     group = {place: place for place in home}
 
     def of(place):
@@ -216,8 +216,7 @@ def _dungeonsNow(cuts, home, doors):
 
 
 def inChain(dungeons):
-    """Dungeon chain: Link starts in the first of these dungeons, and only the last room of each (final_room) leads into the next. With stairs into
-    other dungeons: does he get everywhere like that?"""
+    """Dungeon chain: can Link get everywhere from the first dungeon, when each last room (final_room) leads to the next?"""
     todo, onward = [dungeons[0].entrance], {}
     for dungeon, after in zip(dungeons, dungeons[1:]):
         onward[dungeon.final_room], onward[after.entrance] = after.entrance, dungeon.final_room
@@ -232,8 +231,8 @@ def inChain(dungeons):
 
 
 def addSpots(dungeon_obj, number, world_setup, r, requirements):
-    """Pot and enemy sanity in a crossed dungeon: those of the rooms that are in it now. requirements(dungeon): with its enemy swaps, which
-    stay with the rooms. And the bosses with an item (Insane Mode, fights.py)"""
+    """Adds the checks of the rooms that are in this dungeon now: pots, enemies and Insane Mode's bosses.
+    requirements(dungeon): with its enemy swaps, which stay with the rooms"""
     from patches.bossfights import bossItems
     now = world_setup.doors.rooms
     pots.addDungeonPots(dungeon_obj, number, [pot[:4] + (now.get(pot[0], pot[4]),) + pot[5:] for pot in world_setup.pots], r)
@@ -259,7 +258,7 @@ def _both(takes, more):
 
 
 class _Part:
-    """A crossed dungeon's own logic in Leads, before anything is known of the seed's doors. By room: {room: [...]}"""
+    """One dungeon's own logic for Leads, sorted by room"""
     def __init__(self, leads, number, cut):
         names = {item.item or item.OPTIONS[0] for place in _places(cut) for item in place.items if type(item) is KeyLocation} | {_NIGHTMARE + str(number)}
         find, known = re.compile(r"(?:(\d+)x)?(?<![A-Z0-9_])(%s)(?![A-Z0-9_])" % "|".join(sorted(names, key=len, reverse=True))), {}
@@ -343,11 +342,10 @@ class _Part:
 
 
 class Leads:
-    """The logic of the crossed dungeons for the picker, which asks much more often than join could answer: their places are numbers, and what
-    a way takes is worked out once. Link has every item, so only the events (KeyLocation: a switch, a room cleared), the small keys and the
-    nightmare keys are left. It is asked about plans (crossed.Plan): each is a dungeon with all that is in it now.
+    """A fast version of the logic for the picker, which asks far more often than join could answer.
 
-    What a way takes: None: nothing. NEVER. Else any of these: frozensets of (event, how often it takes it)"""
+    Link has every item here. Only events (KeyLocation), small keys and nightmare keys count. It works on plans (crossed.Plan).
+    What a way takes: None (nothing), NEVER, or any one of some frozensets of (event, how many)"""
     def __init__(self, build, dungeons, options):
         """build(dungeon, doors): its logic (logic/doors.py keysFit)"""
         self.build, self.dungeons, self.options = build, dungeons, options
@@ -373,7 +371,7 @@ class Leads:
         self.others = len(self.stay) - ("dungeon_keys" in self.stay) + ("dungeon_maps" in self.stay)
 
     def __part(self, number, level, kinds=()):
-        """The dungeon's places. kinds: ((doorway, kind), ...) of the doorways that its cut asks for itself, those that are not open"""
+        """The dungeon's places. kinds: ((doorway, kind), ...) for doorways that are not open"""
         if (number, level, kinds) not in self.__parts:
             doors = doorrando.AnyDoors(self.dungeons, dict(kinds))
             before, self.options.logic = self.options.logic, level
@@ -397,7 +395,7 @@ class Leads:
         return parts
 
     def __ways(self, plans, parts, any_doors):
-        """{place: [(place, what it takes, the locks on it, does it take anything)]}: all but the static ones. A lock: (the dungeon it is in, which)"""
+        """{place: [(place, what it takes, its locks, does it take anything)]}, without the static ways. A lock: (dungeon, which)"""
         ways = {}
 
         def add(place, other, takes, locks, anything):
@@ -461,8 +459,8 @@ class Leads:
             n -= len(stairs)
 
     def __reach(self, starts, ways, have, counts=None, keys=None, indoors=False):
-        """The places Link gets to with these events and nightmare keys ((name, how many)). counts: {lock: how many small keys it takes}, keys:
-        {dungeon: how many he has}. Without them every lock is open"""
+        """Places Link can reach with these events and nightmare keys. counts: {lock: keys it takes}, keys: {dungeon: keys he has}.
+        Without them every lock is open"""
         static, gives = self.static, self.gives
         seen, have, todo, waiting, found = set(starts), set(have), list(starts), [], {}
         while True:
@@ -504,8 +502,8 @@ class Leads:
         return {(_NIGHTMARE + str(plan.number), 1) for plan in plans}
 
     def look(self, plans):
-        """Where the ways of these plans lead, with doors of any kind: (the rooms with places that nothing leads to, each as
-        often as it has some, the spots (doorrando.SPOTS) in reach, and for each switch with no way indoors to its blocks those in reach of it: each entrance sets the blocks back)"""
+        """What these plans can reach, with doors of any kind: (rooms nothing leads to, spots for stairs in reach,
+        and for each switch without an indoor way to its blocks, the spots in reach of it)"""
         parts = self.__partsFor(plans, True)
         ways = self.__ways(plans, parts, True)
         rooms = [(room, parts[self.home[room]]) for plan in plans for room in plan.rooms]
@@ -522,8 +520,8 @@ class Leads:
         return missing, spots(found), apart
 
     def fits(self, plans):
-        """Are all checks in reach from the entrances, with room in each dungeon for the items that stay in it, and is there always a free check
-        for the next small key, and then for the nightmare key? The dungeons where not (none: it fits). As fits below"""
+        """The dungeons that don't work (none: all fit). A dungeon works if every check is in reach, its own items have room,
+        and there is always a free check for the next key"""
         parts = self.__partsFor(plans, False)
         ways = self.__ways(plans, parts, False)
         numbers, starts = [plan.number for plan in plans], [parts[plan.number].entrance for plan in plans]
@@ -625,15 +623,14 @@ class Leads:
 
 
 def fits(dungeons, doors, options):
-    """Once joined (Leads.fits says it before, much sooner): are all checks in reach from the entrances, with room in each dungeon for the items that stay in it, and is there always
-    a free check for the next small key, and then for the nightmare key?"""
+    """The same test as Leads.fits, but on the joined logic"""
     places = [place for number in doors.links for place in dungeons[number].places]
     inside = {*places, *(other for place in places for other, _ in place.connections if other.dungeon is None)}.__contains__  # (over the mountain)
     entrances = [dungeons[number].entrance for number in doors.links]
     checks = {item: place.dungeon for place in places for item in place.items if type(item) is not KeyLocation}
 
     def places_with(keys, without=()):
-        """Where he gets with every item (but those of without), but this many small keys: {dungeon: how many}"""
+        """What Link reaches with every item (except without) and this many small keys: {dungeon: how many}"""
         keys = {"KEY%d" % number: count for number, count in keys.items()}
         names = events | set(keys)
         inventory = Everything(names | {name + "_USED" for name in names} | set(without), {key: count for key, count in keys.items() if count})

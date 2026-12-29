@@ -1,21 +1,14 @@
-"""Crossed doors: a slide between two rooms with other tiles and colours shows both as they are.
+"""Crossed doors: slides between two rooms with different tiles and colors.
 
-The game has one set of tiles for the room (at $9000), one animated group ($96C0) and one set of colours: during a slide the room
-Link leaves shows the new one's. Here the old room moves out of the way first, before the slide starts:
-- its tiles that change go to VRAM bank 1, and the attributes of its cells to there (bit 3). Both show the same, so no moment of this
-  can be seen;
-- its colours that change go to palettes the new room does not use (joints: worked out here for each doorway that leads elsewhere),
-  in one VBlank;
-- then the new room's tiles go to their usual place, where nothing shows them yet. The slide, the doors, the chests, the animated
-  tiles... draw the new room as always.
-Nothing is left to do after the slide but the borrowed palettes (SlideEnd): the new room has its own back as the last strip of the old one leaves the
-screen (SOON: how many pixels before the end), while all of it still moves. A room of another dungeon also brings its floor, walls
-and items.
+The game has one set of tiles and one set of colors, so the room Link leaves would suddenly look like the new one.
+Before the slide starts, this moves the old room out of the way:
+1. Its tiles go to VRAM bank 1, and its cells point there (attribute bit 3). This can't be seen
+2. Its colors go to palettes the new room does not need. Worked out per doorway, see mixPalettes
+3. The new room's tiles load where they always do
+Shortly before the slide ends (SOON pixels), the new room gets all its own colors back (SlideEnd).
 
-The way in is the room change's own table (02:79CE): its first state (the new room gets loaded) notes the old map, room and animated
-group, its second (the tiles) is followed by SlideTiles. With the free camera on both run in one frame and most changes do not slide:
-patches/freecamera.py calls SlideTiles where one does (cameraHook).
-"""
+It hooks into the game's room change (02:79CE): state 1 notes the old room, state 2 then runs SlideTiles.
+With the free camera, patches/freecamera.py calls SlideTiles itself (cameraHook)."""
 import binascii
 
 from assembler import ASM
@@ -24,7 +17,7 @@ from patches.slidecolors import SHOWN
 
 BANK = banks.SLIDES
 CODE, CLASSES, JOINTS, OWN, COLORS = 0x4000, 0x4800, 0x4900, 0x7600, 0x7800  # in it: the code, what each tile is (1 the room's, 2 animated,
-#   4 the dungeon's), the joints, the palettes of the rooms (10 numbers each), all palettes there are (8 bytes each)
+# 4 the dungeon's), the joints, each room's palettes (10 numbers), all palettes (8 bytes each)
 STUB_ADDR = 0x6258      # bank 2: free behind patches/doors.py's stub
 DMA_ADDR = 0x074C       # bank 0: free (patches/aesthetics.py allowColorDungeonSpritesEverywhere; the other overworlds' use of it is not for us)
 SOON_ADDR = 0x7E00      # bank 2: free
@@ -76,7 +69,7 @@ def roomPalettes(rom, map_nr, room):
 
 
 def usedPalettes(rom, map_nr, room):
-    """[how many tiles of the room have each background palette], as it is at first and once its doors, chests... are open"""
+    """How many tiles of the room use each background palette, with doors and chests closed or open"""
     from patches import freecamera
     objects = freecamera.indoorObjects(rom, room, True)
     under = freecamera.indoorObjects(rom, room, True, freecamera.INDOOR_STATUS_APPEAR)
@@ -102,9 +95,9 @@ STAYS = 4  # a wrong colour in the room Link comes into is as bad as one this ma
 
 
 def mixPalettes(old, old_used, old_shown, new, new_used, new_shown):
-    """The palettes while both rooms show: ([where each of the old room's is now], the 8 palettes). The new room has its own at their places (the
-    game draws it), and the old room's go where they fit: a palette's colours that the new room does not show are free, and one that only a few
-    of its tiles have can give way. used: how many tiles have each palette, shown: the bits of its colours that they show (slidecolors.py)"""
+    """Shares the 8 palettes between two rooms: ([where each old palette goes], the 8 palettes).
+    The new room keeps its places. Old palettes go where they fit best: colors the new room does not show are free,
+    and rarely used ones can give way. used: tiles per palette. shown: which of its colors they show (slidecolors.py)"""
     old, new = [_colors(palette) for palette in old], [_colors(palette) for palette in new]
     shown = [15 if n in HUD_PALETTES else new_shown[n] if new_used[n] else 0 for n in range(8)]
     left = [n for n in range(8) if old_used[n]]
@@ -170,7 +163,7 @@ BANK_SELF := $%(bank)02X
 DMA       := $%(dma)04X
 CLASSES   := $%(classes)04X      ; by tile: 1 the room's ($00-$0F), 2 animated ($6C-$6F), 4 the dungeon's ($10-$3F, $F0-$FF)
 JOINTS    := $%(joints)04X       ; by the old map (+ 1): the address of its joints: new map, old room, new room, where the 8 palettes go, the 8 now
-                            ; (their numbers in COLORS), which are borrowed, the new room's (its number in OWN); a new map of $FE ends it
+                            ; (numbers in COLORS), which are borrowed, the new room's palettes (number in OWN). Map $FE ends the list
 OWN       := $%(own)04X
 COLORS    := $%(colors)04X
 OLD_MAP   := $CE30          ; (WRAM the game wipes at every door: $CE2E-$CE3F are ours) what the room change started from
@@ -253,7 +246,7 @@ SlideColors:
     ld   [$DDD2], a         ; wPaletteToLoadForTileMap
     ret
 
-; a: the animated tiles group of room e of map d -> the high byte of its tiles in bank $2C (0: none), ANIM_COLOR: in bank $35
+; a: animated group, d: map, e: room -> a: high byte of its tiles in bank $2C (0: none), or ANIM_COLOR (bank $35)
 ANIM_COLOR := $64
 AnimatedTiles:
     ld   b, a
@@ -380,7 +373,7 @@ SlideTiles:
     call NewTiles
     jp   Music
 
-; The LoZR core draws each room of the free camera's view with tiles and colours of its own: not from here on
+; The LoZR core must stop drawing the free camera's rooms from its own copies
 RoomsOff:
     ld   a, [$DD46]         ; the free camera is on
     and  a
@@ -394,7 +387,7 @@ RoomsOff:
     ldh  [$FF7F], a
     ret
 
-; Called again and again: for each VBlank that comes meanwhile, the step of the music and the sounds that its frame would have had
+; Call this often: it plays the music's step for every VBlank that passes meanwhile
 Music:
     push hl
     ld   hl, BLANKED
@@ -464,7 +457,7 @@ Quiet:
     jr   c, Quiet
     ret
 
-; Reads b * 4 bytes from VRAM hl to de (4 a go: there is always time for them, in a line full of sprites too)
+; Read b * 4 bytes from VRAM hl to de. 4 at a time always fits into a line
 Read:
     ld   c, $41             ; rSTAT
 .next:
@@ -596,8 +589,8 @@ MapTiles:
 .items:
     db   %(items)s
 
-; The cells of the old room: to VRAM bank 1 those whose tiles are there, and their palettes. With other palettes the attributes wait in
-; ROWS for the VBlank (Colors). FirstRow, RowCount: the rows that show
+; Point the old room's cells to VRAM bank 1 and to their new palettes. If palettes change, the attributes wait
+; in ROWS for the VBlank (Colors). FirstRow, RowCount: the visible rows
 FirstRow:
     ldh  a, [$FF42]         ; rSCY
     swap a
@@ -757,7 +750,7 @@ OldCells:
     jp   nz, .row
     ret
 
-; An item's cell (hl: its attribute in ATTRS, de: its row, a: its tile): tile and attribute in one go. Keeps bc, hl
+; Draw an item's cell: tile (a) and attribute (hl in ATTRS) at once. de: its row. Keeps bc, hl
 Item:
     push bc
     push hl
@@ -789,8 +782,8 @@ Item:
 Colors:
     ld   a, $01
     ld   [MIX], a
-    ; the game's clean copy (WRAM bank 2): the new room's, and the sprites' last two in both. (21:5355 takes a dark room's from the
-    ; map's)
+    ; WRAM bank 2 is the game's clean copy: it gets the new room's palettes, and both copies the last two sprite palettes.
+    ; (21:5355 takes a dark room's from the map's)
     call NewColors
     ld   de, $DC10          ; wBGPal1
     ld   bc, $0802
@@ -1216,7 +1209,7 @@ def _put(rom, bank, addr, code):
 
 
 def addSlides(rom, maps, joints):
-    """maps: {room: its map} of the dungeons it is for; joints: [(room, the room a doorway of it leads to)]"""
+    """maps: {room: its map}. joints: [(room, the room its doorway leads to)]"""
     pointers = lambda first, table: ", ".join("$%02X" % byte for byte in (first, *rom.banks[table[0]][table[1]:table[1] + 8]))
     color_rooms = rom.banks[COLOR_ROOMS[0]][COLOR_ROOMS[1]:COLOR_ROOMS[1] + 22 * 2]
     dungeons = sorted(set(maps.values()))
@@ -1285,7 +1278,7 @@ def addSlides(rom, maps, joints):
 
 
 def cameraHook(rom):
-    """For patches/freecamera.py, where a room change slides with the camera on: the call of SlideTiles, and the code it needs"""
+    """The code patches/freecamera.py needs where a room change slides with the camera on"""
     if len(rom.banks) <= BANK or not any(rom.banks[BANK]):
         return {"slide_call": "", "slide_code": ""}
     return {"slide_call": "    call SlideTiles\n", "slide_code": """SlideTiles:                 ; (patches/slide.py)

@@ -1,11 +1,9 @@
 ; Layered hearts (patches/hearts.py), bank $36 from $7300.
 ;
-; The blue (or purple) mail gives a blue heart on top of each heart container, and the Guardian Acorn gold ones on
-; top of those. Hits take the gold first, then the blue, then the red; healing fills the red, then the blue (with
-; the mail on). In the bar a heart shows its top layer: gold, blue or red (a part of one, a half heart).
+; A heart shows its top layer: gold (Guardian Acorn), blue (blue or purple mail) or red. Hits go from the top down.
 ;
-; The bar can only use the colour sets the room loads, so the STAT interrupt puts blue and gold in sets 6 and 7 as
-; the screen reaches the bar, and the room's own back after it (heartsstat.asm, in WRAM bank 4: HeartsTick copies it).
+; The bar can only use the room's color sets. So the STAT interrupt puts blue and gold into sets 6 and 7 for the lines of
+; the bar, and the room's colors back after it (heartsstat.asm).
 
 BLUE        := $DA79    ; blue hearts in 1/8 heart (room $279's status: saved); bit 7: the bar's colours to draw again
 GOLD        := $D9ED    ; gold hearts (bits 0-6, room $1ED's status); bit 7: the mail's blue hearts were filled once
@@ -205,9 +203,8 @@ AcornOver:
     ret
 
 HeartsDraw:
-    ; LoadHeartsCount (02:6414): the hearts (VRAM bank 0) and their colour sets (VRAM bank 1)
-    ; Back in the world from the map or the save screen: the STAT interrupt on again now (off there: heartsstat.asm), not when
-    ; the fade is over and the health ticks again
+    ; LoadHeartsCount (02:6414): the hearts (VRAM bank 0) and their color sets (VRAM bank 1).
+    ; Coming back from the map or save screen the STAT interrupt is still off: turn it on now, not after the fade
     ld   a, [$DB95]     ; wGameplayType
     cp   $0B
     jr   nz, .statDone
@@ -360,8 +357,7 @@ HeartLook:
     ld   e, $00
     cp   d
     jr   z, .whole
-    ; a part of one: a half heart, or with the LoZR core and a layer behind the full heart, its right half in that
-    ; layer's colours (attribute bit 4: SplitColors)
+    ; A half heart. With the LoZR core and a layer behind it, a full heart whose right half has that layer's color (attribute bit 4)
     and  a
     jr   z, .half
     ldh  a, [$FF7E]
@@ -432,10 +428,9 @@ AttrRow:
     ret
 
 PurpleMail:
-    ; The purple mail: with both mails they are one, worn for good (CycleTunic keeps it): the blue tunic (2) with bit 3
-    ; of wTunics. Bit 4 of wTunics is the red mail's power (red or purple: bank 3 reads it for the sword). Link is drawn
-    ; in LINK_PAL's palette (00:1D8C, 00:1DD2): the blue one, with attribute bit 4 for purple, which the LoZR core draws
-    ; in its colour set 8 (other emulators and the hardware ignore the bit: blue).
+    ; The purple mail: both mails become one for good. It is the blue tunic (2) with bit 3 of wTunics.
+    ; Bit 4 of wTunics is the red mail's power (bank 3 reads it for the sword). Link uses the blue palette with attribute bit 4,
+    ; which only the LoZR core draws as purple
     ld   hl, wTunics
     res  3, [hl]
     ld   a, [hl]
@@ -492,8 +487,7 @@ NoColors:
     dw   $0000, $0000, $0000, $0000
 
 SplitColors:
-    ; the LoZR core (command 12): a heart with attribute bit 4 (HeartLook) draws its right half in the layer behind:
-    ; red behind blue, and behind the gold the blue or the red
+    ; LoZR core, command 12: the color of a half heart's right half: red behind blue, blue or red behind gold
     ldh  a, [$FF7E]
     cp   $5A
     ret  nz

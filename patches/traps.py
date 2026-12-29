@@ -1,16 +1,15 @@
-# Traps (settings traps and trapdamage, trapfreeze, traprupoor, trapinvert, trapambush, traplock, trapminus): the trap items
-# (itempool.py) TRAP_DAMAGE, a harmful trap of one of the enabled kinds (picked when it is found), and the rupoors
-# (TRAP_RUPEES and RUPOOR_*: an amount each, rolled with the seed, locations/items.py RUPOORS). Their code is in
-# TRAP_BANK: TrapHarm and TrapRupoor (from the chest handlers, patches/bank3e.asm/chest.asm
-# and traps.asm), TrapJoypad (every frame after the joypad is read: a frozen Link only mashes buttons, a locked one
-# uses no items, inverted controls swap the directions) and TrapFrame (MainLoop: Link's tint, ice while frozen and
-# gray while locked, in a sprite palette no other sprite uses).
-# A trap looks like an item Link does not own yet (of those the seed has), a dungeon's too where such an item could be (a key
-# of another dungeon only with Keysanity), or like rupees, bombs or arrows once he owns them all: TrapLooks picks the items
-# (TRAP_LOOKS: 16, by the room's number, and the spot's for a pot's, bush's or enemy's) as he comes into a room, from the lists of addTrapLooks. For the small keys the game
-# counts those he found (KEY_COUNTS). A rupoor out of a chest shows black (chest.asm RenderChestItem).
-# The minus drops (MINUS_*: locations/items.py) look like the bombs, arrows, powder or heart they take (TrapMinus); once Link
-# has one, it shows over his head with its number (chest.asm DrawCounted, patches/pickups.py), instead of a text.
+# Traps, rupoors and minus drops.
+#
+# - TRAP_DAMAGE: a harmful trap. Which kind is picked when Link finds it (settings trapdamage, trapfreeze, trapinvert...)
+# - Rupoors (TRAP_RUPEES, RUPOOR_*) take rupees. The amounts are part of the seed (locations/items.py RUPOORS)
+# - Minus drops (MINUS_*) take bombs, arrows, powder or hearts
+#
+# Code in TRAP_BANK:
+#   TrapHarm, TrapRupoor, TrapMinus: an item was found (patches/bank3e.asm/chest.asm, traps.asm)
+#   TrapJoypad: after the buttons are read: frozen, locked and inverted controls
+#   TrapFrame: Link's tint, in a sprite palette nobody else uses
+#   TrapLooks: what traps look like: something Link still misses, or rupees, bombs and arrows once he has it all.
+#     Picked when he enters a room, from the lists of addTrapLooks
 import binascii
 import random
 from assembler import ASM
@@ -37,15 +36,14 @@ RUPOORS_AT = 0x7F40      # the rupoors' amounts (2 bytes each), as RUPEE_STEPS: 
 LEVELS = {"off": 0, "easy": 1, "medium": 2, "hard": 3, "insane": 4, "random": 5}
 DAMAGE_KIND, FREEZE_KIND, INVERT_KIND, AMBUSH_KIND, LOCK_KIND = range(5)
 RUPEE_STEPS = (1, 5, 20, 50, 100, 200, 500, 999, 9999)  # (9999: all of them)
-# The rupoors follow the seed's rupees: one can come for every RUPEES_A_RUPOOR rupees of its value (none of 1 or 5), up to the
-# level's biggest (else they took all the rupees of a seed with many checks)
+# One rupoor per this many rupees of its value, or they would eat all the rupees of a seed with many checks
 RUPEES_A_RUPOOR = 4
 RUPOOR_BIGGEST = {"easy": 50, "medium": 100, "hard": 200, "insane": 500, "random": 9999}
 
 
 def rupoorSet(settings, rupees):
-    """What the rupoors of the level take, one number for each a seed can have (itempool.py draws them). rupees: its rupees by
-    value (9999: max rupees). Random: up to all the rupees Link holds (Casual: 999)"""
+    """How much each of the seed's rupoors takes. rupees: how many rupees the seed has, by value (9999: max rupees).
+    Random goes up to all Link has (Casual: 999)"""
     biggest = RUPOOR_BIGGEST[settings.traprupoor]
     if settings.logic == "casual":
         biggest = min(biggest, 999)
@@ -54,8 +52,8 @@ def rupoorSet(settings, rupees):
 
 
 def rollMinusDrops(spots, settings, rnd):
-    """What each minus drop takes, and how many. (They are placed as one kind of item: the placers pick from the kinds that
-    are left, and 30 more kinds of junk would push the items that matter to the end.)"""
+    """What each minus drop takes, and how many. They are placed as one kind of item, because 30 more kinds of junk would
+    make the placer put important items last"""
     for spot in spots:
         if spot.item == MINUS_DROP:
             kind = rnd.choice(list(MINUS_AMOUNTS))
@@ -83,8 +81,7 @@ def setConstants(settings):
     assembler.const("TRAP_LOOKS", TRAP_LOOKS)
 
 
-# How many small keys Link found, by dungeon (1-8, the Color Dungeon 0): the room status it is in (of rooms that do not exist: they
-# are saved), its lowest bit, how many bits (it stops there: a pool with extra keys has up to 5 of a dungeon with 3)
+# Small keys found per dungeon (0: Color Dungeon): the address (a room that does not exist, so it is saved), its lowest bit, how many bits
 KEY_COUNTS = {1: (0xDA78, 0, 3), 5: (0xDA78, 3, 3), 3: (0xDA36, 0, 4), 8: (0xDA36, 4, 4), 6: (0xD9FC, 0, 3), 4: (0xD9FC, 3, 3),
               7: (0xD9FC, 6, 2), 0: (0xDA9E, 0, 3), 2: (0xDA9E, 3, 3)}
 
@@ -127,8 +124,8 @@ def dungeonLooks(item_list, settings):
 
 
 def addTrapLooks(rom, item_list, seed, settings):
-    """The lists TrapLooks picks from: the items of the seed, each list in an order of its own. Half the traps look like one of
-    the dungeons' items (each kind as often), while there are some Link does not have that can be there"""
+    """The lists TrapLooks picks from, shuffled per seed. Half of the traps look like dungeon items, while Link misses some
+    that could be there"""
     rnd = random.Random(b"looks" + seed)
     found = {spot.item for spot in item_list}
     own = [item for item in LOOK_LIKE if item in found]
@@ -447,7 +444,7 @@ TrapRupoor:
     ret
 
 TrapMinus:
-    ; a minus drop (by the item: 9 of bombs, 9 of arrows, 9 of powder, then 1 to 3 hearts): that many less, down to 0
+    ; A minus drop (9 of bombs, 9 of arrows, 9 of powder, 1 to 3 hearts): take that many, down to 0
     push bc
     call TrapInit
     call Jingle
@@ -529,8 +526,7 @@ TrapMinus:
     db   $01, $03, $05, $10, $20, $30, $40, $50, $60
 
 RupoorMessage:
-    ; the message of the rupoor just found (ItemMessage: an item's message comes after it is given), into wCustomMessage,
-    ; in lines of 16: "You're now 1234", "rupees poorer!", "...yay?"
+    ; Write the rupoor's message into wCustomMessage, in lines of 16: "You're now 1234", "rupees poorer!", "...yay?"
     call TrapInit
     ld   a, [T_TAKEN]
     ld   l, a
@@ -662,8 +658,8 @@ Bcd:
     ret
 
 TrapJoypad:
-    ; after the joypad is read (every frame): in the world, with no dialog open, the traps' time goes by and they
-    ; change the buttons the game sees (held: hPressedButtonsMask, new: hJoypadState)
+    ; After the buttons are read, in the world and without a dialog: count down the traps and change the buttons
+    ; (held: hPressedButtonsMask, new: hJoypadState)
     ld   a, [$DB95]             ; wGameplayType: the world
     cp   $0B
     jr   z, .world
@@ -797,8 +793,7 @@ TrapJoypad:
     ret
 
 TrapLooks:
-    ; the items the traps look like: picked as Link comes into another room (hMapRoom), so one he can see does not
-    ; change when he finds the item it looks like
+    ; Pick what traps look like when Link enters a room, so a trap in view never changes
     ldh  a, [$FFF6]
     ld   hl, T_LOOKROOM
     cp   [hl]
@@ -967,8 +962,7 @@ SwapDirs:
     ret
 
 TrapFrame:
-    ; every frame in the world (MainLoop): Link's tint, ice while frozen, gray while locked. The game draws him in the
-    ; vblank that follows (DrawLinkSprite), in the palette LINK_PAL holds
+    ; Every frame: Link's tint, ice while frozen, gray while locked. The game draws him right after, in palette LINK_PAL
     call TrapInit
     ld   a, [$C11C]             ; wLinkMotionState
     cp   $03                    ; the screen fades to white: the game lightens the tint too
@@ -1066,8 +1060,7 @@ LinkPal:
     ret
 
 Used:
-    ; c: the palettes (a bit each) of the entities' sprites (wDynamicOAMBuffer; with the free camera, most of them
-    ; went to the emulator's extra sprites: EXT_PALS, patches/freecamera.py) and the enemy glow's and star's
+    ; c: palettes in use (a bit each): entities, the free camera's extra sprites (EXT_PALS), the enemy glow and star
     ld   a, [EXT_PALS]
     ld   c, a
     ld   a, [EXT_PALS + 1]

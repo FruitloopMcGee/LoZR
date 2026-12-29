@@ -1,9 +1,8 @@
-"""Evasive stalfos (entity $1E, 15:4E96) look where they land. In the game they jump 50 pixels straight away from Link's sword.
-Walls stop them, but in the air pits do not (they count as thrown): they fell in, or landed on a block or in a wall's gap.
+"""Evasive stalfos (entity $1E, 15:4E96) look where they land.
 
-They still jump so. At the top of the jump (15:502D: each frame in the air, rst 8 $47, patches/bank3e.asm/extra.asm) they look
-where they come down: if the ground there is bad they turn in mid-air, slanted, else sideways, else straight down, else back
-to where they came from."""
+In the game they jump 50 pixels straight away from Link's sword and end up in pits, on blocks or in walls.
+Now they check the landing spot at the top of the jump (15:502D, rst 8 $47, patches/bank3e.asm/extra.asm). If it is bad they turn in
+mid-air: slanted, else sideways, else straight down, else back."""
 import binascii
 from assembler import ASM
 from patches import banks
@@ -128,8 +127,7 @@ def stalfosLanding(rom):
         ret
 
     Way:
-        ; the way number NUMBER -> TRY_Y, TRY_X: 0 straight on, 1 and 2 slanted, 3 and 4 sideways (which side first: by the frame),
-        ; 5 straight down
+        ; NUMBER -> TRY_Y, TRY_X: 0 straight on, 1-2 slanted, 3-4 sideways (first side by the frame), 5 straight down
         ldh  a, [WAY_Y]
         ld   d, a
         ldh  a, [WAY_X]

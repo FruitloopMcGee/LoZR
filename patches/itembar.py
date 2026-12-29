@@ -1,14 +1,10 @@
-"""Items on the status bar (setting itembar): the items of A, B, X and Y (and L and R) at once, each with a badge of its
-button, in colours of their own; swords and shields coloured by their level. And these colours everywhere (setting
-gearcolors): the sword Link swings, swords and shields to find, the pause screen. And the pause screen's list of the dungeons
-(keysanity; patches/inventory.py advancedInventorySubscreen has the plain one), as a table: its number, gold with the
-nightmare key; the checks left in it (setting checksleft), once Link has its compass; its small keys. And on the world map,
-with shuffled entrances, the number of a dungeon at its door, once Link has its map.
+"""Items on the status bar (setting itembar): the items on A, B, X, Y (and L, R) at once, with button badges and colors.
 
-The LoZR core does all of it, from the table below (the signature at the start of bank ITEM_BAR): once a frame it looks up
-which item is on each button, and it draws them over the bar's two item boxes, in the world and on the pause screen
-(display.c lozr_items_line, lozr_gear_look). The game's own bar stays as it is in its memory: any other core shows that one.
-"""
+Also from here: gear colors (swords and shields colored by level), the pause screen's dungeon list (nightmare key, checks left,
+small keys), and dungeon numbers on the world map with shuffled entrances.
+
+The LoZR core draws all of it from this table (signature at the start of bank ITEM_BAR; display.c lozr_items_line,
+lozr_gear_look). Other cores show the game's own bar."""
 import zlib
 
 from patches import banks
@@ -18,8 +14,7 @@ SIGNATURE = b"LoZR item bar  1"
 SLOTS, SPRITES, COLORS, ITEMS, KEYS, DOORS, PICTURES, PIXELS = 0x20, 0x68, 0x80, 0x100, 0x210, 0x240, 0x280, 0x600
 ITEM_COUNT, SLOT_SIZE, ITEM_SIZE = 0x11, 12, 16
 
-# Which item a slot shows: the game's B and A, an extra button's (patches/controls.asm wBind: X, Y, L1, R1, L2, R2), or the
-# boots of the dash button (once Link has them, or always)
+# What a slot shows: B, A, an extra button (patches/controls.asm wBind: X, Y, L1, R1, L2, R2), or the dash button's boots
 B, A, BIND, BOOTS, BOOTS_ALWAYS = 0, 1, 2, 8, 9
 EXTRA = ("x", "y", "l1", "r1", "l2", "r2")
 SWORD, BRACELET, SHIELD, ROOSTER = 0x01, 0x03, 0x04, 0x0F
@@ -33,8 +28,8 @@ GAME = {1: ((136, 136, 160), (40, 48, 80), (0, 0, 0)), 2: ((248, 56, 88), (112, 
 SWORDS = (((176, 104, 48), (112, 60, 20), (64, 32, 12)), ((208, 224, 248), (72, 120, 208), (56, 72, 160)),
           ((248, 72, 56), (184, 16, 24), (88, 12, 20)), ((255, 232, 112), (224, 152, 16), (168, 88, 8)))
 SHIELDS = (((216, 152, 88), (136, 80, 32), (96, 56, 24)), ((216, 224, 240), (120, 136, 176), (64, 80, 128)))
-# Link's pictures with a shield (bank 2C, from 5800 on), by tile: the picture's CRC32 and which pixels of its 16 rows are the
-# shield. The core draws these in the shield's colours (lozr_shield_look); other pictures (a graphics pack's) stay as they are
+# Pictures of Link with a shield (bank 2C from 5800): CRC32, and which pixels are the shield, which the core colors
+# (lozr_shield_look). Pictures of a graphics pack stay as they are
 SHIELD_PICTURES = {
     0x80: (0x860B24AA, "00000000000000404040404040000000"),
     0x82: (0xFC96420D, "00000000000000006070707070300000"),
@@ -201,7 +196,8 @@ def _slots(layout, buttons, dash, always_boots):
 
 def addItemBar(rom, layout, buttons, dash="", always_boots=False, colors=False, sword_levels=2,
                dungeon_list=False, small_keys=False, checks_left=False, doors=None, map_pages=False):
-    """layout: big, small, six or '' (the game's own bar). colors: swords and shields everywhere. buttons: the extra item buttons are on. After everything that changes the item pictures"""
+    """layout: big, small, six or '' (the game's own bar). colors: gear colors. buttons: extra item buttons are on.
+    Run after everything that changes item pictures"""
     import patches.freecamera
     patches.freecamera.expandRom(rom)
     table = _Table()
@@ -215,7 +211,7 @@ def addItemBar(rom, layout, buttons, dash="", always_boots=False, colors=False, 
     data[0x10] = len(slots)
     for n, (name, source, x, y, width) in enumerate(slots):
         badge = table.picture(_letter(FONT[name], WHITE, BADGES[name]))
-        # badge, item (its place, and the height it is centred in), number of 2 digits, of 1, the end of the slot
+        # badge, item (place, height it is centered in), a number with 2 digits, with 1, the end of the slot
         places = (x + 9, y, x, y, 16, x + 9, y + 9, x + 10) if big else (x, y, x + 6, y, 8, 0, y + 2, 0)
         data[SLOTS + n * SLOT_SIZE:SLOTS + (n + 1) * SLOT_SIZE] = bytes((source, badge, *places, x + width, 0))
 
@@ -285,8 +281,7 @@ def addItemBar(rom, layout, buttons, dash="", always_boots=False, colors=False, 
     bank = rom.banks[banks.ITEM_BAR]
     assert len(data) <= 0x4000 and not any(bank[:len(data)]), "item bar: %d bytes" % len(data)
     bank[:len(data)] = data
-    # The Piece of Power's flash on the sword of the game's own bar, in the world (20:6352) and on the pause screen (its first
-    # two places, patches/inventory.py): it would be in the wrong place
+    # Remove the Piece of Power's flash on the game's own sword (20:6352, pause screen): it would be in the wrong place
     if layout:
         assert rom.banks[0x20][0x2352] == 0xFA
         rom.banks[0x20][0x2352] = 0xC9

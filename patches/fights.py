@@ -5,12 +5,12 @@ import patches.sidefights
 from patches.doors import KILL_ALL, NOTHING, OPENS, _event, _setEvent, _shorten
 from roomEditor import RoomEditor, Object, ObjectWarp
 
-# What a room's event asks for (14:4000, its low 5 bits) that is no more once the fight has taken the room's enemies away
+# Room events (14:4000, low 5 bits) that make no sense once the fight has removed the enemies
 KILL_IN_ORDER, HORSE_HEADS = 0x06, 0x0C
 
 
 def fightRoom(rom, room):
-    """The room made ready for a fight (fights.ROOMS): first of all, before the boss or miniboss goes in"""
+    """Clears the room for a fight (fights.ROOMS). Run before the boss goes in"""
     re = RoomEditor(rom, room)
     cuts = {(int(x), int(y)): tile for tile, cells in fights.ROOMS[room].get("cuts", {}).items() for x, y in cells.split()}
     if cuts:

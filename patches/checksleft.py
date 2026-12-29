@@ -1,11 +1,7 @@
-"""Checks left (setting checksleft): the status bar shows how many checks are left in the room Link is in, and a green
-check once none are.
+"""Checks left (setting checksleft): the status bar shows how many checks the room still has, or a green check.
 
-The LoZR core does all of it: it finds the table below in the ROM (the signature at the start of bank CHECKS_LEFT),
-counts the current room's checks each frame, and draws the bar's middle part its own way: the X item's box 5 pixels to
-the left, a chest and the count in the upper row, the rupee beside its count in the lower one (display.c lozr_bar_line).
-The game's own bar stays as it is in its memory, so without the LoZR core nothing changes.
-"""
+The LoZR core does the work. It finds this table by its signature (bank CHECKS_LEFT), counts every frame and draws the bar's
+middle part itself (display.c lozr_bar_line). Other cores just show the game's own bar."""
 from locations.keyLocation import KeyLocation
 from locations.overworldTrees import treeTiles
 from locations.pot import Pot
@@ -32,8 +28,8 @@ NARROW_DIGITS = bytes.fromhex(
 CHEST_ROWS = ["00000000", "01111110", "01111110", "02222220", "03322330", "02333320", "00000000"]
 CHECK_ROWS = [0x00, 0x02, 0x06, 0x8C, 0xD8, 0x70, 0x20, 0x00]
 
-# Checks one can get in a second room too (locations/droppedKey.py): the key that falls down the pit in Angler's Tunnel,
-# the bosses of Angler's Tunnel and Eagle's Tower in the rooms they are fought in
+# Checks that also count in a second room (locations/droppedKey.py): the key that falls down a pit in Angler's Tunnel,
+# and two bosses fought in another room
 SECOND_ROOMS = {"0x169": 0x17C, "0x166": 0x1FF, "0x223": 0x2E8}
 FISHERMAN, MARIN = 0x54, 0x3E  # entities
 
@@ -86,8 +82,8 @@ def addChecksLeft(rom, iteminfo_list, camera, skip_fishing=False):
     lists = {}
 
     def put(at, flags, spots):
-        # The core reads up to 255 of each. A dungeon of 200 rooms (crossed.py) can have more spots: those are flags then, by their bits in the
-        # cartridge RAM (this session's or the saved ones). If even these are not enough, the rest is not counted here (the map's page has them)
+        # The core reads at most 255 of each. In a huge dungeon, extra spots are written as flags on their bits in cartridge RAM.
+        # What still does not fit is not counted here (the map's page counts all)
         flags, spots = sorted(flags.values()), sorted(spots)
         flags += [(0xB300 + (index >> 3), 1 << (index & 7), 0xB400 + (index >> 3)) for index in spots[255:]]
         flags, spots = flags[:255], spots[:255]
@@ -109,6 +105,6 @@ def addChecksLeft(rom, iteminfo_list, camera, skip_fishing=False):
     bank = rom.banks[banks.CHECKS_LEFT]
     assert len(data) <= 0x4000 and not any(bank[:len(data)]), "checks left: %d bytes" % len(data)
     bank[:len(data)] = data
-    # The Piece of Power's flash on the sword in the bar's right slot (20:633A): with the box, 5 pixels to the left
+    # The Piece of Power's flash on the sword (20:633A) moves 5 pixels left with its box
     assert rom.banks[0x20][0x233B] == 0x38
     rom.banks[0x20][0x233B] = 0x33

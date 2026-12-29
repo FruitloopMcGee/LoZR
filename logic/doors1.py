@@ -32,8 +32,7 @@ KILL_ROOMS = (0x103, 0x109, 0x10A, 0x110, 0x112, 0x114, 0x115, 0x116)
 ORIGINAL_KILL_ROOMS = (0x112, 0x115)
 # Crossed doors: these lead elsewhere, or are a wall
 MOVES = [doorway[:2] for doorway in DOORWAYS]
-# The game's map of it, and the rooms that stay together: the boss's with the ones before and behind it and the cave that Link falls into
-# from there, the ledge from the key block in 0x109 to the chest in 0x108, a side-view passage
+# Blocks: the boss rooms with the cave below, the ledge from 0x109 to 0x108's chest, a side-view passage
 LAYOUT = """
     .. .. .. .. .. 18 19 ..
     .. .. .. .. .. 1A 1B ..
@@ -45,7 +44,7 @@ LAYOUT = """
     .. 15 16 17 .. .. .. ..
 """
 BLOCKS = [(0x106, 0x102, 0x10B, 0x11A, 0x11B), (0x109, 0x108), (0x118, 0x119)]
-# What closes the other ways between two blocks (see logic/doors8.py): the big hall in the middle is six rooms
+# Closes the other ways between blocks (see logic/doors8.py): the big hall becomes six rooms
 CUTS = [
     (0x101, ((1, 0, 0x25), (2, 0, 0x21), (3, 0, 0x21), (4, 0, 0xF4), (6, 0, 0x21), (7, 0, 0x26), (1, 3, 0x23), (7, 3, 0x24),
              *((x, y, tile) for y in (1, 2) for x, tile in ((1, 0x23), (7, 0x24))),
@@ -72,8 +71,7 @@ CUTS = [
 WALLS = []
 ENTRANCE, BOSS = 0x117, 0x106
 STAIRS = [((0x118, 0x119), (0x101, DOWN, "D1 Passage Exit"), (0x103, DOWN, "D1 Passage Spawn"))]
-# New stairs (doorrando.Doors.new_stairs): {room: [(x, y, the place in the logic there)]}: free floor in a corner, where nobody has to go (see
-# logic/doors3.py). Not here: the rooms of the boss and the miniboss, 0x110 (two sparks), 0x112, 0x116 (cracked floor, pits), the corridor 0x11C
+# New stairs (see logic/doors3.py). Not the boss and miniboss rooms, 0x110 (sparks), 0x112, 0x116 (pits), 0x11C (corridor)
 SPOTS = {
     0x101: [(2, 1, "D1 Passage Exit"), (6, 1, "D1 Passage Exit")],
     0x103: [(3, 6, "D1 Spiked Beetle Room")],
@@ -104,7 +102,7 @@ MAX_LOCKS = 5
 
 
 def cut(c, options, r):
-    """Crossed doors only: the dungeon's own logic in the blocks of rooms it falls into (BLOCKS), with the walls and the new ways of CUTS"""
+    """Crossed doors: the logic split into blocks, as CUTS makes the rooms"""
     enemy = r.enemy_requirements
     c.kills = {
         0x103: enemy["SPIKED_BEETLE"], 0x109: enemy["HARDHAT_BEETLE"], 0x10A: enemy["THREE_OF_A_KIND"], 0x110: enemy["STALFOS_EVASIVE"], 0x112: enemy["KEESE"],

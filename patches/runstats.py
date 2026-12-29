@@ -1,12 +1,9 @@
-"""The stats of a run, rolling up the screen in the ending like ALttPR's: after Link wakes at sea, before he sits on the raft (the
-scene with TIME, DEATH and CHECKS), and the thanks.
+"""The run's stats, rolling up the screen in the ending: from when Link wakes at sea until he sits on the raft.
 
-Watch (STATS_BANK, called every frame from 00:0091 instead of patches/core.py's timer, which it keeps) compares the game's memory with
-the frame before, and counts in the save memory (STATS): as the timer, for one run, whatever is loaded or lost. It looks at one line
-of TIMED each frame: the first time that is there, its time is noted.
+Watch (STATS_BANK) runs every frame from 00:0091 and also does patches/core.py's timer. It compares the game's memory with the
+frame before and counts in the save (STATS), so loading or dying loses nothing. TIMED: things to note the time of, one checked a frame.
 
-Roll (ROLL_BANK, from the staff roll's scene, 17:6E6F) draws the rows the script (_script) lists, one by one, below the screen.
-"""
+Roll (ROLL_BANK, from the staff roll, 17:6E6F) draws the rows of _script below the screen as it moves."""
 import binascii
 from assembler import Assembler, ASM
 from patches import banks
@@ -930,7 +927,7 @@ RowScript:
     ld   [ATTRS_OUT + 3 + 1], a
     ld   [ATTRS_OUT + 3 + 2], a
     push hl                     ; (its name)
-    ; the picture's 2 tiles of this row: into the 6 of its place (of 8: what left at the top is no longer there)
+    ; Put the picture's 2 tiles of this row into its place's 6. They replace what left at the top
     ld   a, b
     and  $07
     ld   b, a
@@ -1283,7 +1280,7 @@ FONT = {
     "z": "00001F0204081F", "{": "02040408040402", "|": "04040404040404", "}": "08040402040408", "~": "00000815020000",
 }
 FONT["w"] = "0000111115150A"
-# The numbers are half as wide: 3 x 7 pixels, a row a digit (bit 2: the left one). As the cells of the roll: a colon, a slash, nothing
+# Small digits: 3 x 7 pixels, one number a row (bit 2: the left pixel). Then colon, slash, nothing
 NUMBERS = ("2555552", "2622227", "6112447", "6112116", "5557111", "7446116", "3446552", "7112222", "2552552", "2553116",
            "0220220", "1122244", "0000000")
 SKY, INK, GOLD, WHITE = (24, 72, 160), (0, 16, 56), (255, 216, 72), (255, 255, 255)
@@ -1598,8 +1595,7 @@ def addRunStats(rom, settings, item_list, seed_name):
            "Pairs:\n" + _db(pairs) + "Icons:\n" + _db(b"".join(data for _, data, _ in icons.values())) +
            "Items:\n" + _db(items) + "Script:\n" + _db(script), constants)
 
-    # 00:0091, every frame (patches/core.py addFrameCounter: the call at 00:0367, which then sets its own bank): Watch does the
-    # timer too. After it a beaten enemy (DidKillEnemy, 00:3F5E) is counted
+    # Watch replaces the timer at 00:0091 (patches/core.py addFrameCounter). After it: count a beaten enemy (00:3F5E)
     rom.banks[0][0x0091:0x00CC] = bytes(0xCC - 0x91)
     rom.patch(0x00, 0x0091, "00" * 8, ASM("ld a, $%02X\ncall $080C\njp $4000" % banks.RUN_STATS))
     rom.patch(0x00, KILL_STUB, "00" * 13, ASM("ld hl, $%04X\ninc [hl]\nld hl, $C460\nadd hl, bc\nld a, [hl]\nret" % KILLED), fill_nop=True)
@@ -1611,8 +1607,8 @@ def addRunStats(rom, settings, item_list, seed_name):
         rom.patch(0x02, 0x2396, ASM("ld [hl], a\ncall $6414\nnop\nnop"), ASM("call $%04X\ncall $6414" % LOST_STUB))
     else:
         rom.patch(0x02, 0x2396, ASM("ld [$DB5A], a"), ASM("call $%04X" % LOST_STUB))
-    # 17:4B36, the staff roll's scene: Roll first. Then its own, with a shorter wait on the raft (17:6EF9: 16 frames each). The names of
-    # the staff, blank but with their time, set how long it is ($D00A: which one): after the first come the last 14
+    # The staff roll's scene (17:4B36) runs Roll first, with a shorter wait on the raft (17:6EF9). The invisible staff names
+    # set its length ($D00A): after the first, skip to the last 14
     rom.patch(0x17, 0x3FBB, "00" * 40, ASM("""
         call $27D0
         ld   a, [$%04X]

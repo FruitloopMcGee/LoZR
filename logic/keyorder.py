@@ -1,5 +1,5 @@
-"""Can the player get stuck by using a dungeon's small keys on the wrong doors first? The logic's key counts (FOUND) allow for most
-of that, but some rely on a spare key (Key Cavern's south and west rooms), and patches/nothing.py takes the spare ones away."""
+"""Can Link get stuck by using small keys on the wrong doors first? The logic's key counts (FOUND) mostly prevent it, but a few
+rely on a spare key (Key Cavern), and patches/nothing.py takes the spare ones away."""
 import re
 
 from locations.items import KEYRING_SIZE

@@ -22,7 +22,7 @@ DOORWAYS = [
     (0x258, 0x259, "h", 3, 3, OPEN),
     (0x258, 0x25E, "v", 4, 4, OPEN),
     (0x259, 0x25A, "h", 3, 3, OPEN),
-    # Crossed doors only (ONLY_CROSSED), as CUTS makes them. (0x239 keeps its side of the Cue Ball's door where no other doorway is)
+    # Crossed doors only: made by CUTS. 0x239 keeps its side of the Cue Ball's door where no other doorway is
     (0x232, 0x238, "v", 1, 1, OPEN),
     (0x238, 0x239, "h", 3, 5, OPEN),
     (0x23A, 0x241, "v", 1, 1, OPEN),
@@ -49,12 +49,11 @@ KILL_ROOMS = (0x242, 0x243, 0x245, 0x24B, 0x256, 0x25E)
 # (0x256 shuts in the game, but only its door to 0x24E: that one is a puzzle's here)
 ORIGINAL_KILL_ROOMS = (0x242, 0x243, 0x245)
 WARPS = ((0x23A, 0x000), (0x000, 0x23A), (0x23D, 0x000), (0x000, 0x23D))  # (tests: the two back exits and the ledge outside)
-# Crossed doors: these lead elsewhere, or are a wall. All of them but the one between the dark rooms 0x242 and 0x243 (the way to 0x243's
-# stairs goes on beside it)
+# Crossed doors: these lead elsewhere or become walls. Not the one between the dark rooms 0x242 and 0x243
 MOVES = [doorway[:2] for doorway in DOORWAYS if doorway[:2] != (0x242, 0x243)]
 WALLS = []
-# The game's map of it, and the rooms that stay together: what the hole fillers in 0x250 lead to, the boss's, the ledge from 0x23C into
-# 0x235, the dark ledge from 0x242 into 0x243, Blaino's. The last six: a passage's side-view rooms
+# Blocks: 0x250 with what its hole fillers reach, the boss, the ledge 0x23C-0x235, the dark ledge 0x242-0x243, Blaino.
+# The last six are side-view passages
 LAYOUT = """
     60 61 .. 30 31 .. 62 63
     32 64 65 34 35 66 67 37
@@ -67,8 +66,8 @@ LAYOUT = """
 """
 BLOCKS = [(0x248, 0x249, 0x24A, 0x24F, 0x250, 0x251), (0x230, 0x234, 0x23B), (0x235, 0x23C), (0x242, 0x243), (0x237, 0x23F),
           (0x260, 0x261), (0x262, 0x263), (0x264, 0x265), (0x266, 0x267), (0x268, 0x269), (0x26A, 0x26B)]
-# What closes the other ways between two blocks (walkways, ledges, lava beside a doorway), and new ways instead inside a room, so that
-# Link can leave each part of it: (room, ((x, y, object), ...)). In a crossed dungeon always, whatever is beside the room
+# CUTS: [(room, ((x, y, object), ...))]. Closes the other ways between blocks (walkways, ledges, lava beside a doorway)
+# and opens new ones inside, so Link can leave every part of a room
 CUTS = [
     (0x235, ((4, 6, 0x0D), (4, 7, 0x22))),  # from the ledge to the right part and back
     (0x238, ((9, 5, 0x24), (9, 6, 0x24), (9, 3, 0xF3))),  # the door is higher up: no other doorway is at 5
@@ -97,7 +96,7 @@ CUTS = [
     (0x24B, ((4, 0, 0xF4),)),
     (0x24D, ((1, 5, 0xB0), (1, 6, 0x0D), (0, 7, 0x27), (1, 7, 0xF5), (3, 7, 0x28))),  # (no pit in the doorway)
     (0x24F, ((0, 7, 0x27), (1, 7, 0x22), (2, 7, 0x22), (3, 7, 0x22), (4, 7, 0xF5), (6, 7, 0x22))),
-    # both ledges below are one, and Link can jump off it by the stairs to where the hole filler starts
+    # Both ledges below become one. Link can jump off it by the stairs, to where the hole filler starts
     (0x250, ((5, 6, 0x0D), (9, 6, 0x0F), (6, 7, 0x22), (7, 7, 0x22), (8, 7, 0x22), (9, 7, 0x22))),
     (0x251, ((0, 6, 0x0F), (1, 6, 0x0F), (4, 6, 0x0F), *((x, 7, 0x22) for x in range(9)))),
     (0x255, ((0, 0, 0x25), (1, 0, 0xF4), (3, 0, 0x21))),
@@ -116,9 +115,7 @@ STAIRS = [
     ((0x268, 0x269), (0x25E, DOWN, "D8 Mimic Passageway Spawned"), (0x253, DOWN, "D8 Beamos Hidden Button Room")),
     ((0x26A, 0x26B), (0x248, DOWN, "D8 Staircase Below Three Peahats"), (0x25F, DOWN, "D8 Pots & Pits Room Stairs")),
 ]
-# New stairs (doorrando.Doors.new_stairs): {room: [(x, y, the place in the logic there)]}: free floor in a corner, where nobody has to go. All of a
-# room's at once leave its ways open. Rooms with stairs of the game's own (STAIRS) are here too. Not here: the rooms behind the boss, those with no such floor
-# (pits, lava, pots, cracked floor, the way of a spark, a spike trap or the Cue Ball)
+# New stairs (see logic/doors3.py). Not the rooms behind the boss, nor rooms whose corners have pits, lava, pots or something that moves
 SPOTS = {
     0x231: [(7, 4, "D8 Stairs Above Refill Room")],
     0x235: [(8, 6, "D8 North Refill Room"), (8, 1, "D8 North Refill Room")],
@@ -174,7 +171,7 @@ def cut(c, options, r):
         c.kills[0x25E] = AND(enemy["MIMIC"], OR(COUNT(SWORD, 2), PEGASUS_BOOTS))
     if c.number in c.doors.links:
         return _cutCrossed(c, r, glitched)
-    # places that span rooms: the first name keeps 0x24D with 0x255 left of the pits, 0x235, 0x23A with 0x240 0x241 0x247
+    # Split places that span rooms. The old name keeps 0x24D with 0x255 left of the pits, 0x235, 0x23A with 0x240 0x241 0x247
     zamboni, refill, northwest = "D8 Zamboni Intersection", "D8 North Refill Room", "D8 Northwest Area"
     if hard:
         c.drop(northwest, "0x24C")  # (below)
@@ -256,7 +253,7 @@ def cut(c, options, r):
 
 
 def _cutCrossed(c, r, glitched):
-    """The dungeon in the blocks of rooms it falls into (BLOCKS), with the walls and the new ways of CUTS"""
+    """Crossed doors: the logic split into blocks, as CUTS makes the rooms"""
     enemy, boss = r.enemy_requirements, r.miniboss_requirements
     entrance, zamboni, dodongos, northwest, boss_door = "D8 Entrance", "D8 Zamboni Intersection", "D8 Dodongo Area", "D8 Northwest Area", "Outside Boss Door"
     ledge_c, refill, slime, peahats = "D8 Ledge West of Dodongos", "D8 North Refill Room", "D8 Corridor by Lava Ledge Chest", "D8 Peahat Area"

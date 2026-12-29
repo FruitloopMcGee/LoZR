@@ -1,6 +1,5 @@
-# Enemy sanity (setting enemysanity): the enemies world_setup.enemies picked (worldSetup.py pickEnemies), each a check
-# in the logic: reached where the enemy is (as the pots, bushes and rocks: logic/pots.py) and killed (its enemy
-# requirement; a miniboss's, for a miniboss).
+# Enemy sanity in the logic: the enemies of world_setup.enemies (worldSetup.py pickEnemies).
+# Reached like pots (logic/pots.py), and beaten as its enemy requirement says
 from .requirements import AND, SWORD, POWER_BRACELET, FLIPPERS
 from .location import Location
 from .pots import dungeonRooms, dungeonClear, SPLIT_ROOMS
@@ -49,9 +48,8 @@ def addDungeonEnemies(dungeon_obj, dungeon, enemies, r):
 
 
 def addOverworldEnemies(world, r, enemies, options):
-    # An enemy of the overworld, or of a cave or house: reached from the outside of the entrances
-    # locations/overworldEnemies.py lists (the inside of those locations/enemyList.py CAVE_ENEMIES lists), with what
-    # the way there takes (as the bushes and rocks: logic/pots.py addOverworldSpots), and killed
+    # An enemy of the overworld, or of a cave or house: reached from the entrances listed for it (locations/overworldEnemies.py,
+    # enemyList.py CAVE_ENEMIES), then beaten
     from locations.overworldEnemies import overworldEnemies
     from locations.enemyList import CAVE_ENEMIES
     from entranceInfo import ENTRANCE_INFO

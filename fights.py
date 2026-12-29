@@ -1,23 +1,22 @@
-"""Insane Mode (setting insane, with Crossed doors): ordinary rooms of the dungeons with a boss or a miniboss in them. The room shuts its doors behind
-Link until he has won, once and for all. A boss has an item (a check of its own), a miniboss only opens the doors.
+"""Insane Mode: extra bosses and minibosses in ordinary dungeon rooms. Needs Crossed doors.
 
-Doors.fights (doorrando.py) has them: {room: name}, a number of patches/enemies.py BOSS_ENTITIES or a name of MINIBOSS_ENTITIES. Here is
-which rooms can have one, and which; patches/fights.py puts them in."""
+The doors shut until Link wins, once and for all. A boss holds an item (its own check), a miniboss only opens the doors.
+Doors.fights has the picks: {room: name}, a number of BOSS_ENTITIES or a name of MINIBOSS_ENTITIES (patches/enemies.py).
+This file says which rooms can have which fight. patches/fights.py puts them in the ROM."""
 from locations.items import *
 from patches.enemies import MINIBOSS_ENTITIES
 
 BOSSES = {0: "Moldorm", 1: "Genie", 2: "Slime Eye", 3: "Angler Fish", 4: "Slime Eel", 5: "Facade", 6: "Evil Eagle", 7: "Hot Head", 8: "Hardhit Beetle"}
 MINIBOSSES = [name for name in MINIBOSS_ENTITIES if not name.startswith("NIGHTMARE")]
 NAMES = [*BOSSES, *MINIBOSSES]
-# What beats them, for the item pool of Dungeon chain, which has a sword, powder and a bow or a boomerang anyway (logic/requirements.py has all the ways)
+# What each one needs, for Dungeon chain's item pool. Sword, powder and bow or boomerang are always in it
 TAKES = {1: {POWER_BRACELET: 1}, 2: {PEGASUS_BOOTS: 1}, 3: {FLIPPERS: 1}, 4: {HOOKSHOT: 1}, 5: {BOMB: 1}, 6: {SHIELD: 2}, 7: {MAGIC_ROD: 1},
          "DODONGO": {BOMB: 1}, "SMASHER": {POWER_BRACELET: 1}}
 
-# The rooms that can have a fight: {room: {"floor": (x, y, x, y): the first and the last cell of a rectangle of free floor for it,
-#   "cuts": {tile: "xy xy..."}: what goes for the fight (blocks, pits, statues; patches/fights.py fightRoom), "owl": True: an owl statue is there}}
-# From each doorway, the stairs and the places of new stairs (SPOTS) Link walks to that floor with nothing. So what takes an item in
-# such a room can take less with a fight, never more. Not here: rooms before a boss or with a ledge that goes on in the next room, the Master
-# Stalfos's, those with a vacuum (a way back to the entrance), those where the puzzle needs what the fight takes away, small ones.
+# Rooms that can have a fight. "floor": first and last cell of a free rectangle. "cuts": {tile: "xy xy..."}: what the fight removes.
+# "owl": it has an owl statue.
+# Link can walk to the floor from every doorway and all stairs without items, so a fight never makes a room need more.
+# Left out: rooms before a boss, ledges that go on next door, Master Stalfos, vacuums, small rooms, puzzles that need what the fight removes.
 ROOMS = {
     0x101: {"floor": (2, 1, 6, 4), "cuts": {0x0D: "24 64"}},
     0x103: {"floor": (1, 1, 7, 5), "cuts": {0x0D: "31 61 22 72 15"}, "owl": True},
@@ -166,7 +165,7 @@ ROOMS = {
     0x315: {"floor": (1, 2, 8, 5), "cuts": {0x0D: "43 53 44 54"}},
 }
 
-# The rooms with a place for the stairs to the fish or the eagle, whatever the seed's doors and new stairs are (patches/sidefights.py sideSpot).
+# Rooms with space for the stairs to the fish or the eagle (patches/sidefights.py sideSpot).
 # Not 0x198: its blade traps push Link into a pit on the way
 WITH_STAIRS = (
     0x101, 0x103, 0x104, 0x105, 0x107, 0x10A, 0x10C, 0x10D, 0x10E, 0x10F, 0x112, 0x113, 0x114, 0x115, 0x116, 0x11D, 0x120, 0x121,
@@ -177,14 +176,14 @@ WITH_STAIRS = (
     0x220, 0x221, 0x224, 0x225, 0x22A, 0x23E, 0x240, 0x242, 0x244, 0x247, 0x24C, 0x24E, 0x253, 0x254, 0x255, 0x256, 0x257, 0x259,
     0x25B, 0x302, 0x305, 0x306, 0x307, 0x309, 0x30B, 0x30D, 0x30E, 0x310, 0x311, 0x313, 0x314, 0x315)
 
-# Who fits where: {name: the rooms}. The bosses by their size and what they walk on, the Cue Ball where there is floor all the way round his block
-# (not 0x18D: stairs that lead there set Link down on it)
+# Who only fits in some rooms. Bosses by their size and what they walk on. The Cue Ball needs floor all around his block
+# (not 0x18D: its stairs put Link on that block)
 ONLY_IN = {
     3: WITH_STAIRS, 6: WITH_STAIRS,
     "CUE_BALL": (0x113, 0x135, 0x190, 0x1C3, 0x1C7, 0x1D6, 0x213, 0x309, 0x310, 0x313),
     4: (0x103, 0x105, 0x112, 0x130, 0x153, 0x189, 0x18F, 0x197, 0x19C, 0x19F, 0x1A0, 0x1BD, 0x1C2, 0x1CC, 0x23E, 0x24E),
 }
-# (also where he, or the Smasher's ball, stays out of Link's reach for long: on water, behind a pit or a ledge)
+# Also rooms where he, or the Smasher's ball, would stay out of reach too long
 NOT_IN = {
     0: (0x101, 0x157, 0x158, 0x165, 0x16B, 0x171, 0x173, 0x174, 0x175, 0x179, 0x17B, 0x1CF, 0x1D5, 0x205, 0x206, 0x209, 0x220, 0x221,
         0x241, 0x247, 0x256, 0x257, 0x259),
@@ -224,7 +223,7 @@ def title(name):
 
 
 def pick(rnd, setting, plans):
-    """{room: name} for these dungeons (crossed.Plan, with their doors): a room has an open doorway, or there is none to shut"""
+    """{room: name} for these plans. Only rooms with an open doorway, so there is something to shut"""
     result = {}
     for plan in plans:
         share = SHARES[setting] if setting in SHARES else rnd.uniform(0, MOST)

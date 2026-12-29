@@ -1,5 +1,5 @@
-"""A quick look at a settings string before generating (the web UI shows it under the Randomize button): the settings
-that will be changed, and the ones no seed can be made with, with what to change."""
+"""Checks a settings string before generating, for the text under the web page's Randomize button:
+which settings will be changed, and which can't make a seed."""
 import json
 import random
 
@@ -27,9 +27,8 @@ ROOM = (
 
 
 def poolProblem(settings, tries=1):
-    """Why no item pool can be made with these settings, or None. (Random overworld and dungeon chain: their pool
-    comes from the map or the chain, and the randomizer tries other ones. tries: with door rando or crossed
-    doors, whose rolls have more or fewer small keys: the randomizer tries again too)"""
+    """Why no item pool can be made with these settings, or None. Random overworld and dungeon chain are left to the randomizer.
+    tries: door rando changes the number of keys, so try a few times"""
     if settings.overworld in ("random", "dungeonchain"):
         return None
     if settings.crossdoors:  # (it takes a while to pick: door rando has as many small keys or more, so what fits with it fits here)

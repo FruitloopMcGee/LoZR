@@ -1,7 +1,6 @@
-"""How many checks of a list are done, as "done/checks" (bank banks.CHECK_COUNT): for the map's bar, the dungeon pages and
-the pause screen's compass count (patches/mapbar.py). A check is done when its flag is set; a pot, bush, rock, tree or enemy
-when its bit is (cartridge RAM, patches/bank3e.asm/pots.asm).
-"""
+"""Counts the done checks of a list as "done/checks" (bank banks.CHECK_COUNT), for the map's bar, the dungeon pages and the
+pause screen (patches/mapbar.py). A check is done when its flag is set; a pot, bush, rock, tree or enemy when its bit is
+(patches/bank3e.asm/pots.asm)."""
 from assembler import Assembler
 from patches import banks
 

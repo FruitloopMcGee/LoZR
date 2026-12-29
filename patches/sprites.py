@@ -1,9 +1,7 @@
-"""Room for every entity's sprites. The game has 24 for all of them (wDynamicOAMBuffer): when they are full, the entities
-draw over each other's (flicker, missing parts, no star over a marked enemy).
+"""Room for every entity's sprites. The game has 24 for all of them, and flickers when they run out.
 
-With the LoZR core, what an entity drew goes to the core's extra sprites (command 17) before the next one draws: each has
-all 24. They come and go with the game's own (command 18). The free camera has its own way (patches/freecamera.py
-FlushLast); this is for games without it, and for rooms where it is off. On other emulators all is as in the game."""
+With the LoZR core each entity's sprites move to the core's extra ones (command 17) before the next one draws, so each has all 24.
+The free camera has its own way (patches/freecamera.py FlushLast): this is for games and rooms without it."""
 import binascii
 from assembler import ASM
 from patches import banks

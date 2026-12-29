@@ -1,29 +1,27 @@
-"""Crossed doors between dungeons: the engine. Rooms of one dungeon lie on another's 8x8 map, and belong to that one then.
+"""Crossed doors: the engine that lets one dungeon's rooms sit on another dungeon's map.
 
-hMapId and hMapRoom stay the room's own map and number: its tiles, objects, enemies, events, chest and status go on as they are. The
-dungeon Link is in is hDungeonNow: its keys, map, compass, beak and nightmare key, its map on the pause screen and on the map's pages, its
-song, its name, its place to start again. Without crossed dungeons nothing of this is in the ROM, and hDungeonNow is another name of hMapId.
-Maps are 0-7, and $FF for the Color Dungeon (its rooms: 3xx), in all that is here.
+hMapId and hMapRoom still say which room this is in the game: its tiles, enemies, chest and status.
+hDungeonNow says which dungeon Link is in: keys, map, compass, song, pause screen, where he starts again.
+Without Crossed doors none of this is in the ROM, and hDungeonNow is just hMapId. Maps are 0-7, and $FF for the Color Dungeon.
 
-The game goes from room to room on the 8x8 maps of 14:4220. Here CROSSED_BANK has them, with up to 4 floors for each dungeon: wIndoorRoom, the cell
-Link is in, has the floor in its bits 6 and 7 (the game's own numbers are below 64). No doorway leads from one floor to another, but stairs do.
-  LOWS      a page (256 cells) for each of the game's maps: the low bytes of the seed's rooms
-  ORIGINS   the same shape: the map that the room of each cell is from (NONE: no room there). A scroll takes hMapId from it (14:5897), and so does the status of a
-            room next to Link's (14:5838: two-sided doors, bombed walls, the minimap)
-  LOOKS     by room (1xx, 2xx, 3xx): how it is on the pause screen's map
-  OWNERS    by room (1xx, 2xx, 3xx): the dungeon it is in now, NONE: its own map. Each warp and a loaded game take hDungeonNow from it
-  CELLS     by room, as OWNERS: its cell there (two rooms of a dungeon can have the same low byte, which is all that 00:193E looks for)
-  GAME_MAPS the game's own 8x8 maps (gameLayout: the free camera)
-(patches/slide.py: the other dungeon's tiles and colours in a scroll.)
+wIndoorRoom is Link's cell on the dungeon's map. Bits 6 and 7 are the floor (the game only uses 0-63).
 
-Eagle's Tower has another 8x8 map (TOWER_DOWN) once its top fell: SHADOWS take the places of four rooms. Here the dungeon that has those
-four rooms now has the two maps. Link in one of SHADOWS before that (by the roof): the second one too, or he would come into the room below.
+Tables in CROSSED_BANK:
+  LOWS      per dungeon 256 cells: low byte of the room there
+  ORIGINS   the same, but the map that room is from (NONE: no room). Used by scrolls (14:5897) and by doors and walls that
+            open on both sides (14:5838)
+  LOOKS     per room: its tile on the pause screen's map
+  OWNERS    per room: the dungeon it is in now (NONE: its own). Warps and loaded games set hDungeonNow from it
+  CELLS     per room: its cell. The game's own search (00:193E) only knows the low byte, which can be there twice
+  GAME_MAPS the game's own 8x8 maps, for the free camera
 
-What leads to the entrance (a miniboss's portal, a vacuum, Blaino's punch) leads to that of the dungeon the room is in now. The
-entrance's own portal (19:4279) leads to the miniboss in its dungeon now, once he is beaten: to the last of PORTALS if there are more than
-one, and there is none without any. Each miniboss room keeps its own mark for that (bit 0 of wHasInstrument, by the room's own map).
-The Color Dungeon's entrance has no portal: its miniboss rooms' portals lead there, not back.
-"""
+Eagle's Tower has a second map (TOWER_DOWN) once its top falls: SHADOWS replace four rooms. The dungeon that has those rooms gets it.
+
+Ways to the entrance (portal, vacuum, Blaino's punch) lead to the entrance of the dungeon the room is in now.
+The entrance's portal (19:4279) leads to that dungeon's miniboss once he is beaten: the last of PORTALS if there are several.
+The Color Dungeon's entrance has no portal.
+
+patches/slide.py handles tiles and colors while a room slides in."""
 import assembler
 from assembler import ASM, Assembler
 from patches import banks
@@ -60,17 +58,17 @@ ASM_TOWER = bytes((0xFE, TOWER, 0x28))  # cp $06, jr z
 COLOR_START = 0x19B4     # bank 0: the Color Dungeon's entrance's cell
 
 
-# Colours of its own that a room has (21:51F6, by number): the background's, and the last two of the sprites'. The game loads them on the way in
-# from the rooms beside it (ROOM_PALETTES), and leaves the last ones where nothing shows them: here each room has its own
+# Rooms with colors of their own (21:51F6, by number): background, and the last two sprite palettes.
+# The game loads them from the room next door (ROOM_PALETTES). Here every room brings its own
 BG_SETS = {0x117: 0x01, 0x152: 0x03, 0x17B: 0x0C, 0x181: 0x06, 0x19A: 0x06, 0x19D: 0x06, 0x1A1: 0x05, 0x20E: 0x07, 0x2E8: 0x08, 0x2F8: 0x08}
 SPRITE_SETS = {0x101: 0x02, 0x111: 0x0A, 0x12B: 0x10, 0x185: 0x0E, 0x1CE: 0x12, 0x1FF: 0x0D, 0x213: 0x13, 0x254: 0x0A, 0x2E8: 0x08, 0x2F8: 0x08}
 SPRITES_STAY = (0x101, 0x111, 0x12B, 0x1FF)  # (the game keeps these for the rooms after them)
 MAP_SETS = {0: 0x00, 2: 0x02, 3: 0x0B, 4: 0x04, 5: 0x11, 6: 0x09, 7: 0x0F}  # the ones of the maps (1, the Color Dungeon: not in that list)
 ROOM_PALETTES, ROOM_PALETTES_COUNT = 0x123A, 45  # bank $21: (map, the room Link leaves, the way: right, left, up, down, or 4: a warp to it, $80 | the
-#   number, + $40: only the sprites). For crossed dungeons they are in CROSSED_BANK, but those for a warp (the game loads these at once)
+# number, + $40: only the sprites). Crossed dungeons have them in CROSSED_BANK, except those for a warp
 MORE_PALETTES = 0x5400
 COLOR_ROOMS = 0x7200     # the rooms of the Color Dungeon with a palette of their own: (low byte, where it goes: $DCxx, its 8 bytes), $FF
-# bank $36: which one, by room (0: none), the same for the last sprites' palette (BOSS_SPRITES: the last two), and the addresses of those
+# bank $36, per room: which background set, which sprite set (BOSS_SPRITES: the last two), and where those are
 COLOR_ROOM_SETS, COLOR_ROOM_SPRITES, COLOR_SETS, BOSS_SPRITES, BOSS_COLORS = 0x2D11, 0x2D27, 0x2D3B, 0x80, 0x2D01
 
 
@@ -95,8 +93,8 @@ def towerDown(layout):
 
 
 def gameRooms(lows, map_nr):
-    """The full numbers of an 8x8 map's low bytes, 0: none. (The Color Dungeon has a room 0x300, its boss's, and patches/enemies.py puts $FF
-    where it has none)"""
+    """The full room numbers of an 8x8 map, 0: none. The Color Dungeon has a real room 0x300 (its boss),
+    and patches/enemies.py puts $FF where it has none"""
     rooms = [pageOf(map_nr) | low if low and (map_nr != COLOR or low != 0xFF) else 0 for low in lows]
     if map_nr == COLOR:
         rooms[COLOR_BOSS_CELL] = 0x300
@@ -104,7 +102,7 @@ def gameRooms(lows, map_nr):
 
 
 def crossedLayouts(doors):
-    """{map: the 64 cells of each of its floors (full room numbers, 0: none)} of the dungeons that share rooms, from doorrando.Doors; {}: none do"""
+    """{map: its cells, 64 a floor, as full room numbers (0: none)} from doorrando.Doors, or {} without Crossed doors"""
     return {dungeon - 1 & 0xFF: layout for dungeon, layout in (doors.layouts if doors else {}).items()}
 
 
@@ -148,7 +146,7 @@ PALETTES    := $%04X
 NONE        := $%02X
 COLOR_ROOMS := $%04X
 """ % (CELL_MAP, RECENT_PAGES, LOWS, ORIGINS - LOWS >> 8, LOOKS, NO_ROOM, OWNERS, ENTRANCES, PORTALS, MORE_PALETTES, NONE, COLOR_ROOMS) + """
-; (and COLOR_LAYOUT, TOWER_DOWN, TOWER_IS: the dungeon that has Eagle's Tower's top, TOWER_MAP: Eagle's Tower, if its rooms are here: addCrossed)
+; addCrossed sets COLOR_LAYOUT, TOWER_DOWN, TOWER_IS (the dungeon with the tower's top), TOWER_MAP (Eagle's Tower)
     jp   SetDungeon             ; +0
     jp   CellMap                ; +3
     jp   EnterRoom              ; +6
@@ -190,8 +188,8 @@ RoomPalettes:
     inc  hl
     jr   .next
 
-; A warp into the Color Dungeon took its palettes. The game has another last one for some rooms (36:6D4D), but takes the usual one after that
-; (there are no warps to them): the holes in 0x307 that should be blue were orange
+; Color Dungeon after a warp: load the room's own last palette (36:6D4D).
+; The game never warps to these rooms and would keep the usual one, so 0x307's blue holes were orange
 ColorRoom:
     ld   hl, COLOR_ROOMS
 .next:
@@ -242,7 +240,7 @@ FindCell:
     ld   e, [hl]
     ret
 
-; Where the portal in this room leads -> d: map, e: room. d = $FE: it is not there yet
+; Where this room's portal leads -> d: map, e: room. d = $FE: no portal yet
 FindPortal:
     ld   d, $FE
     ld   hl, PORTALS
@@ -308,7 +306,7 @@ PortalWarp:
     ld   [hl], $28
     ret
 
-; hDungeonNow for the room Link goes to by a warp (hMapId, hMapRoom). Carry: a room of OWNERS (hl: its place)
+; Set hDungeonNow for the room Link warps to. Carry: it is in OWNERS (hl: where)
 SetDungeon:
     ldh  a, [hMapId]
     ld   h, HIGH(OWNERS)
@@ -371,7 +369,7 @@ Down:
     and  $04
     ret
 
-; de: a cell of the dungeon Link is in (wIndoorRoom) -> e: its room, d: 0, a and [CELL_MAP]: the map this is from. Keeps bc
+; de: a cell -> e: its room, d: 0, a and [CELL_MAP]: the map it is from. Keeps bc
 CellMap:
     call LayoutPage
     ld   l, e
@@ -424,8 +422,8 @@ Minimap:
     jr   nz, .next
     ret
 
-; The pause screen's map is on the screen. de: its arrow at the entrance: not here on another floor, or in side view. And the number of the
-; floor, if there are more: the game's own tiles (1F, 2F... of Eagle's Tower)
+; On the pause screen's map: hide the entrance arrow (de) in side view and on other floors, and show the floor
+; if there are several, with the game's own 1F, 2F... tiles
 FloorName:
     ldh  a, [$FFF9]             ; hIsSideScrolling
     ld   l, a
@@ -453,14 +451,14 @@ FloorName:
     ld   [FLOOR_TILE], a
     ret
 
-; As CellMap, and Link goes to that room (14:58CE: a scroll, or the game loads the room a warp leads to)
+; Like CellMap, and Link goes to that room (14:58CE)
 EnterRoom:
     call CellMap
     ldh  [hMapId], a
     ret
 
-; As 01:5F02. The game remembers which enemies are beaten in the last 6 rooms by the room's low byte (wEntitiesClearedRooms), and a
-; dungeon has rooms with the same one now: RECENT_PAGES tells them apart
+; Replaces 01:5F02. The game remembers beaten enemies of the last 6 rooms by low byte (wEntitiesClearedRooms).
+; Two rooms here can share one, so RECENT_PAGES tells them apart
 RecentRoom:
     ld   d, $00                 ; the high byte of the room's number
     ld   a, [$DBA5]             ; wIsIndoor
@@ -536,7 +534,7 @@ def _stub(rom, bank_nr, addr, code):
 
 
 def addCrossed(rom, layouts):
-    """layouts: {map: the 64 cells of the 8x8 map of each floor, full room numbers (0: none)}, for all the dungeons that share rooms"""
+    """layouts: {map: its cells, 64 a floor, as full room numbers (0: none)}"""
     import patches.controls
     import patches.freecamera
     patches.freecamera.expandRom(rom)
@@ -568,8 +566,8 @@ def addCrossed(rom, layouts):
             (0x14, 0x4E61)):  # Manbo's Mambo
         rom.patch(bank_nr, addr & 0x3FFF, "F0F7", "F0%02X" % (DUNGEON_NOW & 0xFF))
 
-    # Face Shrine: up from 0x1BD leads into 0x1CC, two rooms further down, in the game. Here that is a doorway like any other (logic/doors6.py).
-    # And the cell $41 (of a second floor) is not the overworld's room $41 (02:7A8E, the Mysterious Forest)
+    # Face Shrine: the game jumps two rooms when Link goes up from 0x1BD. Here it is a normal doorway (logic/doors6.py).
+    # Also, cell $41 on a second floor must not count as the overworld's room $41 (02:7A8E)
     rom.patch(0x02, 0x3A53, 0x3A67, ASM("""
         ld   a, [hl]            ; IndoorRoomIncrement
         ld   hl, $DBAE          ; wIndoorRoom
@@ -578,7 +576,7 @@ def addCrossed(rom, layouts):
         jp   $7AA5
     """), fill_nop=True)
 
-    # The room of a cell on the map of the dungeon Link is in: the game does this twice, 14:5838 (the status of the room of a cell) and 14:5897 (a scroll)
+    # Find the room of a cell. The game does it twice: 14:5838 (a room's status) and 14:5897 (a scroll)
     rom.patch(0x14, 0x1838, 0x1866, ASM("""
         call $589F
         ret  c
@@ -642,7 +640,7 @@ def addCrossed(rom, layouts):
     """ % (floor_name, CROSSED_BANK))
     rom.patch(0x01, 0x2E11, "F0F9A7280236 7F".replace(" ", ""), ASM("ld d, h\nld e, l\njp $%04X" % ARROW_STUB), fill_nop=True)
 
-    # A warp: hDungeonNow, and the room's cell on its map instead of the search for it (00:1910, in bank $14)
+    # A warp sets hDungeonNow and looks up the cell, instead of the game's search (00:1910)
     _stub(rom, 0x14, STUB_14B, """
         push bc
         ld   hl, $%04X
@@ -666,7 +664,7 @@ def addCrossed(rom, layouts):
         jp   $3FF5
     """ % (find_cell, CROSSED_BANK))
     rom.patch(0x00, 0x1910, ASM("ldh a, [hMapId]\nswap a\nld e, a\nld d, $00"), ASM("call $%04X" % STUB_14B), fill_nop=True)
-    # A cell (de) -> e: its room, d: 0, [CELL_MAP]: the map it is from. And the same as Link goes to it (+ enter)
+    # de: a cell -> e: its room, d: 0, [CELL_MAP]: the map it is from. + enter: Link goes there, too
     _stub(rom, 0x14, STUB_14, """
         ld   hl, $%04X
         jr   go
@@ -726,7 +724,7 @@ def addCrossed(rom, layouts):
         ld   a, $%02X
         jp   $3FF5
     """ % (recent_room, CROSSED_BANK), 0x5F02), fill_nop=True)
-    # The Color Dungeon: a warp loads one set of tiles for all of its rooms, as the game only has one to its entrance. The room's own instead
+    # Color Dungeon: a warp loads the room's own tiles. The game always loads those of its entrance
     _stub(rom, 0x00, STUB_0, """
         ld   a, $20
         ld   [$2100], a
@@ -765,8 +763,7 @@ def addCrossed(rom, layouts):
         ret
     """)
     rom.patch(0x07, 0x2035, "F0F6EA6FDBF0EEEA70DBF0EFEA71DB", ASM("call $%04X" % STUB_7), fill_nop=True)
-    # A scroll into a room with switch blocks draws them again. 0x139 in Bottle Grotto also has a button, and then the game does not (wRoomSwitchableObject
-    # is the last of the two): the rooms beside it in the game have the same tiles
+    # Redraw the switch blocks when Link scrolls into 0x139. It also has a button, and then the game skips the blocks
     _stub(rom, 0x02, STUB_2, """
         ld   a, [$D6FA]
         cp   $02
@@ -814,7 +811,7 @@ def _colorSet(rom, number):
 
 
 def colorRoom(rom, room, background, sprites):
-    """The Color Dungeon's palettes for one of its rooms (36:6D4D): the last of its 8 background ones, or of the 2 sprites' ones, can be another"""
+    """Puts in the Color Dungeon room's own last palette (36:6D4D), for the background or the sprites"""
     if rom.banks[0x36][COLOR_ROOM_SETS + (room & 0xFF)]:
         background[-1] = _colorSet(rom, rom.banks[0x36][COLOR_ROOM_SETS + (room & 0xFF)])
     elif room & 0xFF < 0x14:  # (the list ends there: the last two rooms have none)
@@ -826,8 +823,8 @@ def colorRoom(rom, room, background, sprites):
 
 
 def _setPalettes(rom, layouts, room_palettes, color_room):
-    """ROOM_PALETTES for the rooms that are beside each other in the game and still are, and for a warp to each. (Those that a doorway joins:
-    patches/slide.py)"""
+    """Fills ROOM_PALETTES for rooms that still have their neighbor from the game, and for warps.
+    patches/slide.py has those of the other doorways"""
     table, free = [], []
     for at in range(ROOM_PALETTES, ROOM_PALETTES + ROOM_PALETTES_COUNT * 4, 4):
         if rom.banks[0x21][at] in layouts:

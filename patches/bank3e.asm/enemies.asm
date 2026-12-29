@@ -1,10 +1,7 @@
-; Enemy sanity (patches/enemydrops.py): an enemy with a check drops its item when killed; it glows and has a marker
-; while it holds it.
-; Their table and code are in ENEMY_BANK; the item and its taken bit are a pot's (patches/pots.py).
+; Enemy sanity (patches/enemydrops.py): the calls into its bank, ENEMY_BANK.
 
-; rst 8 $2C, from DidKillEnemy (00:3F50) in place of the call of the drop handler; bc: the enemy. A check it holds
-; comes out (EnemyDrop, patches/lostchecks.py: and nothing else drops); a miniboss whose check was taken drops a heart or
-; rupees. Then the drop handler (03:55CF, or bingo's 0D:7000 first: patches/bingo.py)
+; rst 8 $2C, from DidKillEnemy (00:3F50). bc: the enemy. If it holds a check, that comes out and nothing else
+; (EnemyDrop, patches/lostchecks.py). Then the drop handler (03:55CF, or bingo's 0D:7000 first)
 EnemyKilled:
     ld   a, $03
     ld   [$C113], a             ; wEnemyWasKilled (as the code did)
@@ -22,8 +19,7 @@ EnemyKilled:
     ld   [$DE04], a
     jp   $0BD7
 
-; rst 8 $3F: the slot of entity bc is empty after its turn (patches/lostchecks.py): a check it still held comes out. Keeps bc
-; (the entity loop's)
+; rst 8 $3F: entity bc is gone after its turn: a check it still held comes out (patches/lostchecks.py). Keeps bc
 EntityGone:
 #IF POT_CHECKS
     push bc
@@ -56,8 +52,7 @@ LostChecks:
     ret
 #ENDIF
 
-; rst 8 $41: a hit turns enemy bc into a fairy (magic powder, the boomerang; 03:7295 in place of the call of ConfigureNewEntity,
-; 03:485B): its check comes out first
+; rst 8 $41: a hit turns enemy bc into a fairy (03:7295): its check comes out first
 EnemyTurned:
 #IF ENEMY_CHECKS
     push bc
@@ -104,9 +99,8 @@ EnemyRoom:
 #ENDIF
     ret
 
-; rst 8 $2D, from the end of the sprite renderers (00:3C63, 00:3D43: callsb func_015_795D); c: the entity, its
-; sprites from wOAMNextAvailableSlot on, b: the low byte of the renderer's end (patches/enemydrops.py). EnemyDraw in
-; ENEMY_BANK (a marked enemy's glow and marker; e: that end), then func_015_795D
+; rst 8 $2D, from the end of the sprite renderers (00:3C63, 00:3D43). c: the entity, b: low byte of the renderer's end.
+; Calls EnemyDraw in ENEMY_BANK (glow and marker), then the game's func_015_795D
 EnemyDraw:
     ld   e, b
     ld   b, $00

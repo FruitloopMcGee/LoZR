@@ -1,8 +1,7 @@
-"""Which of the extra ROM banks ($40-$FF: patches/freecamera.py expandRom makes the ROM 4 MB) each feature owns.
+"""Which extra ROM bank ($40-$FF) belongs to which feature.
 
-Each feature keeps its code and data in a bank of its own, so two features never write over each other. The game's
-crowded banks ($00, $02, $3E) only get the few bytes that jump there. A new feature takes a free bank from this list.
-"""
+Every feature keeps its code and data in its own bank, so two features never overwrite each other. The game's full banks
+($00, $02, $3E) only get a few bytes that jump there. A new feature takes a free bank from this list."""
 
 CAMERA = 0x40           # patches/freecamera.py: the camera's code
 CAMERA_MAPS = 0x41      # to CAMERA_MAPS_END - 1: each room's tiles, attributes and objects

@@ -1,5 +1,4 @@
-; Bank $3E, $7620-$77FF (free: after the multiworld flags at $7300-$7616, before the dropped key types at $7800):
-; code moved out of the main section (which has room again: it ends at about $5700 of $6F00)
+; Bank $3E, $7620-$77FF: code that did not fit into the main section
 #INCLUDE "bosssouls.asm"
 #INCLUDE "goalmix.asm"
 
@@ -8,9 +7,8 @@ WarpLog:
         ld   hl, $4000
         ld   a, WARP_LOG_BANK
 FarBank:
-        ; call hl in bank a, then back to bank $3E (FarCall37's FARCALL_BANK part, bank 0 $3FF5): a feature's code in
-        ; its own bank (patches/banks.py). bc goes there; bc, de and hl come back as that code leaves them (VfxEnd
-        ; gives the effect loop its slot back in bc). A caller whose bc must stay saves it (ItemNameFar)
+        ; Call hl in bank a (a feature's own bank, patches/banks.py), then back to bank $3E.
+        ; bc goes in; bc, de and hl come back as that code leaves them. Callers that need bc save it (ItemNameFar)
         ld   e, a
         ld   a, $3E
         push af

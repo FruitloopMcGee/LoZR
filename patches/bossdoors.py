@@ -1,16 +1,13 @@
-"""The doors that ask for more than a small key.
+"""Doors that need more than a small key.
 
-Boss souls: the door before a dungeon's boss shows who is in there (the boss of this seed), and opens with that boss's soul. It is the
-game's own boss door (object 0xF8, 0xA4 0xA5 in the room), so it asks for the nightmare key too, unless the nightmare door is another one.
+Boss souls: the boss door shows the boss's face and needs his soul. It is the game's own boss door (object 0xF8), so it needs
+the nightmare key too, unless the nightmare door is somewhere else.
 
-Door rando: the nightmare door can be any doorway (doorrando.py _pickNightmare). In the room's data it is a locked door (0xEC-0xEF: the game
-keeps it open for good, on both sides). As the room is loaded (01:6CCE, the end of LoadRoom) its two tiles become others, which look like the
-game's boss door, turned to their side, and walking into them asks for the nightmare key. The door before the boss is an open one then, or
-the soul's.
+Door rando: any doorway can be the nightmare door (doorrando.py _pickNightmare). In the room data it is a locked door
+(0xEC-0xEF), so the game keeps it open for good. When the room loads (01:6CCE) its two tiles turn into a boss door.
+The door before the boss is then open, or needs just the soul.
 
-The faces and the doors are tiles in VRAM bank 1, loaded with each dungeon's own ones (00:2C9A). With the LoZR core each boss has its colors
-(patches/tilecolors.py). Other emulators show the faces in the colors that the game's boss doors have.
-"""
+Faces and doors are tiles in VRAM bank 1 (00:2C9A). With the LoZR core each boss has his own colors (patches/tilecolors.py)."""
 import binascii
 
 from assembler import ASM, Assembler
@@ -19,10 +16,11 @@ from utils import formatText
 
 BANK = banks.BOSS_DOORS
 CODE, ITEMS, SECONDS, BOSSES, FACES, DOORS, ROOMS, TEXTS = 0x4000, 0x4280, 0x42F0, 0x4300, 0x4400, 0x4600, 0x4700, 0x4800
-# ITEMS: what 2C:47C0 has. BOSSES: by dungeon (hDungeonNow), 8 bytes: its boss, what the door before him takes (SOUL | NIGHTMARE), the address of
-# the boss's FACES (4 tiles), of its nightmare door's DOORS (4 tiles for each of the two sides; high byte 0: it has none).
-# ROOMS: the rooms with a nightmare door, 5 bytes each: map, room, the side of the room (0-3: top, bottom, left, right), the cell where it
-# starts, the first of its two objects; $FE ends it. SECONDS: by side, the second one. TEXTS: by boss, 0x80 each: the soul is missing; the nightmare key too
+# ITEMS: what 2C:47C0 has.
+# BOSSES, 8 bytes per dungeon: its boss, what his door takes (SOUL | NIGHTMARE), address of his FACES (4 tiles),
+#   address of its nightmare door's DOORS (4 tiles a side; high byte 0: none)
+# ROOMS, 5 bytes per nightmare door: map, room, side (0-3: top, bottom, left, right), cell, first object. $FE ends it
+# SECONDS: the second object, by side. TEXTS, 0x80 per boss: the soul is missing; the nightmare key too
 SOUL, NIGHTMARE = 1, 2
 FACE_TILES = (0x5C, 0x5D, 0x5E, 0x5F)  # VRAM bank 1, $95C0-$95FF: nothing else uses them (the map's bar ends at 0x5B, its small map starts at 0x60)
 DOOR_TILES = 0x74                   # and $9740-$97BF: 4 for a door at the top or the left, 4 for the other side (the small map ends at 0x72)
@@ -191,8 +189,8 @@ VDOORS := $%04X
     jp   TryDoor                ; +3
     jp   LoadRoom               ; +6
 
-; Link walks into a door ([$FFE4]: $90-$93 locked, $94-$97 a shutter, $98 the boss's). -> e: 0: it opens, 1: it does not, else the text to show. d: how
-; far the door is already as it opens (wDBAC): the nightmare door is not seen half open, the game would show a locked one
+; Link walks into a door ([$FFE4]: $90-$93 locked, $94-$97 shutter, $98 boss). -> e: 0: opens, 1: stays shut, else a text.
+; d: how far open it starts (wDBAC). The nightmare door skips the half open look, which the game draws as a locked door
 TryDoor:
     ld   d, $00
     ldh  a, [$FFE4]             ; hMultiPurposeD
@@ -363,7 +361,7 @@ LoadRoom:
     ld   [de], a
     ret
 
-; A map's tiles get loaded (the screen is off): the ones that were loaded here (00:2C9A), and the face for this dungeon's door
+; A map's tiles load while the screen is off: the usual ones (00:2C9A), then the face for this dungeon
 LoadTiles:
     ld   hl, ITEMS
     ld   de, $DCC0              ; wAnimatedScrollingTilesStorage
@@ -400,7 +398,7 @@ LoadTiles:
 
 
 def _turned(rom):
-    """The game's boss door as 16x16 pixels, by side: as it is, upside down, turned to the left, to the right"""
+    """The game's boss door as 16x16 pixels, turned to each side"""
     data = rom.banks[0x2D][0x1000:0x1040]
     top = ["".join(str(sum((data[(y // 8 * 2 + x // 8) * 16 + y % 8 * 2 + bit] >> 7 - x % 8 & 1) << bit for bit in (0, 1))) for x in range(16)) for y in range(16)]
     left = ["".join(top[x][15 - y] for x in range(16)) for y in range(16)]
@@ -470,7 +468,7 @@ def addBossDoors(rom, boss_mapping, souls, doors, keys=True):
             assert len(text) <= 0x5E  # ($C0A0-$C0FD)
             _put(rom, BANK, TEXTS + number * 0x100 + at, text)
 
-    # Link at a door ([$FFE4]: $90 and on): TryDoor. (Bank 2 is full: all of it is where the game's code for this was)
+    # Call TryDoor when Link is at a door. Bank 2 is full, so all of this replaces the game's code for it
     rom.patch(0x02, 0x3119, "F0E4FE94300DFAD0DBA7CA77723DEAD0DB181BFE982809FA8EC1A72811C37772FACFDBA720083E07CDFE74C37772" "F0E4D690EA89C1AFEAACDB3C", ASM("""
         push bc
         call far
@@ -556,7 +554,7 @@ def addBossDoors(rom, boss_mapping, souls, doors, keys=True):
 
 
 def roomDoor(rom, room):
-    """{the cell (x + y * 10) of the room: (the locked door's object, the nightmare door's)}, for what reads the rooms' data (patches/freecamera.py)"""
+    """{cell (x + y * 10): (locked door's object, nightmare door's)}, for code that reads room data (patches/freecamera.py)"""
     if len(rom.banks) <= BANK or not any(rom.banks[BANK][ROOMS - 0x4000:ROOMS - 0x4000 + 5]):
         return {}
     data = rom.banks[BANK][ROOMS - 0x4000:]

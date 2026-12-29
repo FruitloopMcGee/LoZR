@@ -1,21 +1,19 @@
-"""Insane Mode: the Angler Fish and the Evil Eagle as extra bosses (doorrando.Doors.fights: {room: 3 or 6}), in any number of rooms.
+"""Insane Mode: the Angler Fish (3) and the Evil Eagle (6) as extra bosses.
 
-They live in side view, and the game has each of those rooms once (SIDE_ROOMS). All fights share them: stairs in the fight's room lead there
-(patches/stairs.py: they are not in the room's data), and the way back leads to the room Link came from. What tells the fights apart needs no
-memory of its own: hDungeonNow and wIndoorRoom (Link's cell on that dungeon's map) stay those of the fight's room while he is in the side view.
-So its keys, its map with his place on it, its song and where he starts again are right too. The side view of a dungeon's own fish or eagle
-has a cell that is no fight's: for that one nothing changes.
+They need side view, and the game has each of those rooms only once (SIDE_ROOMS). So all fights share them: stairs in the
+fight's room lead there (patches/stairs.py), and the way back leads to the room Link came from.
+hDungeonNow and wIndoorRoom stay those of the fight's room meanwhile. That tells the fights apart, and keeps keys, map and song right.
+The dungeons' own fish and eagle work as always.
 
-SIDE bank: the code at $4000, SIDES: 9 bytes each: the fight's dungeon (hDungeonNow) and cell, 3 or 6, its room's map, the room, where Link
-comes back to (x, y), its check's number (patches/pots.py: 2 bytes); $FE ends it. A fight is won once its item is taken: the check's bit.
+SIDE bank: code at $4000. SIDES, 9 bytes each: dungeon, cell, 3 or 6, the room's map and number, Link's x and y on the way back,
+the check's number (2 bytes, patches/pots.py). $FE ends it. A fight is won once its item is taken.
 
-The code is called from:
-  SideFind    14:7F5A (patches/crossed.py): a warp is taken: the dungeon and the cell Link is in
-  SideEnter   14:5897: a side-view room is about to load: which one
-  SideLoaded  01:7FB0 (patches/stairs.py): a room has loaded: the way back, is the boss there
-  SideFrame   02:6240 (patches/doors.py): each frame, before patches/bossfights.py's: the fight's room is shut until it is won
-  SideDrop    bank 5: the fish or the eagle is beaten: the item instead of the heart container
-"""
+Where the code is called from:
+  SideFind    14:7F5A (patches/crossed.py): Link takes a warp
+  SideEnter   14:5897: a side-view room is about to load
+  SideLoaded  01:7FB0 (patches/stairs.py): a room has loaded
+  SideFrame   02:6240 (patches/doors.py): each frame, keeps the fight's room shut
+  SideDrop    bank 5: the boss is beaten, drop the item"""
 from assembler import ASM, Assembler
 from locations.enemyList import ENEMY_TYPES
 from locations.pot import POT_BANK
@@ -39,7 +37,7 @@ SIDE_ASM = """
     jp   SideFrame              ; +9
     jp   SideDrop               ; +12
 
-; e: a cell. hl: the fight there in the dungeon Link is in, its third byte. d: which boss, 0: no fight
+; e: a cell -> hl: that fight in Link's dungeon (its third byte), d: which boss, 0: no fight
 FindSide:
     ld   hl, SIDES
 .next:
@@ -145,7 +143,7 @@ Won:
     pop  de
     ret
 
-; A warp is taken (hMapId, hMapRoom: where to). e: Link's cell there, $FF: as the game finds it (patches/crossed.py FindCell)
+; Link takes a warp to hMapId, hMapRoom -> e: his cell there, $FF: let the game find it
 SideFind:
     call WhichSide
     and  a
@@ -164,8 +162,8 @@ SideFind:
     ld   a, CROSSED_BANK
     jp   $3FF5
 
-; A side-view room is about to load. d: 1: hMapRoom is it, 0: as the game does. By a warp hMapRoom is the room already. When Link climbs or falls into
-; the other one wIndoorRoom has moved a cell
+; A side-view room is about to load -> d: 1: hMapRoom is right, 0: let the game decide.
+; When Link climbs or falls into the other room, wIndoorRoom has already moved a cell
 SideEnter:
     call WhichSide
     and  a
@@ -261,8 +259,7 @@ SideLoaded:
     ldh  [hRoomStatus], a
     ret
 
-; Each frame, before the room's event. The fight's room shuts once Link is in, and its event waits, until the fight is won
-; (then he comes from the side view and the room loads again)
+; Each frame, before the room's event: shut the fight's room once Link is in, and hold its event back until he has won
 SideFrame:
     ld   a, [$DBAE]
     ld   e, a
@@ -319,7 +316,7 @@ SideFrame:
     ldh  [hNoiseSfx], a
     jr   .game
 
-; bc: the beaten fish or eagle. d: 0: he is the dungeon's own (a heart container). Else he is gone, and his item lies there
+; bc: the beaten boss -> d: 0: the dungeon's own (heart container), else he is gone and his item lies there
 SideDrop:
     ld   a, [$DBAE]
     ld   e, a
@@ -424,8 +421,7 @@ def _fronts(doors, room):
 
 
 def sideSpot(rom, doors, room):
-    """(x, y): where the stairs to the side view go: on the floor, not before a doorway, a chest or other stairs, and Link still gets by to
-    everywhere. None: the room has no such place"""
+    """(x, y) for the stairs: free floor that blocks no doorway, chest or way through. None: no such place"""
     tiles, physics = RoomEditor(rom, room).getTileArray(), _physics(rom, room)
     entities = RoomEditor(rom, room).entities
     solid = {tuple(entity[:2]) for entity in entities if entity[2] in SOLID}
@@ -477,7 +473,7 @@ def sideStairs(fights, spots):
 
 
 def _farCall(rom, bank_nr, addr, far, end):
-    """A stub's far call (ld hl, address; ..., ld a, bank; jp $3FF5) goes elsewhere: far (bank, address). What it was"""
+    """Points a stub's far call to far (bank, address). Returns where it went before"""
     bank, end = rom.banks[bank_nr], end - 0x4000
     jump = bank.index(b"\xC3\xF5\x3F", addr - 0x4000, end)
     at = bank.rindex(b"\x21", addr - 0x4000, jump - 4) if bank[jump - 5] != 0x21 else jump - 5

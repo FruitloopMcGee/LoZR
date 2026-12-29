@@ -1,13 +1,10 @@
-"""Trees and the Pegasus Boots. The crash into something solid (02:74FB) also calls TreeRammed (rst 8 $46,
-patches/bank3e.asm/pots.asm), which calls TreeRam here. What was in the tree in front of Link comes out and flies to him as it
-falls (TreeFall), so it lands on him from every side, never in water or behind the tree:
-- what the game hides there (a seashell, a fairy, bombs: in all games). The game lets it fall only from some sides, and away from
-  Link.
-- the check of a tree (setting treesanity, the trees of locations/overworldTrees.py): its item and its taken bit are a spot's
-  (patches/pots.py: the same numbering). It replaces what the game hid in the same tree.
-A tree with the color of a check (patches/spotcolors.py; one with a seashell too) loses it slowly from the ram on (Fades: the
-LoZR core blends its tiles, command 16). Once Link has the item (PotPick) TreeRedraw draws it without the color, which no one sees.
-Only with the real boots, as bombable walls: pseudo boots run without them."""
+"""Trees and the Pegasus Boots: what is in a tree flies to Link when he rams it, from any side.
+
+The crash (02:74FB) calls TreeRammed (rst 8 $46, patches/bank3e.asm/pots.asm), which calls TreeRam here.
+- Things the game hides (seashell, fairy, bombs), in every seed. The game only drops them from some sides
+- Tree checks (setting treesanity, locations/overworldTrees.py). They work like pots (patches/pots.py) and replace a hidden thing
+A colored tree (patches/spotcolors.py) slowly loses its color from then on (Fades; the LoZR core blends it).
+Pseudo boots don't count, as with bombable walls."""
 import binascii
 import assembler
 from assembler import ASM
@@ -24,8 +21,7 @@ FALL = 0xCE75       # frames left for a check's item to get to Link (0: none; pa
                     # game hid there: frames, its entity type; and TreeFall's: the type it looks for
 
 def seashellTrees(item_list):
-    """The two trees with a seashell, as spots: colored like the others while it is there. Their index: the address of the
-    room's status, whose bit 4 tells"""
+    """The two seashell trees, to color them like the others. Index: the address of the room's status (bit 4: taken)"""
     from locations.overworldTrees import SEASHELL_TREES
     checks = {item.nameId for item in item_list}
     return [(room, x, y, 0xD800 + room, None, "tree") for room, x, y in SEASHELL_TREES if "0x%03X" % room in checks]
@@ -153,7 +149,7 @@ def addTrees(rom, pots, camera):
 #ENDIF
 
     Hidden:
-        ; b, c: a place in the room: what the game hid in the tree there comes out (as 03:626B, from any side). Keeps bc
+        ; b, c: a place in the room: whatever the game hid in the tree there comes out (as 03:626B). Keeps bc
         ld   e, $0F
         ld   d, $00
     hiddenSlot:
@@ -454,7 +450,7 @@ def addTrees(rom, pots, camera):
         scf
         ret
     InRoom:
-        ; a: where Link is, for the item: a seashell stays in its room (its flag is the room's): at least d, less than d + h
+        ; a: where Link is, kept from d to d + h - 1. A seashell must stay in its room, whose flag it uses
         ld   c, a
         ld   a, [$%(fall)04X + 5]
         cp   $3D
@@ -641,7 +637,7 @@ def addTrees(rom, pots, camera):
 
 #IF TREE_REDRAW
     StartFade:
-        ; bc: a spot's index: its tree loses its color from now on -> carry: it does (or did already), z: it is no tree's
+        ; bc: a spot's index: start the tree's fade -> carry: it fades (or did already), z: not a tree
         call FadeOf
         ret  c
         ld   hl, Trees              ; its first tile: the top left one
