@@ -55,6 +55,7 @@ STAIRS_NEW = 0xCA       # patches/stairs.py: stairs the game does not have (Cros
 BOSS_DOORS = 0xCB       # patches/bossdoors.py: the doors that ask for a boss soul or a nightmare key
 BOSSES = 0xCC           # patches/bossfights.py: big bosses in ordinary rooms (Insane Mode)
 SIDE_FIGHTS = 0xCE      # patches/sidefights.py: the fish and the eagle as extra bosses (Insane Mode)
+WORLD_MAP = 0xCD        # patches/worldmap.py: the world map's picture of worlds that are not Koholint
 # ($CD, $CF-$FF are free: a new feature takes the next one)
 
 _owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_ROOM_BG3, CAMERA_ROOMS, CAMERA_SHEETS, CAMERA_NEEDS, CAMERA_TABLES, TILE_COLORS, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
