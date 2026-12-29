@@ -30,6 +30,7 @@ class Randomizer:
     def __init__(self, args: argparse.Namespace, settings: Settings, *, seed: Optional[bytes] = None, attempt: int = 0) -> None:
         self.seed = seed
         self.plan = None
+        tries = attempt
         if self.seed is None:
             self.seed = os.urandom(16)
             attempt = 0
@@ -74,7 +75,7 @@ class Randomizer:
                     sum(type(ii).__name__ == "Instrument" for ii in self.__logic.iteminfo_list) < world_setup.goal_count:
                 print("Generated map has too few dungeons for the goal, trying another one")
                 continue
-            if settings.entranceshuffle not in ("split", "mixed", "wild", "chaos", "insane", "madness") or len(self.__logic.iteminfo_list) == sum(itempool.ItemPool(self.__logic, settings, self.rnd, self.plan != None).toDict().values()):
+            if settings.entranceshuffle not in ("split", "mixed", "wild", "chaos", "insane", "madness") or len(self.__logic.iteminfo_list) == sum(self.__itemPool(settings, tries).values()):
                 break
         if settings.logic == "casual" and world_setup.shop_prices and not self.plan:
             self.__fitPrices(settings, world_setup)
@@ -99,7 +100,7 @@ class Randomizer:
             item_placer = ForwardItemPlacer(self.__logic, settings.forwardfactor, settings.accessibility)
         else:
             item_placer = RandomItemPlacer(self.__logic, settings.dungeon_keys, settings.nightmare_keys, settings.dungeon_beaks, settings.dungeon_maps, settings.owlstatues, settings.accessibility, settings.shopsanity)
-        for item, count in self.readItemPool(settings, item_placer).items():
+        for item, count in self.readItemPool(settings, item_placer, tries).items():
             if count > 0:
                 item_placer.addItem(item, count)
         item_placer.run(self.rnd)
@@ -129,10 +130,19 @@ class Randomizer:
             if args.spoilerformat != "none":
                 log.output(args.spoiler_filename)
 
-    def readItemPool(self, settings: Settings, item_placer: "ItemPlacer") -> Dict[str, int]:
+    def __itemPool(self, settings: Settings, tries: int) -> Dict[str, int]:
+        try:
+            return itempool.ItemPool(self.__logic, settings, self.rnd, self.plan != None).toDict()
+        except RuntimeError as e:
+            # Door rando, crossed doors: each roll has another number of small keys, so the next one can have the room
+            if self.__logic.world_setup.doors and tries < 20:
+                raise Error(str(e))
+            raise
+
+    def readItemPool(self, settings: Settings, item_placer: "ItemPlacer", tries: int = 0) -> Dict[str, int]:
         item_pool = {}
         # Build the item pool to see which items we can randomize.
-        item_pool = itempool.ItemPool(self.__logic, settings, self.rnd, self.plan != None).toDict()
+        item_pool = self.__itemPool(settings, tries)
         world_setup = self.__logic.world_setup
         if world_setup.bingo_goals is not None and settings.overworld != "normal":
             # Bingo away from the normal overworld: only the goals this world can do (patches/bingo.py NEEDS)

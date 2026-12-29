@@ -473,7 +473,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         spot.patch(rom, spot.item)
     for spot in logic.no_checks:  # (patches/nothing.py)
         spot.patch(rom, spot.item)
-    patches.enemies.changeBosses(rom, world_setup.boss_mapping)
+    patches.enemies.changeBosses(rom, world_setup.boss_mapping, bool(crossed_layouts))
     patches.enemies.changeMiniBosses(rom, world_setup.miniboss_mapping)
     if settings.bosssouls:
         patches.bosssouls.addBossSouls(rom)

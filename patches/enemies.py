@@ -90,7 +90,10 @@ def fixDungeonItem(item_chest_id, dungeon_nr):
     return item_chest_id
 
 
-def getCleanBossRoom(rom, dungeon_nr):
+D7_DOOR_STUB = 0x7F80  # bank 2: free, between patches/lostwoods.py's and patches/doors.py's
+
+
+def getCleanBossRoom(rom, dungeon_nr, crossed=False):
     re = RoomEditor(rom, BOSS_ROOMS[dungeon_nr])
     new_objects = []
     for obj in re.objects:
@@ -116,7 +119,29 @@ def getCleanBossRoom(rom, dungeon_nr):
         new_objects = new_objects[:2] + [Object(1, 1, 0xAC), Object(8, 1, 0xAC), Object(1, 6, 0xAC), Object(8, 6, 0xAC)]
 
     # D7 has an empty room we use for most bosses, but it needs some adjustments.
-    if dungeon_nr == 6:
+    if dungeon_nr == 6 and crossed:
+        # Crossed doors: the instrument room can not be beside it there (patches/crossed.py). Its own door in 0x22E stays, and opens once this boss is
+        # beaten, as it does after the eagle: trigger 4, which no other room with this low byte has.
+        re.floor_object &= 0x0F
+        new_objects += [
+            Object(1, 6, 0xBE),
+            ObjectWarp(1, dungeon_nr, 0x22E, 24, 16)
+        ]
+        r = RoomEditor(rom, 0x22E)
+        r.objects[-1] = ObjectWarp(1, dungeon_nr, re.room, 24, 112)
+        r.store(rom)
+        rom.banks[0x14][0x22e - 0x100] = 0x24
+        rom.patch(0x02, D7_DOOR_STUB - 0x4000, "00" * 14, ASM("""
+            ldh  a, [$FFF6]         ; hMapRoom
+            cp   $2E
+            ret  nz
+            ld   a, [$DA23]         ; the status of 0x223
+            and  $20
+            jp   nz, $0C60          ; MarkTriggerAsResolved
+            ret
+        """))
+        rom.patch(0x02, 0x1FAB, "C55F", "%02X%02X" % (D7_DOOR_STUB & 0xFF, D7_DOOR_STUB >> 8))
+    elif dungeon_nr == 6:
         # Move around the unused and instrument room.
         rom.banks[0x14][0x03a0 + 6 + 1 * 8] = 0x00
         rom.banks[0x14][0x03a0 + 7 + 2 * 8] = 0x2C
@@ -155,7 +180,7 @@ def getCleanBossRoom(rom, dungeon_nr):
     return re
 
 
-def changeBosses(rom, mapping: List[int]):
+def changeBosses(rom, mapping: List[int], crossed=False):
     # Fix the color dungeon not properly warping to room 0 with the boss.
     for addr in range(0x04E0, 0x04E0 + 64):
         if rom.banks[0x14][addr] == 0x00 and addr not in {0x04E0 + 1 + 3 * 8, 0x04E0 + 2 + 6 * 8}:
@@ -194,7 +219,7 @@ def changeBosses(rom, mapping: List[int]):
                 rom.banks[0x14][BOSS_ROOMS[dungeon_nr] - 0x100] = 0x2A
 
                 # Add the staircase to the boss, and fix the warp back.
-                re = getCleanBossRoom(rom, dungeon_nr)
+                re = getCleanBossRoom(rom, dungeon_nr, crossed)
                 re.objects += [Object(4, 4, 0xBE), ObjectWarp(2, 3, 0x1EF, 24, 16)]
                 re.store(rom)
                 re = RoomEditor(rom, 0x1EF)
@@ -217,7 +242,7 @@ def changeBosses(rom, mapping: List[int]):
             rom.patch(0x03, 0x1A04, ASM("ld hl, $DA2E"), ASM("ld hl, $%04x" % (getBossRoomStatusFlagLocation(dungeon_nr))))
 
             # Add the staircase to the boss, and fix the warp back.
-            re = getCleanBossRoom(rom, dungeon_nr)
+            re = getCleanBossRoom(rom, dungeon_nr, crossed)
             re.objects += [
                 Object(3, 3, 0x2C),
                 ObjectHorizontal(4, 3, 0x22, 2),
@@ -238,7 +263,7 @@ def changeBosses(rom, mapping: List[int]):
             rom.banks[0x3E][0x3300 + 0x02E8] = fixDungeonItem(rom.banks[0x3E][0x3300 + BOSS_ROOMS[dungeon_nr]], dungeon_nr)
         else:
             rom.banks[0x14][BOSS_ROOMS[dungeon_nr] - 0x100] = 0x21
-            re = getCleanBossRoom(rom, dungeon_nr)
+            re = getCleanBossRoom(rom, dungeon_nr, crossed)
             re.entities = [BOSS_ENTITIES[target]]
 
             if target == 4:

@@ -45,6 +45,7 @@ DUNGEON_NOW = 0xFF8F     # hDungeonNow
 CELL_MAP = 0xFF8E        # the map that the room of a cell is from (CellMap)
 RECENT_PAGES = 0xFF88    # 6 bytes, as wRecentRooms: the high byte of the room's number
 STUB_1, STUB_14, STUB_14B, STUB_7, STUB_0, STUB_21, STUB_2 = 0x7F90, 0x7F92, 0x7F5A, 0x7F90, 0x0780, 0x7E80, 0x7FC6
+HIDDEN = (0x186, 0x1C2, 0x1C5)  # rooms that the game leaves out of the pause screen's map: a hole between rooms from elsewhere, so they are on it here
 MINIMAP_STYLES = 0x0385  # bank 1: by map (the Color Dungeon $0F): how the pause screen shows it (Eagle's Tower: in four parts)
 ENTRANCE_ARROW = 0x9E0B  # below the first column of that map
 ASM_TOWER = bytes((0xFE, TOWER, 0x28))  # cp $06, jr z
@@ -470,20 +471,20 @@ def addCrossed(rom, layouts):
         and  a
         ret
     down:                       ; Eagle's Tower's top is in this dungeon. z: it did not fall yet
-        ld   a, [$DB6B]         ; wHasInstrument7
-        and  $04
-        ret  nz
-        ldh  a, [hMapId]        ; Link is in one of SHADOWS?
+        ldh  a, [hMapId]
         sub  $%02X
-        jr   nz, no
+        jr   nz, fallen
         ldh  a, [hMapRoom]
-        sub  $2B
+        sub  $23                ; the room of another boss (patches/enemies.py) is on the first map only
+        ret  z
+        sub  $08                ; Link is in one of SHADOWS?
         cp   $04
         sbc  a
         and  a
-        ret
-    no:
-        xor  a
+        ret  nz
+    fallen:
+        ld   a, [$DB6B]         ; wHasInstrument7
+        and  $04
         ret
     """ % (0x5897 + 8, TOWER if TOWER in layouts else 0xFD), 0x5838, labels)
     labels = {name.lower(): addr for name, addr in labels.items()}
@@ -785,7 +786,7 @@ def _setMaps(rom, layouts):
         for layout_nr, minimap in ((TOWER_DOWN, TOWER_DOWN), (TOWER, TOWER)) if map_nr == TOWER else ((layoutOf(map_nr), map_nr),):
             for n, room in enumerate(gameRooms(game[layout_nr * 64:layout_nr * 64 + 64], map_nr)):
                 if room and (room not in SHADOWS.values() or layout_nr == TOWER_DOWN):
-                    look[room], origin[room] = minimaps[minimapAt(minimap) + n], map_nr
+                    look[room], origin[room] = 0xEF if room in HIDDEN else minimaps[minimapAt(minimap) + n], map_nr
     rooms = [room for layout in layouts.values() for room in layout if room]
     wanted = set(origin) - set(SHADOWS.values())
     assert len(rooms) == len(set(rooms)) and set(rooms) == wanted, "not the rooms of these dungeons: %s" % ", ".join("%03X" % room for room in set(rooms) ^ wanted)

@@ -1,6 +1,6 @@
 """Door rando in Catfish's Maw (doorrando.py)."""
 from logic.requirements import *
-from logic.doorkinds import OPEN, KEY, DOWN
+from logic.doorkinds import OPEN, KEY, BOMBABLE, DOWN
 
 DOORWAYS = [
     (0x187, 0x188, "h", 3, 3, OPEN),
@@ -209,6 +209,7 @@ def _cutCrossed(c, r):
     ledge_door = c.split(chest, "D5 South of the Pits", [])               # 0x18E, below the pits
     zols = c.split(west, "D5 Zol Room by the Pots", [zol])                # 0x187
     by_ledge = c.split(north, "D5 Room by the North Ledge", [north_ledge])  # 0x188
+    pots_door = c.split(by_ledge, "D5 Room by the North Ledge, South Doorway", [])  # 0x188
     below_ledge = c.split(east_ledge, "D5 Room Below the East Ledge", [])  # 0x18F
     pot_door = c.split(pot_locked, "D5 Pot Locked Room Doorway", [])      # 0x183
     beaten, _ = c.drop(miniboss, stairs)
@@ -218,7 +219,7 @@ def _cutCrossed(c, r):
         crystal_room: 0x181, fourth: 0x180, crystals: 0x19D, masks: 0x19C, guards: 0x19A, messy: 0x19B, statues: 0x199, blades: 0x198, pot_column: 0x197,
         arrows: 0x194, stairs: 0x194, miniboss: 0x193, "D5 Before Boss Keyblock": 0x18C, "D5 After Boss Keyblock": 0x18C, "D5 Before Boss": 0x18B,
         first: 0x195, first + " Victory": 0x195, chest: 0x196, crossroads: 0x191, ledge_door: 0x18E, torches: 0x189, star: 0x18A, sparks: 0x18B,
-        north: 0x18E, "D5 Hookshot Tile": None, middle_ledge: 0x18E, by_ledge: 0x188, north_ledge: 0x188, below_ledge: 0x18F, east_ledge: 0x18F,
+        north: 0x18E, "D5 Hookshot Tile": None, middle_ledge: 0x18E, by_ledge: 0x188, pots_door: 0x188, north_ledge: 0x188, below_ledge: 0x18F, east_ledge: 0x18F,
         second: 0x192, second + " Victory": 0x192, west: 0x190, water: 0x18D, zols: 0x187, zol: 0x187, "D5 Water Passage Entrance": 0x18D,
         "D5 Bridge Room Entrance": 0x186, "D5 Bridge Room": 0x186, third: 0x184, third + " Victory": 0x184, pot_locked: 0x183, pot_door: 0x183,
         "D5 Boss Room": 0x185, "D5 Instrument Room": 0x182, fourth + " Victory": 0x180,
@@ -227,6 +228,7 @@ def _cutCrossed(c, r):
     # inside the rooms
     before_ledge.connect(c["D5 Entrance Ledge"], HOOKSHOT)
     below_ledge.connect(c[east_ledge], HOOKSHOT)
+    by_ledge.connect(pots_door, r.pot if c.doors.kind(5, 0x188, 0x18E) == BOMBABLE else None)  # (a hole in the wall is one tile wide, right behind a pot)
     c[north].connect(ledge_door, FEATHER, back=south_pits)
     c[north].connect(c[middle_ledge], OR(FEATHER, HOOKSHOT))
     c[crystal_room].connect(c["D5 Crystal Room Entrance"], SWORD)
@@ -246,7 +248,7 @@ def _cutCrossed(c, r):
     c.through(0x187, 0x184, zols, third, None, puzzle=AND("D5_ZOL_CLEAR", enemy["HIDING_ZOL"]))
     c.way(0x187, 0x188, zols, by_ledge, None, None)
     c.way(0x187, 0x18D, zols, water, None, None)
-    c.way(0x188, 0x18E, by_ledge, north, None, None)
+    c.way(0x188, 0x18E, pots_door, north, None, None)
     c.way(0x189, 0x18A, torches, star, None, None)
     c.way(0x18A, 0x18B, star, sparks, None, None)
     c.way(0x18D, 0x190, water, west, None, None)

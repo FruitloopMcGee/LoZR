@@ -9,6 +9,7 @@ import crossed
 import logic.doors0, logic.doors1, logic.doors2, logic.doors3, logic.doors4, logic.doors5, logic.doors6, logic.doors7, logic.doors8
 from locations.items import KEYRING_SIZE
 from logic.doorkinds import OPEN, KEY, KINDS, NIGHTMARE
+from utils import Error
 
 # Each dungeon's own file has these:
 # DOORWAYS: [(room, the room right of it or below it, "h" or "v", where the doorway starts in the first room's edge (it is 2 tiles
@@ -234,7 +235,7 @@ def _pickCrossed(rnd, settings, dungeons, fits):
         doors = Doors(kinds, kill_rooms, *crossed.parts(plans, dungeons))
         if fits.crossed(doors):  # (as the logic itself has it: hardly ever another answer)
             return doors
-    return Doors({}, {})  # (it did not work out: a seed without crossed doors. No seed was ever seen to need it)
+    raise Error("No dungeon maps fit these settings")  # (another roll, as when items find no place: never a seed without crossed doors in silence)
 
 
 KIND_TRIES = 12         # doors for one map of a crossed dungeon, before it gets another map

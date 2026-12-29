@@ -120,6 +120,7 @@ def cut(c, options, r):
     button = c.split(entrance, "D1 Button Room", ["0x113"])
     stalfos = c.split(entrance, "D1 Stalfos Room", ["0x114"])
     moldorms = c.split(main, "D1 Mini Moldorm Room", ["0x10D"])
+    crystal_door = c.split(moldorms, "D1 Mini Moldorm Room, South Doorway", [])  # below the crystals
     hall = c.split(main, "D1 Middle Room", ["0x10E"])
     keese = c.split(main, "D1 Spike Trap Room", [])                        # 0x107
     pit = c.split(main, "D1 Lower Pit Room", [])                           # 0x108, below its ledge
@@ -133,21 +134,21 @@ def cut(c, options, r):
     beaten, _ = c.drop(miniboss, fourblade)
 
     c.apart({
-        entrance: 0x117, hardhats: 0x116, gels: 0x115, button: 0x113, stalfos: 0x114, cracked_pits: 0x112, main: 0x10F, moldorms: 0x10D, hall: 0x10E,
+        entrance: 0x117, hardhats: 0x116, gels: 0x115, button: 0x113, stalfos: 0x114, cracked_pits: 0x112, main: 0x10F, moldorms: 0x10D, crystal_door: 0x10D, hall: 0x10E,
         keese: 0x107, pit: 0x108, ledge: 0x109, keyblock: 0x109, fenced: 0x108, bomb_room: 0x10C, north: 0x104, blocks: 0x105, beetles: 0x103,
         "D1 Passage Spawn": 0x103, passage: 0x101, corridor: 0x11C, feather: 0x11D, east: 0x110, over_pit: 0x110, chest_room: 0x10A, miniboss: 0x111,
         fourblade: 0x10B, "D1 Boss Room": 0x106, "D1 Boss Basement": 0x11A, "D1 Instrument Room": 0x102,
     })
     c[east].connect(over_pit, crossing)
+    moldorms.connect(crystal_door, SWORD if options.bowwow == "normal" else FEATHER)  # (the crystals are pits in good boy mode)
 
-    crystals = SWORD if options.bowwow == "normal" else FEATHER  # (they are pits in good boy mode)
     c.way(0x103, 0x104, beetles, north, None, None)
     c.way(0x104, 0x107, north, keese, None, None)
     c.way(0x109, 0x10F, ledge, main, None, None)
     c.way(0x10A, 0x110, chest_room, east, None, None)
     c.way(0x10C, 0x10D, bomb_room, moldorms, None, None)
     c.way(0x10F, 0x110, main, east, None, None)
-    c.way(0x10D, 0x112, moldorms, cracked_pits, crystals, crystals)
+    c.way(0x10D, 0x112, crystal_door, cracked_pits, None, None)
     c.way(0x112, 0x113, cracked_pits, button, None, None)
     c.way(0x113, 0x114, button, stalfos, None, None)
     c.way(0x113, 0x117, button, entrance, None, None)
