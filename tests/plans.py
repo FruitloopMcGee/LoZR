@@ -15,23 +15,54 @@ import common
 from random_seeds import checksOf, lockedDoors, settingsFor, walkingProblems
 
 
+def drawRoom(r):
+    """A random room (roomdraw.py) that works, as text"""
+    import roomdraw
+    while True:
+        look, group = r.randint(1, 8), r.choice(("", "", "water", "lava", "conveyor belts", "spikes"))
+        tiles = [roomdraw.OUTSIDE if n < 10 or n >= 70 or n % 10 in (0, 9) else roomdraw.FLOOR for n in range(80)]
+        pieces = [roomdraw.POT, roomdraw.BLOCK, roomdraw.PUSH_BLOCK, roomdraw.CRACKED_BLOCK, roomdraw.CRYSTAL, roomdraw.STATUE, roomdraw.UNLIT, roomdraw.LIT, roomdraw.FLOOR_2, roomdraw.CRUMBLES]
+        pieces += [tile for tile, of in roomdraw.GROUPS.items() if of == group]
+        inside = [n for n in range(80) if tiles[n] == roomdraw.FLOOR]
+        for _ in range(r.choice((0, 1, 2))):  # a row of something, from side to side
+            tile, y = r.choice((roomdraw.PITS[0], roomdraw.POT, 0x21, 0x22, roomdraw.BLOCK, *pieces[10:])), r.randint(2, 5)
+            tiles[y * 10 + 1:y * 10 + 9] = [tile] * 8
+        for n in r.sample(inside, r.choice((0, 3, 8, 14))):
+            tiles[n] = r.choice(pieces)
+        if r.random() < .6:
+            tiles[r.choice(inside)] = roomdraw.CHEST
+        event = r.choice(("-", "KD", "KC", "KDC", "PD", "PC", "TD", "TDC", "SD", "SC"))
+        exits = ",".join(side + str(r.choice((4, 4, 4, 1, 6)) if side in "NS" else r.choice((3, 3, 3, 4))) + ("!" if r.random() < .15 else "") for side in r.sample("NESW", r.randint(1, 4)))
+        enemies = ",".join("%02X.%d" % (r.choice(list(roomdraw.ENEMIES)), n) for n in r.sample(inside, r.choice((0, 1, 2, 4))))
+        text = "/".join((str(look), event, exits, bytes(tiles).hex().upper(), enemies, "ROOM %d" % r.randint(1, 999)))
+        try:
+            roomdraw.Drawing(text).check()
+            return text
+        except roomdraw.Problem:
+            continue
+
+
 def withCopies(r, cells, number):
-    """Some more rooms for a dungeon that a plan builds ({"D2-37": "136"}): copies (ownrooms.py) beside open doorways"""
+    """Some more rooms for a dungeon that a plan builds ({"D2-37": "136"}): copies (ownrooms.py) and drawn ones beside open doorways. And those: {"R1": its text}"""
     import crossed
     import ownrooms
+    import roomdraw
     cells = {(int(name[3]), int(name[4])): room for name, room in cells.items()}
-    doors = lambda room: {side: at for side, at, *_ in ownrooms.doorwaysOf(int(room.split("+")[0], 16))}
+    drawn = {"R%d" % (number * 10 + n): drawRoom(r) for n in range(1, r.choice((1, 3, 6)))}
+    exits = lambda room: roomdraw.Drawing(drawn[room.split("+")[0]]).exits
+    doors = lambda room: exits(room) if room.startswith("R") else {side: at for side, at, *_ in ownrooms.doorwaysOf(int(room.split("+")[0], 16))}
     for n in range(1, r.choice((0, 0, 3, 8)) + 1):
         free = []
         for cell, room in cells.items():
             for side, at in doors(room).items():
                 there = crossed._next(cell, side)
                 if there and there not in cells and there != crossed.LAST:
-                    free += [(there, copy) for copy in ownrooms.COPIES if doors("%03X" % copy).get(crossed.OPPOSITE[side]) == at]
+                    free += [(there, "%03X" % copy) for copy in ownrooms.COPIES if doors("%03X" % copy).get(crossed.OPPOSITE[side]) == at]
+                    free += [(there, room) for room in drawn if exits(room).get(crossed.OPPOSITE[side]) == at] * 20
         if free:
             there, copy = r.choice(free)
-            cells[there] = "%03X+%d" % (copy, number * 10 + n)
-    return {"D%d-%d%d" % (number, *cell): room for cell, room in cells.items()}
+            cells[there] = "%s+%d" % (copy, number * 10 + n)
+    return {"D%d-%d%d" % (number, *cell): room for cell, room in cells.items()}, drawn
 
 
 def pickWorld(r, world):
@@ -51,20 +82,20 @@ def pickWorld(r, world):
             ways = [d["id"] for floor in json.loads(plandoMaker.dungeonMap(r.choice(c["doorDungeons"])))["floors"] for d in floor["doors"]]
             what, value = r.choice(ways), r.choice(("OPEN", "KEY", "BOMB", "NIGHTMARE"))
         elif name == "rooms" and c["canBuild"] and c["crossed"] and not chosen.get("doors") and not chosen.get("shut") and not chosen.get("mix"):
-            number, now = r.choice(c["crossed"]), {}
+            number, now, drawn = r.choice(c["crossed"]), {}, {}
             if number not in c["built"]:
                 cells = json.loads(plandoMaker.dungeonRooms(number))["cells"]
                 entrance = "%03X" % doorrando.DUNGEONS[number].ENTRANCE
                 filled = json.loads(plandoMaker.fillDungeon(number, json.dumps({k: v for k, v in cells.items() if v == entrance}), r.choice((18, 32, 50))))
-                now = withCopies(r, filled.get("cells", {}), number)
+                now, drawn = withCopies(r, filled.get("cells", {}), number)
             if not now:
                 refused += 1
                 continue
-            answer = json.loads(plandoMaker.changeWorld(json.dumps({**chosen, "rooms": {**chosen.get("rooms", {}), **now}})))
+            answer = json.loads(plandoMaker.changeWorld(json.dumps({**chosen, "rooms": {**chosen.get("rooms", {}), **now}, "drawings": {**chosen.get("drawings", {}), **drawn}})))
             if "error" in answer:
                 refused += 1
                 continue
-            chosen["rooms"] = {**chosen.get("rooms", {}), **now}
+            chosen["rooms"], chosen["drawings"] = {**chosen.get("rooms", {}), **now}, {**chosen.get("drawings", {}), **drawn}
             world.update(answer)
             c = world["choices"]
             continue
@@ -167,7 +198,7 @@ def test(number, args):
         answer = json.loads(plandoMaker.check(plan, len(spots) < 450))
     made = plandoMaker.maker.made.world_setup
     kinds = {"bosses": "Boss", "minibosses": "Miniboss", "vanilla": "Vanilla", "entrances": "Entrance", "mix": "Mix", "doors": "Door",
-             "rooms": "Room", "shut": "Shut", "prices": "Price", "caves": "Cave", "bingo": "Bingo", "hints": "Hint", "pool": "Pool"}
+             "rooms": "Room", "drawings": "Drawing", "shut": "Shut", "prices": "Price", "caves": "Cave", "bingo": "Bingo", "hints": "Hint", "pool": "Pool"}
     base = "test_plan%d" % number
     with open(base + ".txt", "w", encoding="utf-8") as f:
         f.write("Seed: %s\n" % world["seed"] + "".join("%s:%s: %s\n" % (kinds[name], *choice) for name, some in chosen.items() for choice in some.items()) + "".join("Location:%s: %s\n" % place for place in plan.items()))

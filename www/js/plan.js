@@ -4,7 +4,7 @@
 // areas: {place: the area it was in then}, ok: it can be won}
 var lozrPlan = {
     WORLD: {Boss: "bosses", Miniboss: "minibosses", Vanilla: "vanilla", Entrance: "entrances", Mix: "mix", Door: "doors",
-        Room: "rooms", Shut: "shut", Price: "prices", Cave: "caves", Bingo: "bingo", Hint: "hints", Pool: "pool"},
+        Drawing: "drawings", Room: "rooms", Shut: "shut", Price: "prices", Cave: "caves", Bingo: "bingo", Hint: "hints", Pool: "pool"},
     SECRET: "LoZR secret plan",
     load: function () {
         try { return JSON.parse(localStorage.getItem("lozrPlan")) || null; } catch (e) { return null; }
@@ -18,6 +18,7 @@ var lozrPlan = {
         var world = plan && plan.world || {};
         return Object.keys(world).reduce(function (sum, name) {  // (a dungeon that is built counts once)
             var keys = Object.keys(world[name]);
+            if (name == "drawings") return sum;  // (rooms has them)
             return sum + (name == "rooms" ? new Set(keys.map(function (key) { return key.slice(0, 2); })).size : keys.length);
         }, 0);
     },

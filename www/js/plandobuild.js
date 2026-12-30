@@ -3,7 +3,7 @@
 // plandoMaker.py kit has the rooms. Some can be there again, as a copy: "136+1" (ownrooms.py). A dungeon is a draft here until "Use this dungeon" puts it in the plan.
 
 const B = {kit: null, kitOf: "", dungeon: null, cells: {}, drafts: {}, history: [], at: null, joins: true, hold: null, picked: null, bad: [], wait: "",
-    exits: 0, sides: new Set(), stairs: false, byDungeon: false, open: new Set()};
+    drawn: {}, exits: 0, sides: new Set(), stairs: false, byDungeon: false, open: new Set()};
 const SIDES = {N: [0, -1], E: [1, 0], S: [0, 1], W: [-1, 0]}, ARROWS = {N: "&uarr;", E: "&rarr;", S: "&darr;", W: "&larr;"}, BACK = {N: "S", S: "N", E: "W", W: "E"};
 const FIRST_SHOWN = 8;
 let piece = {}, ofRoom = {}, sheetAt = {};
@@ -12,24 +12,43 @@ let piece = {}, ofRoom = {}, sheetAt = {};
 const like = (room) => room.split("+")[0];
 // The piece of a room, a copy's too
 function pieceOf(room) {
-    if (!ofRoom[room] && room.includes("+")) {
+    if (!ofRoom[room] && room[0] === "R") {  // (somebody drew it: js/plandoroom.js)
+        const r = roomFrom(B.drawn[like(room)]), doors = Object.fromEntries(Object.entries(r.exits).map(([side, exit]) => [side, exit.at]));
+        ofRoom[room] = piece[room] = {id: room, drawn: B.drawn[like(room)], rooms: [[room, 0, 0, doors]], doors: Object.entries(doors).map(([side, at]) => [side, at, 0, 0]), sides: Object.keys(doors).join(""), names: [title(r.name)],
+            home: r.look, stairs: 0, spot: false, stays: null, part: null, free: r.cells.includes(CHEST) ? 1 : 0, locks: 0, copy: true, left: 0, top: 0, wide: 1, high: 1};
+    }
+    else if (!ofRoom[room] && room.includes("+")) {
         const p = ofRoom[like(room)];
         ofRoom[room] = piece[room] = Object.assign({}, p, {id: room, of: p, rooms: [[room, ...p.rooms[0].slice(1)]], names: [], stairs: 0, spot: false, stays: null, part: null, free: 0, locks: 0});
     }
     return ofRoom[room];
 }
+const usedRooms = () => new Set([some("rooms"), B.cells, ...Object.values(B.drafts)].flatMap((rooms) => Object.values(rooms || {})));
 // The next copy of it that no dungeon has yet
 function copyOf(p) {
-    const used = new Set([some("rooms"), B.cells, ...Object.values(B.drafts)].flatMap((rooms) => Object.values(rooms || {})));
+    const used = usedRooms(), base = like(p.id);
     let n = 1;
-    while (used.has(`${p.id}+${n}`)) n++;
-    return pieceOf(`${p.id}+${n}`);
+    while (used.has(`${base}+${n}`)) n++;
+    return pieceOf(`${base}+${n}`);
+}
+// A drawn room as a piece. Its name in the plan is R1, R2...
+function drawnPiece(code) {
+    let id = Object.keys(B.drawn).find((x) => B.drawn[x] === code), n = 1;
+    if (!id) {
+        while (`R${n}` in B.drawn) n++;
+        id = `R${n}`;
+        B.drawn[id] = code;
+    }
+    return usedRooms().has(id) ? copyOf(pieceOf(id)) : pieceOf(id);
 }
 
 // ---- The worker's answers
 function builderAsk(type, more) { worker.postMessage(Object.assign({type: type, id: changes}, more)); }
 function openBuilder(n) {
     const own = Object.entries(some("rooms")).filter(([name]) => name[1] === String(n));
+    Object.assign(B.drawn, some("drawings"));
+    for (const id of Object.keys(ofRoom)) if (id[0] === "R" && ofRoom[id].drawn !== B.drawn[like(id)]) { delete ofRoom[id]; delete piece[id]; }
+    askRoomKit();
     B.dungeon = n; B.history = []; B.hold = B.picked = B.at = null; B.bad = []; B.wait = "";
     B.cells = own.length ? Object.fromEntries(own.map(([name, room]) => [name.slice(3), room])) : B.drafts[n] || null;
     W.page = "build"; window.scrollTo(0, 0);
@@ -132,13 +151,13 @@ function problems() {
 }
 
 // ---- What is shown
-const tile = (room) => { const n = sheetAt[like(room)], cols = B.kit.cols, rows = Math.ceil(B.kit.order.length / cols); return `background-position:${n % cols / (cols - 1) * 100}% ${rows > 1 ? Math.floor(n / cols) / (rows - 1) * 100 : 0}%`; };
+const tile = (room) => { if (room[0] === "R") return R.kit ? thumbStyle(pieceOf(room).drawn) : "background:#444"; const n = sheetAt[like(room)], cols = B.kit.cols, rows = Math.ceil(B.kit.order.length / cols); return `background-position:${n % cols / (cols - 1) * 100}% ${rows > 1 ? Math.floor(n / cols) / (rows - 1) * 100 : 0}%`; };
 function pieceCard(p, copy) {
     const w = 100 / p.wide, h = 100 / p.high;
     const marks = p.doors.map(([side, at, dx, dy]) => mark(side, at, dx - p.left, dy - p.top, p.wide, p.high, "")).join("");
     return `<button data-piece="${p.id}"${copy === true ? ` data-copy="1"` : ""} class="kitroom" style="aspect-ratio:${p.wide * 10}/${p.high * 8}" aria-label="${copy === true ? "A copy of " : ""}${esc(label(p))}">` +
         p.rooms.map(([room, dx, dy]) => `<i class="kitpic" style="left:${(dx - p.left) * w}%;top:${(dy - p.top) * h}%;width:${w}%;height:${h}%;${tile(room)}"></i>`).join("") + marks +
-        `<small>${copy === true ? "copy " : p.stairs ? "stairs " : ""}D${p.home}</small></button>`;
+        `<small>${copy === true ? "copy " : p.drawn ? "yours " : p.stairs ? "stairs " : ""}D${p.home}</small></button>`;
 }
 // A doorway on a grid of wide by high rooms
 function mark(side, at, x, y, wide, high, kind) {
@@ -170,7 +189,7 @@ function buildPage() {
     const p = B.picked && piece[B.picked];
     if (B.wait) html += `<div class="wait"><p>${esc(B.wait)}</p><progress></progress></div>`;
     else if (held) html += `<p class="note">Tap a square for ${esc(label(held))}. Bright ones join another room.</p><div class="mix"><button data-build="drop">Never mind</button></div>`;
-    else if (p) html += `<p class="note"><b>${esc(label(p))}</b><br>From ${esc(D.dungeons[p.home])}${p.stairs ? ", with stairs" : ""}. ${p.of ? "There is nothing to find in it. " : ""}${p.doors.length} exit${p.doors.length === 1 ? "" : "s"}.</p><div class="mix"><button data-build="move">Move</button>${p.entrance ? "" : `<button data-build="off">Take off</button>`}${(p.of || p).copy ? `<button data-build="copy">Copy</button>` : ""}</div>`;
+    else if (p) html += `<p class="note"><b>${esc(label(p))}</b><br>${p.drawn ? "You drew it" : "From " + esc(D.dungeons[p.home])}${p.stairs ? ", with stairs" : ""}. ${p.of ? "There is nothing to find in it. " : ""}${p.doors.length} exit${p.doors.length === 1 ? "" : "s"}.</p><div class="mix"><button data-build="move">Move</button>${p.entrance ? "" : `<button data-build="off">Take off</button>`}${(p.of || p).copy ? `<button data-build="copy">Copy</button>` : ""}</div>`;
     else html += `<p class="note">Tap a + to see the rooms that join there, or any other square for all rooms. Yellow exits are open: what you leave open becomes a wall.</p>`;
     for (const [text, absent] of p || held || B.wait ? [] : wrong) html += `<div class="note todo"><b>${esc(text)}.</b>${absent ? `<div class="kit">${absent.map((q) => pieceCard(q)).join("")}</div>` : ""}</div>`;
     if (!B.wait && !held && !p) html += `<div class="mix"><button data-build="all">All rooms</button><button data-build="fill">Fill in the rest</button></div><div class="mix"><button data-build="clear">Clear</button><button data-build="now">Start from its map now</button></div>
@@ -198,6 +217,7 @@ function kitPage() {
         `<div class="chips"><span>Exits</span>${[0, 1, 2, 3, 4].map((n) => chip(`data-exits="${n}"`, B.exits === n, n === 4 ? "4+" : n || "Any")).join("")}</div>` +
         `<div class="chips"><span>Must have</span>${[..."NESW"].map((s) => chip(`data-side="${s}"`, B.sides.has(s), ARROWS[s])).join("")}${chip(`data-stairs="1"`, B.stairs, "Stairs")}</div>` +
         (B.at && openExits(B.cells).has(B.at) ? `<div class="chips"><span>Show</span>${chip(`data-joins="1"`, B.joins, "That join")}${chip(`data-joins="0"`, !B.joins, "All that fit")}</div>` : "");
+    html += yours();
     if (copies) html += `<p class="hint kithint">Marked <b>copy</b>: you used this room already, and can have it again. A copy has the same walls and enemies, but nothing to find.</p>`;
     for (const [name, g] of [...groups].sort((a, b) => a[1].order - b[1].order || a[0].localeCompare(b[0]))) {
         g.list.sort((a, b) => a[1] - b[1]);
@@ -205,6 +225,17 @@ function kitPage() {
         html += `<div class="kithead"><span>${name}</span><small>${g.list.length}</small></div><div class="kit${together ? " big" : ""}">${(all ? g.list : g.list.slice(0, FIRST_SHOWN)).map(([p, again]) => pieceCard(p, again)).join("")}</div>` + (all ? "" : `<button class="more" data-more8="${esc(name)}">Show all ${g.list.length}</button>`);
     }
     return html + (count ? "" : `<p class="wait">No room like that is left.</p>`);
+}
+// The rooms that somebody drew, if they fit there
+function yours() {
+    if (B.stairs) return "";
+    const find = S.search.trim().toLowerCase(), [x, y] = B.at ? [+B.at[0], +B.at[1]] : [], fits = (r) => {
+        const sides = Object.keys(r.exits), n = sides.length;
+        if (B.exits && (B.exits < 4 ? n !== B.exits : n < 4) || [...B.sides].some((s) => !sides.includes(s)) || find && !r.name.toLowerCase().includes(find)) return false;
+        return !B.at || !B.joins || Object.entries(r.exits).some(([side, exit]) => { const other = B.cells[key(x + SIDES[side][0], y + SIDES[side][1])]; return other && doorsOf(other)[BACK[side]] === exit.at; });
+    };
+    const list = R.kit ? library().filter((r) => fits(roomFrom(r.code))) : [];
+    return `<div class="kithead"><span>Your rooms</span><small>${list.length || ""}</small></div><div class="kit">${list.map((r) => ownCard(`data-own="${r.id}"`, r.code)).join("")}<button class="kitroom newroom" data-room8="new">Draw a room</button></div>`;
 }
 function builderState() {
     const n = Object.keys(B.cells || {}).length, exits = B.kit && B.cells ? openExits(B.cells).size : 0;
@@ -222,6 +253,7 @@ function builderTap(d) {
         careful(next, mixed(W.dungeon), true, `Take your ${D.dungeons[W.dungeon]} off?`, "All dungeons you did not build are mixed again. It will reset all edits and placements made in them and here.", "Take it off");
     }
     else if (d.cell8) tapSquare(d.cell8);
+    else if (d.own) { const code = library().find((r) => r.id === d.own).code; setPlaced(d.own, code); takePiece(drawnPiece(code)); }
     else if (d.piece) takePiece(d.copy ? copyOf(piece[d.piece]) : pieceOf(d.piece));
     else if (d.exits) B.exits = +d.exits;
     else if (d.side) { if (B.sides.has(d.side)) B.sides.delete(d.side); else B.sides.add(d.side); }
@@ -236,7 +268,7 @@ function builderTap(d) {
     else if (d.build === "clear") { const old = JSON.stringify(B.cells); B.cells = null; blankIfNew(); const blank = B.cells; B.cells = JSON.parse(old); draft(blank); }
     else if (d.build === "now") { B.wait = "Reading its map"; builderAsk("plandoRooms", {dungeon: B.dungeon}); }
     else if (d.build === "fill") W.pick = ["fill"];
-    else if (d.fill) { W.pick = null; B.wait = "Filling in the rest"; B.bad = []; builderAsk("plandoFill", {dungeon: B.dungeon, rooms: JSON.stringify(asRooms()), size: +d.fill}); }
+    else if (d.fill) { W.pick = null; B.wait = "Filling in the rest"; B.bad = []; builderAsk("plandoFill", {dungeon: B.dungeon, rooms: JSON.stringify(asRooms()), drawings: JSON.stringify(B.drawn), size: +d.fill}); }
     else if (d.build === "use") useBuild();
     else return false;
     return true;
@@ -265,6 +297,7 @@ function takePiece(p) {
 function useBuild() {
     const next = JSON.parse(JSON.stringify(world())), n = B.dungeon;
     next.rooms = Object.assign(Object.fromEntries(Object.entries(next.rooms || {}).filter(([name]) => name[1] !== String(n))), asRooms());
+    next.drawings = Object.assign({}, B.drawn);  // (js/plandoworld.js change leaves out those that are in no dungeon)
     if (next.mix) next.mix = next.mix.ALL ? {ALL: next.mix.ALL} : {};
     careful(next, mixed(n), true, `Use this ${D.dungeons[n]}?`, "All dungeons you did not build are mixed again. It will reset all edits and placements made in them and here.", "Use it", () => { W.page = "doors"; });
 }

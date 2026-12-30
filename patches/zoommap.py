@@ -126,7 +126,7 @@ def roomRecord(rom, room, home, tileset, sheets):
     sheets: the different tile sheets so far, each 64 times where 4 tiles are"""
     from roomEditor import RoomEditor
     from roomInfo import RoomInfo
-    info = RoomInfo(rom, room, home, False)
+    info = RoomInfo(rom, rom.own_rooms[room].slot if room in rom.own_rooms else room, home, False)
     info.main_tileset_id = tileset
     colors = (0x21, info.palette_addr if info.palette_addr >= 0x4000 else info.palette_addr + 0x4000)
     animation = RoomEditor(rom, room).animation_id
@@ -622,6 +622,9 @@ def addZoomChecks(rom, logic, koholint, skip_fishing=False):
                 part = bytes([len(known)]) + b"".join(_status(r).to_bytes(2, "little") for r in known) + bytes([len(flags[n:n + 255]), len(spots[n:n + 255])])
                 part += b"".join(address.to_bytes(2, "little") + bytes([mask]) + (other or 0).to_bytes(2, "little") for address, mask, other in flags[n:n + 255])
                 body.append(part + b"".join(spot.to_bytes(2, "little") for spot in spots[n:n + 255]))
+        room = _number(room)
+        if room > LAST_ROOM:
+            continue
         data[CHECKS_INDEX + room * 2:CHECKS_INDEX + room * 2 + 2] = (0x4000 + len(data)).to_bytes(2, "little")
         data += bytes([len(body)]) + b"".join(body)
     bank = rom.banks[banks.ZOOM_CHECKS]

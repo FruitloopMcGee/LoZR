@@ -22,11 +22,13 @@ STATUS, STATUS_SAVED, RECORD, KEPT, CLEARED = 0xAD00, 0xB100, 0xAF00, 0xAF40, 0x
 SIGN = 0xDDFA          # the status of a room that the Color Dungeon does not have: $A5 once a game has STATUS_SAVED
 HRAM = 0xFF81          # hOwnMap, hOwnRoom, OLD_MAP, OLD_ROOM
 DIRECTORY, OWNERS = 0x7400, 0x7A00  # in crossed.py's bank: each room's bank and address, and as OWNERS and CELLS there
-FETCH_SIZE = 0x20
+FETCH_SIZE, FORMAT = 0x20, 2  # (the last of those bytes says how the rooms are stored: test builds before 0.29 had another way)
 NOT_COPIED = {0x42, 0x61, 0x66, 0x86, 0xE5}  # entities that a copy goes without: owl statue, portal, switch, floating items
 CHESTS = (0xA0, 0xA1)
+NO_CHEST, CHEST, SPOT = 0x1C, 8, 9  # (a rupee chest's number: nobody sees it), where the record has it, and its cell (y, x: a digit each)
+DRAWN = 0x8000         # as the source of a room: it is a drawn one, + its id
 SYNC = 54              # CODE_ASM's Sync, in crossed.py's table
-STUB_0, STUB_1 = 0x076D, 0x7F30  # free: banks 0, 1
+STUB_0, STUB_1, CHEST_STUB, APPEAR_STUB = 0x076D, 0x7F30, 0x5848, 0x7E40  # free: banks 0, 1, $14 (where patches/crossed.py made space) and 2
 
 
 def mapOf(room):
@@ -34,15 +36,24 @@ def mapOf(room):
 
 
 class OwnRoom:
-    def __init__(self, map_nr, slot, source, number, event, tileset, sheets, objects, entities):
+    """source: the game's room that it is a copy of, or None: drawing (roomdraw.py) says what it is, as text, and id is its name in the plan"""
+    def __init__(self, map_nr, slot, source, number, event, tileset, sheets, objects, entities, chest=NO_CHEST, id=0, drawing=""):
         self.map_nr, self.slot, self.source, self.number = map_nr, slot, source, number
         self.event, self.tileset, self.sheets, self.objects, self.entities = event, tileset, bytes(sheets), bytes(objects), bytes(entities)
+        self.chest, self.id, self.drawing = chest, id, drawing
+
+    def chestCell(self):
+        import roomdraw
+        return roomdraw.Drawing(self.drawing).chest if self.drawing else None
 
     def export(self, addr):
-        """What it is a copy of (3 bytes), its record and entities, the address of its objects, and those"""
+        """(its bytes, where in them its record starts). Before that what it is: the drawing, its length, the room it is a copy of or DRAWN + its id, and
+        which copy. After it its entities, the address of its objects, and those"""
         assert len(self.entities) <= 0x30
-        head = self.source.to_bytes(2, "little") + bytes((self.number, self.map_nr, self.slot & 0xFF, self.event, self.tileset, *self.sheets, len(self.entities))) + self.entities
-        return head + (addr + len(head) + 2).to_bytes(2, "little") + self.objects
+        text, spot = self.drawing.encode("ascii"), (self.chestCell() if self.drawing else None) or 0
+        head = text + len(text).to_bytes(2, "little") + (self.source or DRAWN + self.id).to_bytes(2, "little") + bytes((self.number,))
+        record = bytes((self.map_nr, self.slot & 0xFF, self.event, self.tileset, *self.sheets, self.chest, spot % 10 | spot // 10 << 4, len(self.entities))) + self.entities
+        return head + record + (addr + len(head) + len(record) + 2).to_bytes(2, "little") + self.objects, len(head)
 
 
 class OwnRooms(dict):
@@ -52,16 +63,20 @@ class OwnRooms(dict):
         from patches import crossed
         layouts = crossed.readLayouts(rom)
         bank = rom.banks[banks.CROSSED] if layouts else None
+        old = bool(bank) and rom.banks[OWN_PAGES][FETCH_SIZE - 1] != FORMAT  # (those had no drawn rooms)
         for room in sorted({room for layout in layouts.values() for room in layout if room >= FIRST}):
             page, low, high = bank[DIRECTORY - 0x4000 + (room - FIRST) * 3:][:3]
             data, at = rom.banks[page], (low | high << 8) - 0x4000
-            source, number = data[at - 3] | data[at - 2] << 8, data[at - 1]
-            map_nr, slot, event, tileset, *sheets, count = data[at:at + 9]
-            objects = at + 9 + count + 2
+            source, number, size = data[at - 3] | data[at - 2] << 8, data[at - 1], 0 if old else data[at - 5] | data[at - 4] << 8
+            map_nr, slot, event, tileset = data[at:at + 4]
+            sheets, chest, start = data[at + 4:at + 8], NO_CHEST if old else data[at + CHEST], at + (9 if old else 11)
+            count = data[start - 1]
+            objects = start + count + 2
             end = objects + 2
             while data[end] != 0xFE:
                 end += {0xE: 5, 0x8: 3, 0xC: 3}.get(data[end] >> 4, 2)
-            self[room] = OwnRoom(map_nr, (0x200 if 6 <= map_nr < 8 else 0x100) | slot, source, number, event, tileset, sheets, data[objects:end + 1], data[at + 9:at + 9 + count])
+            self[room] = OwnRoom(map_nr, (0x200 if 6 <= map_nr < 8 else 0x100) | slot, source if source < DRAWN else None, number, event, tileset, sheets,
+                                 data[objects:end + 1], data[start:start + count], chest, max(0, source - DRAWN), bytes(data[at - 5 - size:at - 5]).decode("ascii"))
 
     def store(self, rom):
         """As many pages as they need"""
@@ -69,36 +84,47 @@ class OwnRooms(dict):
             return
         bank, page, at = rom.banks[banks.CROSSED], OWN_PAGES, 0x4000
         code = bytes.fromhex(ASM(FETCH, 0x4000).decode())
-        assert len(code) <= FETCH_SIZE
+        assert len(code) < FETCH_SIZE
+        code = code.ljust(FETCH_SIZE - 1, b"\0") + bytes((FORMAT,))
         for n in range(OWN_PAGES, OWN_PAGES_END):
             rom.banks[n][:] = bytes(0x4000)
         for room, own in sorted(self.items()):
-            if at == 0x4000 or at + len(own.export(at)) > 0x8000:
+            if at == 0x4000 or at + len(own.export(at)[0]) > 0x8000:
                 if at != 0x4000:
                     page += 1
                 assert page < OWN_PAGES_END, "too many rooms"
                 rom.banks[page][:len(code)] = code
                 at = 0x4000 + FETCH_SIZE
-            data = own.export(at)
+            data, record = own.export(at)
             rom.banks[page][at - 0x4000:at - 0x4000 + len(data)] = data
-            bank[DIRECTORY - 0x4000 + (room - FIRST) * 3:DIRECTORY - 0x4000 + (room - FIRST) * 3 + 3] = bytes((page, at + 3 & 0xFF, at + 3 >> 8))
+            bank[DIRECTORY - 0x4000 + (room - FIRST) * 3:DIRECTORY - 0x4000 + (room - FIRST) * 3 + 3] = bytes((page, at + record & 0xFF, at + record >> 8))
             at += len(data)
 
     def names(self):
-        return ["%03X+%d" % (own.source, own.number) for _, own in sorted(self.items())]
+        return ["%03X+%d" % (own.source, own.number) if own.source else "R%d" % own.id + ("+%d" % own.number if own.number else "") for _, own in sorted(self.items())]
+
+    def drawings(self):
+        return {"R%d" % own.id: own.drawing for own in self.values() if own.drawing}
 
 
 def create(rom, doors):
     """The copies, once the rooms of mixed dungeons have the walls that Crossed doors needs (patches/doors.py CUTS)"""
     import doorrando
     import ownrooms
+    import roomdraw
     from patches import doors as doors_patch
     from roomEditor import Object, ObjectWarp, RoomEditor
     cells = {room: n for layout in doors.layouts.values() for n, room in enumerate(layout) if room >= FIRST}
     for name in ownrooms.names:
         room, source = ownrooms.numberOf(name), ownrooms.source(name)
-        cell, home = cells[room], doorrando.HOME[source]
-        slot = SLOTS[source >> 8][(cell + cell // 8) % 2]
+        cell, home = cells[room], ownrooms.lookOf(name)
+        slot = SLOTS[2 if home >= 7 else 1][(cell + cell // 8) % 2]
+        drawing = ownrooms.drawingOf(name)
+        if drawing:
+            rom.own_rooms[room] = OwnRoom(home - 1, slot, None, int((name + "+0").split("+")[1]), drawing.event(), drawing.tileset(), roomdraw.sheets(drawing.enemies),
+                                          b"\x04\x0D\xFE", b"\xFF", id=int(name.split("+")[0][1:]), drawing=drawing.code)
+            _draw(rom, room, drawing)
+            continue
         rom.own_rooms[room] = OwnRoom(home - 1, slot, source, int(name.split("+")[1]), 0, rom.banks[0x20][0x2EB3 + source - 0x100],
                                       rom.room_sprite_data_indoor[source - 0x100], _objects(rom, source), rom.entities[source])
         if home not in doors.links:  # (its dungeon is as in the game)
@@ -118,6 +144,23 @@ def create(rom, doors):
                 doors_patch._setDoor(rom, room, side, at, doorrando.OPEN, False, floor)
 
 
+def _draw(rom, room, drawing):
+    """The objects and enemies of a drawn room, with open doorways"""
+    import roomdraw
+    from patches import doors as doors_patch
+    from roomEditor import Object, RoomEditor
+    re = RoomEditor(rom, room)
+    re.animation_id, re.floor_object = drawing.animation(), roomdraw.FLOOR  # (four walls around it)
+    walls = re.getTileArray()
+    tiles = [roomdraw.HIDDEN_CHEST if tile == roomdraw.CHEST and drawing.appears else tile for tile in drawing.tiles]
+    re.objects = [Object(n % 10, n // 10, tile) for n, tile in enumerate(tiles) if tile != walls[n]]
+    doors_patch._shorten(re)
+    re.entities = [(cell % 10, cell // 10, enemy) for enemy, cell in drawing.enemies]
+    re.store(rom)
+    for side, at in drawing.exits.items():
+        doors_patch._setDoor(rom, room, "NSWE".index(side), at, doors_patch.OPEN)
+
+
 def _objects(rom, room):
     return rom.rooms_indoor_b[room - 0x200] if room >= 0x200 else rom.rooms_indoor_a[room - 0x100]
 
@@ -126,6 +169,8 @@ def follow(rom):
     """The copies have the enemies that their rooms have now (patches/enemizer.py), and what those need"""
     from roomEditor import RoomEditor
     for room, own in rom.own_rooms.items():
+        if own.drawing:
+            continue
         re = RoomEditor(rom, room)
         re.entities = [entity for entity in RoomEditor(rom, own.source).entities if entity[2] not in NOT_COPIED]
         re.store(rom)
@@ -155,17 +200,18 @@ REC_ROOM    := $%04X
 REC_EVENT   := $%04X
 REC_TILESET := $%04X
 REC_SHEETS  := $%04X
+REC_CHEST   := $%04X            ; what is in its chest
 REC_BANK    := $%04X
 REC_OBJECTS := $%04X            ; the address where its page has the address of the objects
 REC_LIST    := $%04X            ; the address of
 REC_ENTITIES := $%04X
 """ % (OWN_MAPS, HRAM, HRAM + 1, HRAM + 2, HRAM + 3, DIRECTORY, OWNERS, STATUS, STATUS_SAVED, SIGN, KEPT, CLEARED,
-       RECORD, RECORD + 1, RECORD + 2, RECORD + 3, RECORD + 4, RECORD + 9, RECORD + 10, RECORD + 12, RECORD + 16)
+       RECORD, RECORD + 1, RECORD + 2, RECORD + 3, RECORD + 4, RECORD + CHEST, RECORD + 11, RECORD + 12, RECORD + 14, RECORD + 16)
 
 # At the start of each page. de: a room's record -> RECORD, de: where the address of its objects is
 FETCH = """
     ld   hl, $%04X
-    ld   b, $09
+    ld   b, $0B
 one:
     ld   a, [de]
     inc  de
@@ -574,6 +620,85 @@ Sheets:
     ld   bc, $C193              ; wLoadedEntitySpritesheets
     ret
 """
+
+
+def addChests(rom):
+    """A chest that appears does so where it is drawn. In the game it is always at the same place (02:5EAB, 02:5ED3), or below if Link is there.
+    14:5900: what is in the chest of this room -> [hMultiPurpose8]. (0x5844: patches/crossed.py has the game's code before it)"""
+    from patches.crossed import _stub
+    _stub(rom, 0x02, APPEAR_STUB, """
+        ldh  [$FFD8], a         ; the puff of smoke (what was at 02:5ECC): +0
+        call spot
+        jr   z, smoke
+        ld   a, l
+        add  a, $08
+        ldh  [$FFD7], a
+        ld   a, h
+        add  a, $10
+        ldh  [$FFD8], a
+    smoke:
+        ld   a, $03
+        ret
+        ldh  [$FFCD], a         ; the chest (02:5EED): +20
+        ld   a, $80
+        ldh  [$FFCE], a
+        call spot
+        ld   a, $80
+        ret  z
+        ld   a, h
+        ldh  [$FFCD], a
+        ld   a, l
+        ldh  [$FFCE], a
+        ret
+    spot:                       ; z: a room of the game. l, h: where it is in this one
+        ldh  a, [$%04X]         ; hOwnMap
+        and  a
+        ret  z
+        call $27D0
+        ld   a, [$%04X]
+        ld   h, a
+        swap a
+        and  $F0
+        ld   l, a
+        ld   a, h
+        and  $F0
+        ld   h, a
+        ldh  a, [$FF99]         ; hLinkPositionY
+        sub  h
+        sub  $08
+        cp   $10
+        jr   nc, there
+        ldh  a, [$FF98]
+        sub  l
+        add  a, $08
+        cp   $20
+        jr   nc, there
+        ld   a, h
+        add  a, $10
+        ld   h, a
+    there:
+        or   $FF
+        ret
+    """ % (HRAM, RECORD + SPOT))
+    rom.patch(0x02, 0x1ECC, ASM("ldh [$FFD8], a\nld a, $03"), ASM("call $%04X" % APPEAR_STUB), fill_nop=True)
+    rom.patch(0x02, 0x1EED, ASM("ldh [$FFCD], a\nld a, $80\nldh [$FFCE], a"), ASM("call $%04X" % (APPEAR_STUB + 20)), fill_nop=True)
+    _stub(rom, 0x14, CHEST_STUB, """
+        ldh  a, [$FFF6]         ; (what was there)
+        ld   e, a
+        ld   a, [$DBA5]         ; wIsIndoor
+        and  a
+        ret  z
+        ldh  a, [$%04X]         ; hOwnMap
+        and  a
+        ld   a, [$DBA5]
+        ret  z
+        pop  hl
+        call $27D0
+        ld   a, [$%04X]
+        ldh  [$FFDF], a
+        ret
+    """ % (HRAM, RECORD + CHEST))
+    rom.patch(0x14, 0x1900, ASM("ldh a, [$FFF6]\nld e, a\nld a, [$DBA5]"), ASM("call $%04X" % CHEST_STUB), fill_nop=True)
 
 
 def addHooks(rom, bank, objects, entities, tileset, sheets, save_rooms):

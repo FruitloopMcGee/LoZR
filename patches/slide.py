@@ -35,10 +35,10 @@ COLOR_PALETTES = 0x67D0                      # and the Color Dungeon's
 def crossedMaps(doors):
     """{room: its map} of the dungeons whose doorways lead elsewhere. A room of our own has the tiles and colors of the one it is a copy of"""
     import ownrooms
-    from doorrando import DOORWAYS, HOME
+    from doorrando import DOORWAYS
     from patches.crossed import SHADOWS
     maps = {room: dungeon - 1 & 0xFF for dungeon in doors.crossed for doorway in DOORWAYS[dungeon] for room in doorway[:2]}
-    ours = {ownrooms.numberOf(name): HOME[ownrooms.source(name)] - 1 for name in ownrooms.names}
+    ours = {ownrooms.numberOf(name): ownrooms.lookOf(name) - 1 for name in ownrooms.names}
     return {**maps, **{shadow: maps[room] for room, shadow in SHADOWS.items() if room in maps}, **ours}
 
 
@@ -1262,7 +1262,7 @@ def addSlides(rom, maps, joints):
         return min(range(len(colors)), key=lambda n: far(colors[n]))
 
     mapOf = lambda room: ownrooms.mapOf(room) if room >= ownrooms.FIRST else maps[room]
-    seen, shown = {}, lambda room: [int(digit, 16) for digit in SHOWN.get(rom.own_rooms[room].source if room in rom.own_rooms else room, "FFFFFFFF")]
+    seen, shown = {}, lambda room: [int(digit, 16) for digit in SHOWN.get(rom.own_rooms[room].source or 0 if room in rom.own_rooms else room, "FFFFFFFF")]
     for old, new in joints:
         if old not in maps or new not in maps:
             continue

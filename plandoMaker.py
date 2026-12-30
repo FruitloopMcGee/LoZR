@@ -124,7 +124,7 @@ def changeWorld(world):
         maker = other
     except (Error, RuntimeError, ValueError, AssertionError) as e:
         rooms = [ownrooms.nameOf(room) for room in getattr(e, "rooms", ())]
-        ownrooms.use(maker.choices.ownRooms())  # (as they were)
+        ownrooms.use(*maker.choices.ownRooms())  # (as they were)
         return json.dumps({"error": str(e) if isinstance(e, ChoiceError) else "That does not work with these settings", "rooms": rooms})
     return json.dumps(_places(maker))
 
@@ -387,6 +387,109 @@ def _kit():
                        "own": leads.others, "keys": "dungeon_keys" in leads.stay})
 
 
+TILE_ORDER = (*range(0x21, 0x2D), 0x03, *range(0x35, 0x3D), 0x43, 0x44, 0x8C, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0F, 0xDF, 0x01, 0xAE, 0xAF, 0xB0, 0x0E, 0x1B, 0x06, 0xD4, 0xCF, 0xD0,
+              0xD1, 0xD2, 0x20, 0xA6, 0xA7, 0xA9, 0x4F, 0xC0, 0xAB, 0xAC, 0xA0)  # what the room builder shows: roomdraw.TILES, and exits
+ENEMY_BOX = 40  # its pictures: the enemy's cell starts at 12, 12
+
+
+def roomKit():
+    """What rooms can be drawn with, as JSON: a picture with a row for each look (1-8) and these tiles in it, 16x16 each, and one with the enemies"""
+    import PIL.Image
+    import roomdraw
+    import trackerData
+    from roomInfo import RoomInfo
+    rom = _rom(maker.rom_filename)
+    palettes, png = trackerData._palettes(rom), lambda image: base64.b64encode(_png(image)).decode()
+    sheet = PIL.Image.new("RGB", (len(TILE_ORDER) * 16, 8 * 16))
+    for look in range(1, 9):
+        import doorrando
+        info = RoomInfo(rom, next(iter(doorrando.layoutOf(look))), look - 1, False)
+        export = mapexportOf(rom)
+        attributes = rom.banks[info.attribute_bank][info.attribute_addr & 0x3FFF:][:0x400]
+        for n, tile in enumerate(TILE_ORDER):
+            info.main_tileset_id = roomdraw.CRYSTAL_TILESET if tile == roomdraw.CRYSTAL else 0
+            tiles = info.getTileset(roomdraw.ANIMATED.get(roomdraw.GROUPS.get(tile), 0x04))
+            for part in range(4):
+                number = rom.banks[0x08][0x03B0 + tile * 4 + part]
+                export.drawSubtile(sheet, n * 16 + part % 2 * 8, (look - 1) * 16 + part // 2 * 8, tiles[number], attributes[tile * 4 + part], info.palette_addr)
+    enemies, pictures = [], PIL.Image.new("RGBA", (len(roomdraw.ENEMIES) * ENEMY_BOX, ENEMY_BOX))
+    for n, (enemy, (name, requirement, sprites)) in enumerate(roomdraw.ENEMIES.items()):
+        slots = {slot: max(values) for slot, values in roomdraw.spritesOf(enemy).items()}
+        for x, y, tile, attribute in sprites:
+            data = trackerData._sheet(rom, slots.get(tile - 0x40 >> 4, 0xFF))[tile % 16 * 16:][:32]
+            for row in range(16):
+                low, high = data[(15 - row if attribute & 0x40 else row) * 2:][:2]
+                for column in range(8):
+                    bit = column if attribute & 0x20 else 7 - column
+                    color = low >> bit & 1 | (high >> bit & 1) << 1
+                    if color and 0 <= x + 12 + column < ENEMY_BOX and 0 <= y + 12 + row < ENEMY_BOX:
+                        pictures.putpixel((n * ENEMY_BOX + x + 12 + column, y + 12 + row), (*palettes[attribute & 7][color], 255))
+        enemies.append({"id": "%02X" % enemy, "name": name, "beat": requirement is not None, "sheets": {slot: sorted(values) for slot, values in roomdraw.spritesOf(enemy).items()}})
+    return json.dumps({"tiles": ["%02X" % tile for tile in TILE_ORDER], "sheet": png(sheet), "enemies": enemies, "pictures": png(pictures), "box": ENEMY_BOX,
+                       "groups": {"%02X" % tile: group for tile, group in roomdraw.GROUPS.items()}, "looks": roomdraw.LOOKS, "most": roomdraw.MOST_ENEMIES})
+
+
+def _drawnPicture(export, drawing):
+    import doorrando
+    import PIL.Image
+    from patches import doors
+    from roomEditor import INDOOR_MACROS
+    from roomInfo import RoomInfo
+    tiles = list(drawing.tiles)
+    for side, at in drawing.exits.items():
+        x, y = {"N": (at, 0), "S": (at, 7), "W": (0, at), "E": (9, at)}[side]
+        for dx, dy, tile in INDOOR_MACROS[doors.OBJECTS["shutter" if side in drawing.only_in else doors.OPEN] + "NSWE".index(side)]:
+            tiles[x + dx + (y + dy) * 10] = tile
+    rom = _rom(maker.rom_filename)
+    info = RoomInfo(rom, next(iter(doorrando.layoutOf(drawing.look))), drawing.look - 1, False)
+    info.main_tileset_id = drawing.tileset()
+    parts, attributes = info.getTileset(drawing.animation()), rom.banks[info.attribute_bank][info.attribute_addr & 0x3FFF:][:0x400]
+    image = PIL.Image.new("RGB", (160, 128))
+    for n, tile in enumerate(tiles):
+        for part in range(4):
+            export.drawSubtile(image, n % 10 * 16 + part % 2 * 8, n // 10 * 16 + part // 2 * 8, parts[rom.banks[0x08][0x03B0 + tile * 4 + part]], attributes[tile * 4 + part], info.palette_addr)
+    return image
+
+
+def mapexportOf(rom):
+    import mapexport
+    return mapexport.MapExport(rom, entities=False)
+
+
+def _png(image):
+    data = io.BytesIO()
+    image.save(data, "PNG")
+    return data.getvalue()
+
+
+def roomCheck(text):
+    """Does this drawn room work? JSON: {"problem", "cells"}, or what Link needs: {"ways": [[from a side, to: a side or "chest", [the items of each way]]]}"""
+    import logic.requirements
+    import roomdraw
+    try:
+        drawing = roomdraw.Drawing(text)
+        drawing.check()
+    except roomdraw.Problem as e:
+        return json.dumps({"problem": str(e), "cells": e.cells})
+    ways = []
+    for start in drawing.exits:
+        for end in (*drawing.exits, "chest"):
+            if end == start or end in drawing.only_in or end == "chest" and drawing.chest is None:
+                continue
+            sets = drawing.takes(start, end)
+            ways.append([start, end, None if sets is None else [[_NAMES.get(item, item) for item in roomdraw.ITEMS if item in some] for some in sets]])
+    solving = roomdraw.solving(drawing, logic.requirements.RequirementsSettings(maker.settings)) if drawing.trigger else None
+    return json.dumps({"ways": ways, "solving": [_NAMES.get(item, item) for item in _anyOf(solving)]})
+
+
+def _anyOf(requirement):
+    """The items that are each enough for it, [] if it is not that simple, or nothing is needed"""
+    from logic.requirements import OR
+    if isinstance(requirement, str):
+        return [requirement]
+    return list(requirement._OR__items) if isinstance(requirement, OR) and not list(requirement._children()) else []
+
+
 def _cells(cells, number):
     import crossed
     p = crossed.pieces(maker.made.world_setup.doors.crossed, True)
@@ -399,11 +502,11 @@ def dungeonRooms(number):
     return json.dumps({"cells": _cells({(n % 8, n // 8): room for n, room in enumerate(layout) if room}, number)})
 
 
-def fillDungeon(number, rooms, size):
+def fillDungeon(number, rooms, size, drawings="{}"):
     """Goes on from these rooms, to about size rooms: {"cells"} as dungeonRooms, or {"error"}"""
-    choices = planworld.Choices(maker.seed, {"rooms": {**{name: room for name, room in maker.choices.rooms.items() if name[1] != str(number)}, **json.loads(rooms)}})
+    choices = planworld.Choices(maker.seed, {"rooms": {**{name: room for name, room in maker.choices.rooms.items() if name[1] != str(number)}, **json.loads(rooms)}, "drawings": {**maker.choices.drawings, **json.loads(drawings)}})
     try:
-        with ownrooms.using(choices.ownRooms()):
+        with ownrooms.using(*choices.ownRooms()):
             return json.dumps(_fill(number, choices.rooms, size))
     except ChoiceError as e:
         return json.dumps({"error": str(e), "rooms": []})
@@ -424,6 +527,14 @@ def _fill(number, rooms, size):
     return {"cells": _cells(next(plan for plan in doors.plans if plan.number == number).cells, number)}
 
 
+def _picture(rooms, room):
+    """A room 80x64, drawn ones as well. rooms: a MapExport"""
+    import PIL.Image
+    drawing = ownrooms.drawingAt(room)
+    picture = _drawnPicture(rooms, drawing) if drawing else rooms.buildRoom(ownrooms.looksLike(room))
+    return picture.resize((80, 64), PIL.Image.BOX)
+
+
 def dungeonMap(number):
     """Its floors as JSON, with a picture and the doorways that can be chosen, in % of it"""
     import doorrando
@@ -436,7 +547,7 @@ def dungeonMap(number):
     for here, width, height, ways in _floors(number):
         image = PIL.Image.new("RGB", (width * 80, height * 64))
         for room, (x, y) in here.items():
-            image.paste(rooms.buildRoom(ownrooms.looksLike(room)).resize((80, 64), PIL.Image.BOX), (x * 80, y * 64))
+            image.paste(_picture(rooms, room), (x * 80, y * 64))
         data = io.BytesIO()
         image.save(data, "PNG")
         floors.append({"picture": base64.b64encode(data.getvalue()).decode(), "doors": [

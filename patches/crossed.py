@@ -42,6 +42,7 @@ LAYOUTS, LAYOUT_COUNT = 0x0220, 13   # bank $14: by map 0-$0A, then the Color Du
 COLOR, TOWER = 0xFF, 0x06            # maps
 COLOR_LAYOUT, TOWER_DOWN = 11, 12    # and the places of their 8x8 maps
 COLOR_BOSS_CELL = 0x19
+CHEST_ROOM = 0x113       # one that has a chest, and looks like it on the pause screen's map
 BLAINO_WARPS = {0x164: 0x174}        # in Angler's Tunnel his punch leads to this room (patches/enemies.py), not to the entrance: here it does
 NONE = 0xFE
 SHADOWS = {0x222: 0x22B, 0x223: 0x22C, 0x226: 0x22D, 0x227: 0x22E}  # Eagle's Tower, once its top fell: these are there instead
@@ -755,6 +756,7 @@ def addCrossed(rom, layouts):
         jp   $3FF5
     """ % (cell_map, enter_room, CROSSED_BANK))
     if own:  # (+ 15: go)
+        ownrooms.addChests(rom)
         rom.patch(0x14, 0x1866, 0x1884, ASM("ld hl, $%04X\njp $%04X" % (cell_status, STUB_14 + 15)), fill_nop=True)
     else:
         rom.patch(0x14, 0x1867, ASM("ld a, [hl]\nld e, a\nld d, $00"), ASM("call $%04X" % STUB_14), fill_nop=True)
@@ -982,7 +984,7 @@ def _setMaps(rom, layouts):
                     bank[ORIGINS - 0x4000 + layout_nr * 256 + n] = NONE
 
     for room, own in rom.own_rooms.items():
-        look[room], origin[room] = 0xEF, ownrooms.mapOf(room)  # (a room without a chest)
+        look[room], origin[room] = look[CHEST_ROOM] if own.chestCell() is not None else 0xEF, ownrooms.mapOf(room)
     for room, how in look.items():
         bank[LOOKS - 0x4000 + room - 0x100] = how
 

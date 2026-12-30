@@ -291,7 +291,7 @@ class _Part:
         rooms = {place: next(iter(inside)) for place, inside in _roomsOf({number: cut}, home).items() if inside}
         first = len(leads.static)
         ids = {place: first + n for n, place in enumerate(rooms)}
-        self.entrance = ids[entrance]
+        self.entrance = ids.get(entrance)  # (None: rooms of our own)
         self.places = {name: ids[place] for name, place in cut.places.items() if place in ids}
         self.own, self.backs, self.locks, self.passes, self.needed, self.look, self.spots = {}, {}, {}, {}, {}, {}, {}
         self.switch_at = {}  # {the event of a switch: (its place, those beside it)}

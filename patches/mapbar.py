@@ -17,7 +17,9 @@ from entranceInfo import ENTRANCE_INFO
 from checkMetadata import checkMetadataTable
 from locations.keyLocation import KeyLocation
 from locations.pot import Pot
+import ownrooms
 from patches import banks
+from patches.ownrooms import FIRST as OWN_FIRST, STATUS as OWN_STATUS
 from roomEditor import RoomEditor
 from patches.checkcount import Checks, addCheckCount
 from patches.dungeon import CHAIN_ADDR
@@ -81,8 +83,10 @@ def checkFlag(name_id):
     """(address, mask, alternate address or 0) of a check, None if it cannot be tracked."""
     if name_id in UNTRACKED or name_id not in checkMetadataTable:
         return None
-    room = int(name_id.split('-')[0], 16)
-    if room >= 0x300:
+    room = ownrooms.roomOf(name_id.split('-')[0])
+    if room >= OWN_FIRST:
+        address = OWN_STATUS + room - OWN_FIRST
+    elif room >= 0x300:
         address = 0xDDE0 + room - 0x300  # color dungeon
     else:
         address = 0xD800 + room

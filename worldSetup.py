@@ -237,7 +237,7 @@ class WorldSetup:
     def randomize(self, settings, rnd, choices=None):
         """choices: a plan's (planworld.py)"""
         import ownrooms
-        ownrooms.use(choices.ownRooms() if choices else ())
+        ownrooms.use(*(choices.ownRooms() if choices else ((),)))
         doors_change = settings.doorrando or settings.crossdoors
         if doors_change:
             import doorrando

@@ -177,15 +177,24 @@ class Cut:
         else:
             self[first].connect(self[second], requirement, back=False)
 
-    def exit(self, room, ghost, place):
-        """A doorway of a room of our own (ownrooms.py): it leads elsewhere, whatever is there"""
+    def isOpen(self, room, ghost):
+        """Is this doorway of a room of our own neither locked nor a bomb wall?"""
+        return isinstance(self.doors, doorrando.AnyDoors) or self.doors.walled(self.number, room, ghost) or self.doors.kindAt(self.number, room, room, ghost) == OPEN
+
+    def exit(self, room, ghost, place, leave=""):
+        """A doorway of a room of our own (ownrooms.py): it leads elsewhere, whatever is there. place: where Link comes in, leave: where he
+        goes out (the same without it, None: nowhere)"""
         place = self[place]
-        self.room(room, place)
+        if leave == "":
+            self.room(room, place)
+            leave = place
         self.arrive[room, ghost] = place
+        if leave is None:
+            return
         if isinstance(self.doors, doorrando.AnyDoors):
-            self.passes.append((room, ghost, place, place, None, None))
+            self.passes.append((room, ghost, leave, leave, None, None))
         else:
-            self.moved.append((room, ghost, place, self.r.bomb_wall if self.doors.kindAt(self.number, room, room, ghost) == BOMBABLE else None))
+            self.moved.append((room, ghost, leave, self.r.bomb_wall if self.doors.kindAt(self.number, room, room, ghost) == BOMBABLE else None))
 
     def fight(self, room):
         """What the boss or miniboss in this room takes (Insane Mode)"""

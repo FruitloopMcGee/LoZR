@@ -21,6 +21,7 @@ function bossPicture(data) {
 let changes = 0;
 function change(next, then) {
     if (W.busy) return;
+    if (next.drawings) for (const id of Object.keys(next.drawings)) if (!Object.values(next.rooms || {}).some((room) => like(room) === id)) delete next.drawings[id];  // (in no dungeon any more)
     for (const name of Object.keys(next)) if (!Object.keys(next[name]).length) delete next[name];
     W.busy = true; W.refused = ""; W.next = next; W.then = then; changes++;
     draw();
@@ -66,6 +67,8 @@ function worldTab() {
     if (W.page === "doors") return doorPage();
     if (W.page === "build") return buildPage();
     if (W.page === "kit") return kitPage();
+    if (W.page === "rooms") return roomsPage();
+    if (W.page === "draw") return drawPage();
     if (W.page === "bingo") return bingoPage();
     if (W.page === "hints") return hintPage();
     const c = D.choices;
@@ -81,6 +84,7 @@ function worldTab() {
     }).join("");
     if (c.entrances.length) html += section("entrances", "Entrances", howMany("entrances"), c.entrances.length);
     if (c.doorDungeons.length) html += section("doors", "Dungeon doors", howMany("doors") + howMany("shut") + howMany("mix") + howMany("vanilla") + c.built.length, "");
+    if (c.canBuild) html += section("rooms", "Your rooms", 0, library().length || "");
     if (c.goals.length) html += section("bingo", "Bingo board", howMany("bingo"), 25);
     if (c.hints.length) html += section("hints", "Hint texts", howMany("hints"), c.hints.length);
     if (c.prices.length) html += section("prices", "Prices", howMany("prices"), c.prices.length);
@@ -161,6 +165,7 @@ function doorPage() {
 function worldSheet() {
     const c = D.choices, find = S.find.trim().toLowerCase(), [name, id] = W.pick;
     if (name === "save") return `<button class="any" data-save="open"><b>Plan</b><br>A text file. You can open it here again.</button><button class="any" data-save="secret"${S.state && S.state.refuse ? " disabled" : ""}><b>Secret plan</b><br>For a friend. They can make the seed with it, but the app does not show them what is where.</button>`;
+    if (["paste", "share", "drop"].includes(name)) return roomSheet();
     if (name === "fill") return `<p class="warning">The maker goes on from the rooms you placed. Undo and try again if you don't like it.</p>` + [[18, "Small", "about 18 rooms"], [32, "Medium", "about 32 rooms"], [50, "Big", "about 50 rooms"]].map(([size, text, about]) => `<button class="any" data-fill="${size}"><b>${text}</b>, ${about}</button>`).join("");
     if (name === "add") {
         const list = D.items.filter((item) => !inSeed(item) && (!find || item.name.toLowerCase().includes(find)));
@@ -194,6 +199,9 @@ function worldSheet() {
 function worldTitle() {
     const [name, id] = W.pick, c = D.choices;
     if (name === "save") return ["Save", ""];
+    if (name === "paste") return ["Add a room", "From someone's text"];
+    if (name === "share") return ["Share this room", ""];
+    if (name === "drop") return ["Delete this room?", ""];
     if (name === "fill") return ["Fill in the rest", ""];
     if (name === "add") return ["Add an item", "It takes the place of some junk"];
     if (name === "bingo") return ["Square " + id, "Row " + Math.ceil(id / 5) + ", column " + ((id - 1) % 5 + 1)];
@@ -214,7 +222,7 @@ function choose(value) {
 // ---- Taps. true: it was for this tab
 function worldTap(d) {
     W.wrong = "";
-    if (builderTap(d)) return true;
+    if (roomTap(d) || builderTap(d)) return true;
     if (d.answer === "list") W.ask.open = !W.ask.open;
     else if (d.answer) { const go = W.ask.go; W.ask = null; if (d.answer === "yes") go(); }
     else if (d.section) {

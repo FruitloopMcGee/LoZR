@@ -172,3 +172,20 @@ html.dark .go { color: #0b1b2a; }
 .todo .kit { margin: 8px 0 0; }
 .mix .go { border-color: transparent; }
 @media (min-width: 700px) { .kit { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); } .slate { max-width: 760px; } }
+
+/* The room builder (js/plandoroom.js) */
+#board { display: block; width: calc(100% - 32px); margin: 8px 16px 10px; aspect-ratio: 10/8; image-rendering: pixelated; border-radius: 4px; background: #000; touch-action: none; cursor: crosshair; position: sticky; top: 8px; z-index: 2; box-shadow: 0 0 0 8px var(--lozr-card-back); }
+.roomname { padding: 10px 16px 0; }
+.roomname input { width: 100%; font: inherit; font-size: 18px; font-weight: 600; color: inherit; background: var(--lozr-field-back); border: 1px solid var(--lozr-select-border); border-radius: 4px; padding: 9px 12px; }
+.tl, .foe { display: block; width: 34px; height: 34px; image-rendering: pixelated; background-image: var(--tiles); background-size: var(--tilesize); }
+.foe { width: 56px; height: 44px; margin: -4px 0 -2px; background-image: var(--foes); background-size: var(--foesize); }
+.toolgrid { margin: 0 16px 8px; grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); }
+.toolgrid button { min-height: 72px; }
+.note.good { border-left: 4px solid var(--plan-good); }
+.note ul { margin: 6px 0 0; padding-left: 20px; }
+.kinds.two { grid-template-columns: repeat(2, 1fr); }
+.kinds.two button { justify-content: center; min-height: 44px; }
+.flushmix { margin: 8px 0 0; }
+.newroom { aspect-ratio: 10/8; border: 2px dashed var(--lozr-select-border); background: none; color: var(--a-link-color, #0277bd); text-align: center; font-size: 14px; }
+.kit.big3 { grid-template-columns: repeat(3, 1fr); }
+@media (min-width: 700px) { #board { max-width: 760px; } .kit.big3 { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }

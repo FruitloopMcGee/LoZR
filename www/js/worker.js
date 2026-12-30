@@ -52,10 +52,14 @@ self.onmessage = async (event) => {
                 answer.result = JSON.parse(self.pyplando.changeWorld(event.data.world));
             } else if (type == "plandoKit") {
                 answer.result = JSON.parse(self.pyplando.kit());
+            } else if (type == "plandoRoomKit") {
+                answer.result = JSON.parse(self.pyplando.roomKit());
+            } else if (type == "plandoRoomCheck") {
+                answer.result = JSON.parse(self.pyplando.roomCheck(event.data.room));
             } else if (type == "plandoRooms") {
                 answer.result = JSON.parse(self.pyplando.dungeonRooms(event.data.dungeon));
             } else if (type == "plandoFill") {
-                answer.result = JSON.parse(self.pyplando.fillDungeon(event.data.dungeon, event.data.rooms, event.data.size));
+                answer.result = JSON.parse(self.pyplando.fillDungeon(event.data.dungeon, event.data.rooms, event.data.size, event.data.drawings || "{}"));
             } else if (type == "plandoDungeon") {
                 answer.result = JSON.parse(self.pyplando.dungeonMap(event.data.dungeon));
             } else {

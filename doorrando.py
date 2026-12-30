@@ -55,6 +55,9 @@ WHERE = {doorway[:2]: (n, number) for n, doorways in DOORWAYS.items() for number
 SPOTS = {(room, x, y): (n, place) for n in MOVES for room, spots in getattr(DUNGEONS[n], "SPOTS", {}).items() for x, y, place in spots}
 
 
+OWN_SHUT, OWN_ONLY_IN = set(), set()  # rooms of our own that shut, and their doorways that are shut from inside: {(room, the ghost behind it)} (ownrooms.py)
+
+
 def layoutOf(dungeon):
     """{room: its place on the game's map of the dungeon (LAYOUT)}"""
     module = DUNGEONS[dungeon]
@@ -166,6 +169,9 @@ class Doors:
     def shut(self, dungeon, room, a, b):
         """Does this open doorway shut behind Link until the room is cleared?"""
         dungeon = HOME[room]
+        if dungeon == OWN:  # (never in the game's own doors: Doors.original)
+            only_in = (room, b if room == a else a) in OWN_ONLY_IN  # (whatever it is on the other side)
+            return OWN in self.links and not self.walled(dungeon, room, b if room == a else a) and (only_in or room in OWN_SHUT and self.kindAt(dungeon, room, a, b) == OPEN)
         return (room in self.kill_rooms[dungeon] or room in self.fights) and not self.walled(dungeon, room, b if room == a else a) and self.kindAt(dungeon, room, a, b) == OPEN
 
     def stairways(self):

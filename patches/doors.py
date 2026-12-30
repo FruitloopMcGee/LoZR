@@ -222,10 +222,15 @@ def _eventAt(room):
 
 
 def _setEvent(rom, room, event):
+    if room >= ownrooms.FIRST:
+        rom.own_rooms[room].event = event
+        return
     rom.banks[0x14][_eventAt(room)] = event
 
 
 def _event(rom, room):
+    if room >= ownrooms.FIRST:
+        return rom.own_rooms[room].event
     return rom.banks[0x14][_eventAt(room)]
 
 
@@ -337,7 +342,15 @@ def addDoors(rom, doors):
         ld   b, a
         and  $1F
         cp   $01                ; TRIGGER_KILL_ALL_ENEMIES
+#IF OWN_ROOMS
+        jr   z, kills
+        ldh  a, [$FF81]         ; hOwnMap: a drawn room can want something else (patches/ownrooms.py)
+        and  a
+        ret  z
+    kills:
+#ELSE
         ret  nz
+#ENDIF
         ld   a, b
         and  $E0
         cp   $60                ; EFFECT_REVEAL_CHEST
@@ -361,6 +374,7 @@ def addDoors(rom, doors):
         ld   hl, $C18F          ; wRoomEventEffectExecuted
         or   [hl]
         ret  nz
+    close:
         ldh  a, [$FF98]         ; (as CloseDoors, 02:5E7B: once Link is in)
         sub  $11
         cp   $7E
@@ -372,6 +386,14 @@ def addDoors(rom, doors):
         ld   a, $01
         ld   [$C18D], a         ; wEnqueueDoorsClosing
         inc  a
+#IF OWN_ROOMS
+        ld   hl, $C18E
+        inc  [hl]
+        dec  [hl]
+        jr   nz, event2
+        inc  a                  ; (3: for good)
+    event2:
+#ENDIF
         ld   [$C190], a         ; (2: shut by this)
         ld   a, $04
         ld   [$C111], a
@@ -381,7 +403,19 @@ def addDoors(rom, doors):
     solved:                     ; (the game clears wRoomEvent once its effect is done)
         ld   a, [$C190]
         cp   $02
+#IF OWN_ROOMS
+        jr   z, open
+        and  a
         ret  nz
+        ldh  a, [$FF81]
+        and  a
+        jr   nz, close          ; a drawn room with nothing to do: its shutters are only a way in
+        ret
+    open:
+        ld   a, $02
+#ELSE
+        ret  nz
+#ENDIF
         dec  a
         ld   [$C190], a
         ld   [$C18C], a         ; wEnqueueDoorsOpening
@@ -438,7 +472,7 @@ def readDoors(rom):
     """What the seed picked, or None"""
     if len(rom.banks) <= DOORS_BANK or bytes(rom.banks[DOORS_BANK][DATA - 0x4000:DATA - 0x4000 + 4]) != SIGN:
         return None
-    ownrooms.use(rom.own_rooms.names())
+    ownrooms.use(rom.own_rooms.names(), rom.own_rooms.drawings())
     data = rom.banks[DOORS_BANK][DATA - 0x4000 + 4:DATA - 0x4000 + 0x400]
     kinds, kill_rooms, at = {}, {}, 0
     while data[at] != 0xFF:

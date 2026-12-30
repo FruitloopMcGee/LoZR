@@ -32,6 +32,8 @@ function start() {
         else if (d.type === "plandoChange") worldChanged(d);
         else if (d.type === "plandoDungeon") dungeonMapped(d);
         else if (d.type === "plandoKit") kitCame(d);
+        else if (d.type === "plandoRoomKit") roomKitCame(d);
+        else if (d.type === "plandoRoomCheck") roomChecked(d);
         else if (d.type === "plandoRooms" || d.type === "plandoFill") roomsCame(d);
     };
     openWorld(bytes);
@@ -99,7 +101,7 @@ function remember() {
     S.now = now; S.undoing = null;
 }
 function undo() {
-    if (builderUndo()) return;
+    if (roomUndo() || builderUndo()) return;
     const last = S.history.pop();
     if (!last) return;
     const [old, world] = JSON.parse(last), back = () => { plan.items = old; plan.areas = {}; };
@@ -240,11 +242,12 @@ function draw() {
     document.body.classList.toggle("busy", W.busy);
     $("#body").innerHTML = S.tab === "places" ? places() : S.tab === "map" ? map() : S.tab === "world" ? worldTab() : itemList();
     const count = `${n} placed${more ? `, ${more} chosen` : `, ${D.checks.length - n} random`}`;
-    const say = W.busy ? ["", "Making the world", "One moment"] : W.refused ? ["warn", "That does not work", W.refused] : building || kit ? builderState() : !n && !more ? ["", "Nothing placed yet", "Everything is random"] : !r ? ["", "Checking", count] : r.ok ? ["good", r.text || (S.thorough ? "This can be won" : "Looks good so far"), count] : ["warn", "This can't be won yet", r.text];
+    const say = W.busy ? ["", "Making the world", "One moment"] : W.refused ? ["warn", "That does not work", W.refused] : building || kit ? builderState() : S.tab === "world" && ["rooms", "draw"].includes(W.page) ? roomState() : !n && !more ? ["", "Nothing placed yet", "Everything is random"] : !r ? ["", "Checking", count] : r.ok ? ["good", r.text || (S.thorough ? "This can be won" : "Looks good so far"), count] : ["warn", "This can't be won yet", r.text];
     state.className = say[0]; state.innerHTML = `<b>${esc(say[1])}</b>${esc(say[2])}`;
     $("#make").disabled = !n && !more || !r || r.refuse || W.busy;
     $("#save").disabled = !n && !more;
-    $("#undo").disabled = !(building ? B.history.length : S.history.length) || W.busy;
+    $("#undo").disabled = !(building ? B.history.length : S.tab === "world" && W.page === "draw" ? R.history.length : S.history.length) || W.busy;
+    drawBoard();
     sheet();
     askMap();
 }

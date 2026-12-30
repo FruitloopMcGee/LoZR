@@ -162,7 +162,7 @@ _PIECES = {}
 
 def pieces(dungeons, contained):
     import ownrooms
-    key = dungeons, contained, ownrooms.names
+    key = dungeons, contained, *ownrooms.key()
     if key not in _PIECES:
         for old in [old for old in _PIECES if old[2]]:
             del _PIECES[old]

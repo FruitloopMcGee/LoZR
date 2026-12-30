@@ -41,6 +41,7 @@ picked          bosses, pots...     which item    there are       where they fit
 | Door rando | `doorrando.py` | `logic/doors.py`, `logic/doors0.py` to `doors8.py` | `patches/doors.py` |
 | Crossed doors, floors | `crossed.py` | `logic/crossed.py` | `patches/crossed.py` |
 | Rooms of our own (more than the game has numbers for) | a plan (`planworld.py`), `ownrooms.py` | `ownrooms.py` | `patches/ownrooms.py` |
+| Rooms that players draw | `www/js/plandoroom.js` (as text, in a plan) | `roomdraw.py`: what a room can have, and what Link needs in it | `patches/ownrooms.py` (`_draw`), `patches/doors.py` |
 | New stairs | `crossed.py` | `logic/crossed.py` | `patches/stairs.py` |
 | Slides between different rooms | - | - | `patches/slide.py`, `slidecolors.py` |
 | Insane Mode | `fights.py` | `logic/doors.py` (fights) | `patches/fights.py`, `bossfights.py`, `sidefights.py` (fish, eagle) |

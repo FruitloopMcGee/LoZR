@@ -9,8 +9,9 @@ A choice that does not fit raises ChoiceError. Lines in the plan file:
     Door:D2-123-124:KEY         (OPEN, KEY, BOMB, NIGHTMARE: a doorway by its two rooms, doorrando.DOORWAYS, and the dungeon they are in.
                                 With Crossed doors they can be elsewhere in another world. The choice was for that dungeon, so then it is gone)
     Mix:ALL:2, Mix:D3:1         (Crossed doors: other maps than the ones the seed rolled first)
+    Drawing:R1:4/KD/N4,E3!/...  (a room that somebody drew, roomdraw.py)
     Room:D2-37:136              (a dungeon that is built by hand: the room at x 3, y 7 of its map. All its rooms, but for the stairs' passages.
-                                136+1: a copy of that room, ownrooms.py)
+                                136+1: a copy of that room, R1: a drawn one, ownrooms.py)
     Shut:D2-120:YES             (a room that shuts until its enemies are beaten: doorrando.KILL_ROOMS)
     Price:2A1-1:300, Price:TRACY:20
     Cave:moblin_cave:WALL       (or OPEN: patches/bombcaves.py)
@@ -78,7 +79,7 @@ class Choices:
             setattr(self, name, dict((data or {}).get(name) or {}))
 
     LINES = {"BOSS": "bosses", "MINIBOSS": "minibosses", "VANILLA": "vanilla", "ENTRANCE": "entrances", "DOOR": "doors", "MIX": "mix",
-             "ROOM": "rooms", "SHUT": "shut", "PRICE": "prices", "CAVE": "caves", "BINGO": "bingo", "HINT": "hints"}
+             "ROOM": "rooms", "DRAWING": "drawings", "SHUT": "shut", "PRICE": "prices", "CAVE": "caves", "BINGO": "bingo", "HINT": "hints"}
 
     def readLine(self, entry_type, params):
         """A line of a plan file, in capitals. False: it is none of these"""
@@ -300,12 +301,9 @@ class Choices:
     def ownRooms(self):
         """The names of the rooms of our own that it has (ownrooms.py)"""
         import ownrooms
-        names = [room for room in self.rooms.values() if "+" in room]
-        for name in names:
-            problem = ownrooms.problem(name)
-            if problem or names.count(name) > 1:
-                raise ChoiceError(problem or "The plan has the room %s twice" % name)
-        return names
+        names = [room for room in self.rooms.values() if ownrooms.isOwn(room)]
+        ownrooms.checkNames(names, self.drawings)
+        return names, self.drawings
 
     def builds(self, settings, dungeons, vanilla):
         """{dungeon: crossed.Build}"""
@@ -315,7 +313,7 @@ class Choices:
         result = {}
         for name, room in self.rooms.items():
             place = re.fullmatch(r"D([0-8])-([0-7])([0-7])", name)
-            if not place or not re.fullmatch(r"[0-3][0-9A-F]{2}(\+[0-9]+)?", room):
+            if not place or not re.fullmatch(r"([0-3][0-9A-F]{2}|R[0-9]+)(\+[0-9]+)?", room):
                 raise ChoiceError("The plan has no room %s:%s" % (name, room))
             result.setdefault(int(place[1]), crossed.Build({})).cells[int(place[2]), int(place[3])] = ownrooms.numberOf(room)
         if result:
@@ -346,7 +344,7 @@ class Choices:
             raise ChoiceError("The doors of dungeons need the normal overworld or Dungeon chain")
         wanted, now, gone = {}, world_setup.doors or doorrando.Doors({}, {}), []
         for name, kind in self.doors.items():
-            rooms = re.fullmatch(r"D([0-8])-([0-3][0-9A-F]{2}(?:\+[0-9]+)?)-([0-3][0-9A-F]{2}|[NESW])", name)
+            rooms = re.fullmatch(r"D([0-8])-((?:[0-3][0-9A-F]{2}|R[0-9]+)(?:\+[0-9]+)?)-([0-3][0-9A-F]{2}|[NESW])", name)
             where = ownrooms.doorwayOf(rooms[2], rooms[3]) if rooms else None
             if where is None or kind not in KINDS:
                 raise ChoiceError("The plan has no doorway %s:%s" % (name, kind))
