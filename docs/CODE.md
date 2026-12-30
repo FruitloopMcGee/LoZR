@@ -42,6 +42,7 @@ picked          bosses, pots...     which item    there are       where they fit
 | Crossed doors, floors | `crossed.py` | `logic/crossed.py` | `patches/crossed.py` |
 | Rooms of our own (more than the game has numbers for) | a plan (`planworld.py`), `ownrooms.py` | `ownrooms.py` | `patches/ownrooms.py` |
 | Rooms that players draw | `www/js/plandoroom.js` (as text, in a plan) | `roomdraw.py`: what a room can have, and what Link needs in it | `patches/ownrooms.py` (`_draw`), `patches/doors.py` |
+| Big rooms: up to 16 screens that stay together | the same: one drawing, `R1.1`, `R1.2`... are its screens | `roomdraw.py`, `roomrules.py`: all screens as one board | a room for each screen, `patches/roomrules.py` remembers those Link is not in |
 | Their own rules ("when Link does this, that happens") and the lever that starts a room over | `www/js/plandoroom.js` | `roomrules.py`: plays the room to find out what Link needs | `patches/roomrules.py` (in as many banks as the rules take) |
 | New stairs | `crossed.py` | `logic/crossed.py` | `patches/stairs.py` |
 | Slides between different rooms | - | - | `patches/slide.py`, `slidecolors.py` |

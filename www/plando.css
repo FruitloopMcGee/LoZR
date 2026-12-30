@@ -175,6 +175,12 @@ html.dark .go { color: #0b1b2a; }
 
 /* The room builder (js/plandoroom.js) */
 .boardbox { position: sticky; top: 0; z-index: 2; padding: 8px 16px; margin-bottom: 2px; background: var(--lozr-card-back); }
+.whole { position: relative; width: calc(var(--share) * 100%); margin: 0 auto 8px; }
+.whole canvas { position: absolute; border-radius: 3px; background: #000; image-rendering: pixelated; }
+.whole button { position: absolute; min-height: 0; padding: 0; border: 1px solid rgb(255 255 255 / 30%); border-radius: 3px; background: none; }
+.whole button.on { border: 2px solid var(--plan-accent); }
+.whole button.bad { border-color: var(--plan-warn); border-width: 2px; }
+.whole button.plus { border-style: dashed; font-size: 20px; }
 #board { display: block; width: 100%; aspect-ratio: 10/8; image-rendering: pixelated; border-radius: 4px; background: #000; touch-action: none; cursor: crosshair; }
 .picking { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0 0; }
 .picking button { flex: none; min-height: 40px; padding: 0 20px; }

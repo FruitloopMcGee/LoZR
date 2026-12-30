@@ -2,7 +2,11 @@
 
 A bank of its own has the code, each room's rules, and the pictures of four things the game does not have (roomdraw.py MARK, BUTTON, LEVER).
 Load runs as Link comes in, once the room's objects are there and before they are drawn. Frame runs in each frame, before the doors' code
-(patches/doors.py), and does the doors of a room with rules, too. The lever warps Link to the room he is in: everything is as it was."""
+(patches/doors.py), and does the doors of a room with rules, too. The lever warps Link to where he came in: everything is as it was.
+
+A big room (roomdraw.py) is a room for each of its screens here. All have the same rules, each with its own squares only. BOARDS keeps the
+screens Link is not in (Save, as he leaves one). A rule that looks at what is there (WIDE) is due once each screen says so (R_MET). What it
+does elsewhere happens as Link gets there (Late, R_SOON)."""
 import roomdraw
 import roomrules
 from assembler import ASM, Assembler
@@ -18,6 +22,7 @@ STUB, TILE_STUB = 0x7E94, 0x0D36                 # free: bank 2, bank 0 (where p
 FOR_METATILES, PHYSICS = (0x08, 0x03B0), 0x0BD4  # by object: its 4 tiles, how solid it is
 OBJECTS_THERE = 0xEC                             # the game's list of tiles has that many. What comes next is the Color Dungeon's list
 NEW_LIST = 0x7C00                                # so a copy of bank 8 (banks.OBJECT_TILES) has a longer one
+BOARDS = 4                                       # that bank of the save memory (128 KB then): 16 bytes for each row, 128 for each screen. The game uses bank 0, patches/mapnotes.py 1 to 3
 SOLVED = 0x20                                    # the room's status: all rules are done
 # What the four look like: a quarter (8x8), the rest is its mirror image, or a left half (8x16). 0-3 are the colors
 PRESSED_ART = """
@@ -131,6 +136,23 @@ R_WAIT      := R_ON + $4C
 R_ICE       := R_ON + $4D       ; Link slides: hLinkDirection + 1
 R_DICE      := R_ON + $50       ; the rolling blocks: the cell of each ($FF: none), and which of DICE it is
 R_BANK      := $%04X            ; the bank of this room's rules, 0: none
+R_GROUP     := R_ON + $60       ; the number of the big room, 0: it is none
+R_HERE      := R_ON + $61       ; which screen this is, how many there are, on which sides it goes on (up, down, left, right: a bit each)
+R_SCREENS   := R_ON + $62
+R_GOES      := R_ON + $63
+R_ROOMS     := R_ON + $64       ; where the numbers of all its rooms are: map, room
+R_STAY      := R_ON + $66       ; $A5: he left a screen of it just now
+R_SOON      := R_ON + $67       ; a bit for each rule whose enemies still have to come here
+R_ONLY      := R_ON + $68       ; not 0: of what this rule does only the enemies
+R_FROM      := R_ON + $69       ; the map and room he came in by
+R_FULL      := R_ON + $6B       ; all bits of the rule that is looked at, and how many of its squares are here
+R_LOCAL     := R_ON + $6C
+R_RAFT      := R_ON + $6D       ; the screen with the moving floor
+R_MET       := R_ON + $70       ; for each screen, a bit for each rule: nothing is missing there
+R_THERE     := R_ON + $80       ; for each screen, a bit for each rule: what it does is done there
+BOARDS      := $04
+OLD_MAP     := $%04X            ; the map he comes from, 0: one of the game (patches/ownrooms.py)
+CLEARED     := $%04X
 DICE        := $F6
 TARGETS     := $FC
 SOLID       := $%04X
@@ -151,6 +173,8 @@ HIDDEN_FLOOR := $%02X
 HIDDEN_PIT  := $%02X
 HANDLE      := $%02X            ; (an entity)
 PIT         := $01
+SOLVED      := $%02X
+STATUS_PAGE := $%02X
 BLOCK       := $%02X
 PUSH_BLOCK  := $%02X
 LIT         := $%02X
@@ -165,15 +189,16 @@ OBJECTS     := $D711            ; wRoomObjects: rows are 16 apart
 ; A rule: 0 its length, 1 WHEN, 2 the bits of the rules it waits for, 3 where in it is what it does, 4 within how many seconds, 5 how many cells,
 ; 6 the cells (y, x: a digit each), for G also what is there at first. Then what it does: 1 D, 2 C, 3 L, 4 F (tile, how many, cells), 5 E,
 ; 6 Y (how many, each cell and what is under it), 7 M (the text's address), 8 R, 0: the end
-""" % (BANK, ICE_ITEMS, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
+""" % (BANK, ICE_ITEMS, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, ownrooms.HRAM + 2, ownrooms.CLEARED, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
        roomdraw.PAD, roomdraw.PAD_LIT, roomdraw.ICE, roomdraw.SWITCH, roomdraw.SWITCHED, roomdraw.STONE, roomdraw.RAFT,
-       roomdraw.GEM, roomdraw.ICE_GEM, roomdraw.HIDDEN_FLOOR, roomdraw.HIDDEN_PIT, roomdraw.HANDLE,
+       roomdraw.GEM, roomdraw.ICE_GEM, roomdraw.HIDDEN_FLOOR, roomdraw.HIDDEN_PIT, roomdraw.HANDLE, SOLVED, ownrooms.STATUS >> 8,
        roomdraw.BLOCK, roomdraw.PUSH_BLOCK, roomdraw.LIT, roomdraw.FLOOR, roomdraw.CHEST, roomdraw.BUTTON, roomdraw.PRESSED, roomdraw.PULLED) + """
     jp   Frame                  ; +0
     jp   Load                   ; +3
     jp   Gems                   ; +6
     jp   LoadHere               ; +9
     jp   LoadIce                ; +12
+    jp   Save                   ; +15
 
 ; -> [hMultiPurpose0]: 1: the doors here are not for patches/doors.py
 Frame:
@@ -201,6 +226,10 @@ Run:
     ld   [R_X], a
     ldh  a, [$FF99]
     ld   [R_Y], a
+    ldh  a, [OWN_MAP]
+    ld   [R_FROM], a
+    ldh  a, [OWN_ROOM]
+    ld   [R_FROM + 1], a
 .started:
     call Lever
     call Underfoot
@@ -227,6 +256,9 @@ Run:
     ld   a, [R_DO + 1]
     and  a
     jp   nz, Act
+    ld   a, [R_SOON]
+    and  a
+    jp   nz, Late
     ld   a, [R_WRONG]
     and  a
     jp   nz, Wrong
@@ -340,20 +372,13 @@ Put:
 ; ---- Link comes in
 Load:
     call $27D0
-    ld   hl, R_ON
-    ld   b, $58
-    xor  a
-.clear:
-    ld   [hl+], a
-    dec  b
-    jr   nz, .clear
     call .room
     ld   de, ROOM_BANKS
     add  hl, de
     ld   a, [hl]
     ld   [R_BANK], a
     and  a
-    ret  z
+    jp   z, Clear
     cp   BANK_SELF
     jr   z, LoadHere
     ld   b, a
@@ -377,6 +402,87 @@ LoadHere:
     ld   a, [hl+]
     ld   h, [hl]
     ld   l, a
+    ld   a, [hl+]               ; which big room it is, 0: none
+    and  a
+    jr   nz, .big
+    push hl
+    call Clear
+    pop  hl
+    jr   .own
+.big:
+    ld   b, a
+    ld   a, [R_STAY]
+    cp   $A5
+    jr   nz, .new
+    ldh  a, [OLD_MAP]
+    and  a
+    jr   z, .new
+    ld   a, [R_GROUP]
+    cp   b
+    jr   z, .stays
+.new:
+    push hl
+    push bc
+    call Clear
+    ld   a, BOARDS              ; (no screen was there yet)
+    di
+    ld   [$4000], a
+    ld   hl, $A00C
+    ld   de, $0080
+    ld   b, $10
+    xor  a
+.board:
+    ld   [hl], a
+    add  hl, de
+    dec  b
+    jr   nz, .board
+    ld   [$4000], a
+    ei
+    pop  bc
+    pop  hl
+    ld   a, b
+    ld   [R_GROUP], a
+    push hl
+    inc  hl
+    inc  hl
+    inc  hl
+    ld   de, R_MET
+    ld   b, $10
+.met:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  e
+    dec  b
+    jr   nz, .met
+    pop  hl
+.stays:
+    xor  a
+    ld   [R_STAY], a
+    ld   [R_SOON], a
+    ld   [R_ONLY], a
+    ld   [R_STEP], a
+    ld   [R_WRONG], a
+    ld   [R_LAMPS], a
+    ld   [R_BACK], a
+    ld   de, R_HERE
+    ld   b, $03                 ; R_HERE, R_SCREENS, R_GOES
+.where:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  e
+    dec  b
+    jr   nz, .where
+    ld   de, $0010
+    add  hl, de
+    ld   a, l
+    ld   [R_ROOMS], a
+    ld   a, h
+    ld   [R_ROOMS + 1], a
+    ld   a, [R_SCREENS]
+    add  a, a
+    ld   e, a
+    add  hl, de
+.own:
     ld   de, R_ON
     ld   a, $5A
     ld   [de], a
@@ -422,6 +528,9 @@ LoadHere:
     ld   [R_DICE + 2], a
     ld   [R_DICE + 4], a
     ld   [R_DICE + 6], a
+    ld   a, [R_GROUP]
+    and  a
+    call nz, Board
     ; the rolling blocks: from what is in the room now
     ld   bc, $5000
     ld   de, R_DICE
@@ -457,14 +566,31 @@ LoadHere:
     and  $01
     ret  z
     ldh  a, [$FFF8]             ; hRoomStatus
-    and  $%02X
+    and  SOLVED
     jr   nz, .solved
+    ld   a, [R_STARTED]         ; (a big room: another screen of it)
+    and  a
+    jr   nz, .again
     ld   a, b
     rra
     and  $01
     ld   [R_DOOR], a
     ret
+.again:
+    ld   a, [R_DOOR]            ; the doors of this one shut, too
+    and  a
+    ret  z
+    cp   $10                    ; (they are)
+    ld   a, $02
+    jr   z, .door
+    ld   a, $01
+.door:
+    ld   [R_DOOR], a
+    ret
 .solved:                        ; all of it is as he left it
+    xor  a
+    ld   [R_DOOR], a
+    ld   [R_DO + 1], a
     ld   a, $01
     ld   [R_SOLVED], a
     ld   b, $00
@@ -482,6 +608,7 @@ LoadHere:
     ld   c, [hl]                ; (where what it does is)
     inc  hl
     inc  hl
+    inc  hl
     push hl
     ld   hl, .looks             ; what its squares look like once it is done
     add  a, l
@@ -497,6 +624,8 @@ LoadHere:
     ld   d, a
     ld   b, [hl]
     inc  hl
+    inc  b
+    jr   .button2
 .button:
     ld   a, [hl+]
     ld   e, a
@@ -514,6 +643,7 @@ LoadHere:
 .plain:
     ld   [hl], a
     pop  hl
+.button2:
     dec  b
     jr   nz, .button
     pop  de
@@ -521,10 +651,21 @@ LoadHere:
     ld   l, c
     ld   h, $00
     add  hl, de
+    call Does
+    pop  bc
+    inc  b
+    jp   .rule
+.looks:
+    db   0, 0, PRESSED, PRESSED, 0, 0, 0, 0, 0, PAD_LIT, STEPPED, LAMP_LIT, FLOOR, SWITCHED, 0, 0, $FF, 0
+
+; hl: what a rule does -> its squares, chest and moving floor here, at once (before the room is drawn). Carry: there are enemies, too
+Does:
+    ld   b, $00
+    push bc
 .do:
     ld   a, [hl+]
     and  a
-    jr   z, .next
+    jr   z, .end
     cp   $02
     jr   z, .chest
     cp   $04
@@ -535,6 +676,14 @@ LoadHere:
     jr   z, .text
     cp   $06
     jr   z, .path
+    cp   $09
+    jr   z, .elsewhere
+    cp   $05
+    jr   nz, .squares
+    pop  bc
+    inc  b
+    push bc
+.squares:
     ld   c, a
     ld   a, [hl+]               ; the tile
     ld   d, a
@@ -561,8 +710,19 @@ LoadHere:
 .path:
     call StartRaft
     jr   .do
-.looks:
-    db   0, 0, PRESSED, PRESSED, 0, 0, 0, 0, 0, PAD_LIT, STEPPED, LAMP_LIT, FLOOR, SWITCHED, 0, 0, $FF, 0
+.elsewhere:
+    ld   c, [hl]
+    inc  hl
+    ld   b, $00
+    add  hl, bc
+    jr   .do
+.end:
+    pop  bc
+    ld   a, b
+    and  a
+    ret  z
+    scf
+    ret
 .chest:
     ldh  a, [$FFF8]
     and  $10                    ; (he has what was in it: the game shows it open)
@@ -574,10 +734,336 @@ LoadHere:
     ld   [hl], CHEST
     pop  hl
     jr   .do
-.next:
+
+Clear:
+    ld   hl, R_ON
+    ld   b, $58
+    xor  a
+.one:
+    ld   [hl+], a
+    dec  b
+    jr   nz, .one
+    ld   l, LOW(R_GROUP)
+    ld   b, $30
+.two:
+    ld   [hl+], a
+    dec  b
+    jr   nz, .two
+    ret
+
+; ---- A big room
+; This screen as he left it, and what rules did here since
+Board:
+    ldh  a, [$FFF8]             ; (all is done: as any other room)
+    and  SOLVED
+    ret  nz
+    call .where
+    ld   a, l
+    or   $0C
+    ld   l, a
+    di
+    ld   a, BOARDS
+    ld   [$4000], a
+    ld   b, [hl]
+    xor  a
+    ld   [$4000], a
+    ei
+    ld   a, b
+    cp   $A5
+    call z, .restore
+    ; the buttons that he has to press in order came up again?
+    ld   d, $03                 ; O
+    call Open
+    call c, .buttons
+    ; the rules that are done, but not here
+    ld   hl, R_THERE
+    ld   a, [R_HERE]
+    add  a, l
+    ld   l, a
+    ld   a, [R_DONE]
+    ld   b, a
+    ld   a, [hl]
+    ld   [hl], b
+    cpl
+    and  b
+    ld   c, a
+    ld   b, $00
+.rule:
+    srl  c
+    jr   nc, .next
+    push bc
+    call Rule
+    ld   d, h
+    ld   e, l
+    inc  hl
+    inc  hl
+    inc  hl
+    ld   l, [hl]
+    ld   h, $00
+    add  hl, de
+    call Does
     pop  bc
+    jr   nc, .next
+    call BitOf
+    ld   e, a
+    ld   a, [R_SOON]
+    or   e
+    ld   [R_SOON], a
+.next:
     inc  b
-    jp   .rule
+    ld   a, b
+    cp   $08
+    jr   nz, .rule
+    ret
+.where:                         ; -> hl: its place in BOARDS
+    ld   a, [R_HERE]
+    ld   h, a
+    ld   l, $00
+    srl  h
+    rr   l
+    ld   a, h
+    add  a, $A0
+    ld   h, a
+    ret
+.buttons:                       ; b: the rule, hl: how many squares, and these with their bits
+    ld   a, b
+    add  a, LOW(R_PRESSED)
+    ld   e, a
+    ld   d, HIGH(R_PRESSED)
+    ld   a, [de]
+    ld   d, a
+    ld   c, [hl]
+    inc  hl
+    ld   b, c
+.button:
+    ld   a, [hl+]
+    push hl
+    push af
+    ld   a, l
+    add  a, b
+    dec  a
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   a, [hl]                ; its bit
+    and  d
+    pop  hl
+    ld   e, h
+    jr   nz, .down
+    call Object
+    ld   a, [hl]
+    cp   PRESSED
+    jr   nz, .down
+    ld   [hl], BUTTON
+.down:
+    pop  hl
+    dec  c
+    jr   nz, .button
+    ret
+.restore:
+    ld   a, [R_DOOR]            ; the doors are shut: its walls, too
+    cp   $02
+    jr   nz, .open
+    ld   a, $0F
+    ld   [R_GOES + 11], a       ; (R_ON + $6E: as R_GOES)
+    inc  a
+    ld   [R_DOOR], a            ; (16: they are, here)
+    jr   .walls
+.open:
+    ld   a, [R_GOES]
+    ld   [R_GOES + 11], a
+.walls:
+    call .where
+    ld   d, h
+    ld   e, l
+    ld   c, $00                 ; the row
+.row:
+    ld   a, [R_GOES + 11]
+    ld   b, a
+    ld   a, c
+    and  a
+    jr   nz, .notFirst
+    bit  0, b
+    jr   z, .skip
+.notFirst:
+    cp   $07
+    jr   nz, .notLast
+    bit  1, b
+    jr   z, .skip
+.notLast:
+    ld   a, c
+    swap a
+    add  a, LOW(OBJECTS)
+    ld   l, a
+    ld   h, HIGH(OBJECTS)
+    push de
+    push bc
+    ld   c, $00                 ; the column
+    di
+    ld   a, BOARDS
+    ld   [$4000], a
+.cell:
+    ld   a, c
+    and  a
+    jr   nz, .notLeft
+    bit  2, b
+    jr   z, .leave
+.notLeft:
+    cp   $09
+    jr   nz, .put
+    bit  3, b
+    jr   z, .leave
+.put:
+    ld   a, [de]
+    ld   [hl], a
+.leave:
+    inc  hl
+    inc  de
+    inc  c
+    ld   a, c
+    cp   $0A
+    jr   nz, .cell
+    xor  a
+    ld   [$4000], a
+    ei
+    pop  bc
+    pop  de
+.skip:                          ; R_FIXED is behind the row
+    push de
+    ld   a, e
+    add  a, $0A
+    ld   e, a
+    di
+    ld   a, BOARDS
+    ld   [$4000], a
+    ld   a, [de]
+    ld   h, a
+    inc  de
+    ld   a, [de]
+    ld   l, a
+    xor  a
+    ld   [$4000], a
+    ei
+    ld   a, c
+    add  a, a
+    add  a, LOW(R_FIXED)
+    ld   e, a
+    ld   d, HIGH(R_FIXED)
+    ld   a, h
+    ld   [de], a
+    inc  de
+    ld   a, l
+    ld   [de], a
+    pop  de
+    ld   a, e
+    add  a, $10
+    ld   e, a
+    inc  c
+    ld   a, c
+    cp   $08
+    jr   nz, .row
+    ret
+
+; Link leaves a screen
+Save:
+    call $27D0
+    ld   a, [R_ON]
+    cp   $5A
+    ret  nz
+    ld   a, [R_GROUP]
+    and  a
+    ret  z
+    ld   a, $A5
+    ld   [R_STAY], a
+    ld   hl, R_DICE             ; rolling blocks: with what they show
+.die:
+    ld   a, [hl+]
+    cp   $FF
+    jr   z, .noDie
+    ld   e, a
+    ld   a, [hl+]
+    add  a, DICE
+    ld   d, a
+    push hl
+    call Object
+    ld   [hl], d
+    pop  hl
+    ld   a, l
+    cp   LOW(R_DICE) + 8
+    jr   nz, .die
+.noDie:
+    call Board.where
+    ld   d, h
+    ld   e, l
+    ld   c, $00
+.row:
+    ld   a, c
+    add  a, a
+    add  a, LOW(R_FIXED)
+    ld   l, a
+    ld   h, HIGH(R_FIXED)
+    ld   a, [hl+]
+    ld   h, [hl]
+    ld   l, a
+    push hl
+    ld   a, c
+    swap a
+    add  a, LOW(OBJECTS)
+    ld   l, a
+    ld   h, HIGH(OBJECTS)
+    ld   b, $0A
+    di
+    ld   a, BOARDS
+    ld   [$4000], a
+.cell:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    dec  b
+    jr   nz, .cell
+    pop  hl
+    ld   a, l
+    ld   [de], a
+    inc  de
+    ld   a, h
+    ld   [de], a
+    inc  de
+    ld   a, $A5                 ; (in each row, the first is the one that counts)
+    ld   [de], a
+    xor  a
+    ld   [$4000], a
+    ei
+    inc  de
+    inc  de
+    inc  de
+    inc  de
+    inc  c
+    ld   a, c
+    cp   $08
+    jr   nz, .row
+    ret
+
+; a: R_SOON -> the first of these rules brings its enemies
+Late:
+    ld   c, a
+    ld   b, $00
+.next:
+    srl  c
+    jr   c, .found
+    inc  b
+    jr   .next
+.found:
+    call BitOf
+    cpl
+    ld   c, a
+    ld   a, [R_SOON]
+    and  c
+    ld   [R_SOON], a
+    ld   a, $01
+    ld   [R_ONLY], a
+    call Rule
+    jp   Rules.start
 
 ; ---- The lever
 Lever:
@@ -598,13 +1084,25 @@ Restart:
     ld   l, a
     ld   h, $CF
     ld   [hl], $00
+    ld   a, [R_GROUP]           ; a big room: those of all screens
+    and  a
+    jr   z, .warp
+    ld   hl, CLEARED
+    ld   b, $06
+    xor  a
+    ld   [R_GROUP], a
+.screen:
+    ld   [hl+], a
+    dec  b
+    jr   nz, .screen
+.warp:
     ld   hl, $D401              ; wWarp0MapCategory, Map, Room, DestinationX, Y
     ld   a, $01
     ld   [hl+], a
     ldh  [$FFBC], a             ; hContinueMusicAfterWarp
-    ldh  a, [OWN_MAP]
+    ld   a, [R_FROM]
     ld   [hl+], a
-    ldh  a, [OWN_ROOM]
+    ld   a, [R_FROM + 1]
     ld   [hl+], a
     ld   a, [R_X]
     ld   [hl+], a
@@ -695,9 +1193,12 @@ Stone:
     inc  hl
     inc  hl
     inc  hl
-    inc  hl
+    inc  hl                     ; (is it on this screen?)
+    ld   a, [hl+]
+    and  a
     ld   a, [hl]
     pop  hl
+    jr   z, .next
     cp   e
     jr   z, .found
 .next:
@@ -986,29 +1487,13 @@ Mark:
     cp   d
     jr   nz, .next
     ld   a, l
-    add  a, $04
+    add  a, $05
     ld   l, a
     jr   nc, .page
     inc  h
 .page:
-    ld   c, [hl]
-    inc  hl
-    push bc
-    ld   b, $00
-.cell:
-    ld   a, [hl+]
-    cp   e
-    jr   z, .found
-    inc  b
-    dec  c
-    jr   nz, .cell
-    pop  bc
-.next:
-    inc  b
-    jr   .rule
-.found:
-    call BitOf
-    pop  bc
+    call BitFor
+    jr   nc, .next
     ld   c, a
     ld   a, b
     add  a, LOW(R_PRESSED)
@@ -1017,9 +1502,41 @@ Mark:
     ld   a, [hl]
     or   c
     ld   [hl], a
-    jr   .next
+.next:
+    inc  b
+    jr   .rule
 
-; d: WHEN -> carry: b: a rule of that kind that is not done, hl: how many cells it has, and these
+; hl: how many cells, these and their bits, e: a cell -> carry: it is one of them, a: its bit. Keeps b, de
+BitFor:
+    ld   a, [hl+]
+    and  a
+    ret  z
+    ld   c, a
+    push bc
+    ld   b, a
+.cell:
+    ld   a, [hl+]
+    cp   e
+    jr   z, .found
+    dec  c
+    jr   nz, .cell
+    pop  bc
+    and  a
+    ret
+.found:
+    ld   a, l
+    add  a, b
+    dec  a
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    pop  bc
+    ld   a, [hl]
+    scf
+    ret
+
+; d: WHEN -> carry: b: a rule of that kind that is not done and has cells here, hl: how many, and these
 Open:
     ld   b, $00
 .rule:
@@ -1039,11 +1556,14 @@ Open:
     cp   d
     jr   nz, .next
     ld   a, l
-    add  a, $04
+    add  a, $05
     ld   l, a
     jr   nc, .page
     inc  h
 .page:
+    ld   a, [hl]
+    and  a
+    jr   z, .next
     scf
     ret
 .next:
@@ -1284,6 +1804,8 @@ IsFixed:
 
 ; ---- The moving floor. hl: how many squares, and these with what is under them -> it starts, hl: what comes next
 StartRaft:
+    ld   a, [R_HERE]
+    ld   [R_RAFT], a
     ld   a, [hl+]
     ld   [R_PATHS], a
     ld   b, a
@@ -1308,6 +1830,11 @@ Raft:
     ld   a, [R_PATH + 1]
     and  a
     ret  z
+    ld   a, [R_HERE]
+    ld   b, a
+    ld   a, [R_RAFT]
+    cp   b
+    ret  nz
     ld   hl, R_WAIT
     dec  [hl]
     ld   a, [hl]
@@ -1371,6 +1898,9 @@ Raft:
 
 ; ---- Ice: Link slides on until something stops him
 Ice:
+    ld   a, [$C124]             ; wRoomTransitionState: he slides on in the next screen
+    and  a
+    ret  nz
     ld   a, [$C11C]             ; wLinkMotionState
     ld   b, a
     ldh  a, [$FFA2]             ; hLinkPositionZ
@@ -1430,6 +1960,8 @@ Ice:
     call .ahead
     jr   c, .stop
 .go:
+    call .leaves
+    ret  c
     ld   a, c                   ; 2 on, or 1 to the middle. To the middle of the row, too
     dec  a
     jr   z, .right
@@ -1487,6 +2019,45 @@ Ice:
     xor  a
     ld   [R_ICE], a
     ret
+.leaves:                        ; at the edge of a big room's screen -> carry: to the next one, as 02:6DE4. Keeps c
+    ld   a, [R_GOES]
+    and  a
+    ret  z
+    ldh  a, [$FF98]
+    dec  c
+    jr   z, .toRight
+    dec  c
+    jr   z, .toLeft
+    ldh  a, [$FF99]
+    dec  c
+    jr   z, .toTop
+    cp   $82                    ; (carry: not there yet)
+    jr   .far
+.toRight:
+    cp   $9A
+    jr   .far
+.toLeft:
+    cp   $06
+    ccf
+    jr   .far
+.toTop:
+    cp   $0E
+    ccf
+.far:
+    ld   a, [R_ICE]
+    ld   c, a
+    ccf
+    ret  nc
+    dec  a
+    ld   [$C125], a             ; wRoomTransitionDirection
+    ld   a, $01
+    ld   [$C124], a
+    xor  a
+    ld   [$C14B], a             ; wPegasusBootsChargeMeter, wIsUsingSpinAttack, wIsRunningWithPegasusBoots
+    ld   [$C121], a
+    ld   [$C14A], a
+    scf
+    ret
 .ahead:                         ; e: Link's cell, c: the way -> carry: he can't go there. Keeps c, e, hl
     push hl
     push de
@@ -1496,6 +2067,12 @@ Ice:
     ld   a, [hl]
     add  a, e
     ld   e, a
+    and  $0F                    ; the next screen of a big room?
+    cp   $0A
+    jr   nc, .beyond
+    ld   a, e
+    cp   $80
+    jr   nc, .beyond
     call Object
     ld   l, [hl]
     ld   h, HIGH(SOLID)
@@ -1519,6 +2096,11 @@ Ice:
 .wall:
     scf
     ret
+.beyond:
+    pop  de
+    pop  hl
+    and  a
+    ret
 .steps:
     db   $01, $FF, $F0, $10
 
@@ -1527,6 +2109,9 @@ Doors:
     ld   a, [R_DOOR]
     dec  a
     ret  nz
+    ld   a, [R_FLAGS]           ; (a screen without doors)
+    bit  3, a
+    ret  z
     ld   a, [$C188]             ; wDoorsOpeningOrClosing
     and  a
     ret  nz
@@ -1723,24 +2308,13 @@ Buttons:
     inc  hl
     inc  hl
     inc  hl
-    ld   c, [hl]
     inc  hl
-    push bc
-    ld   b, $00
-.cell:
-    ld   a, [hl+]
-    cp   e
-    jr   z, .found
-    inc  b
-    dec  c
-    jr   nz, .cell
-    pop  bc
+    call BitFor
+    jr   c, .found
 .next:
     inc  b
     jr   .rule
-.found:
-    call BitOf                    ; this button's bit
-    pop  bc
+.found:                         ; this button's bit
     ld   c, a
     ld   [R_SHOW + 12], a
     ld   a, b
@@ -1794,10 +2368,12 @@ Wrong:
     dec  a
     ld   b, a
     call Rule
-    ld   de, $0005
+    ld   de, $0006
     add  hl, de
     ld   c, [hl]
     inc  hl
+    inc  c
+    jr   .count
 .next:
     ld   a, [hl+]
     ld   e, a
@@ -1807,6 +2383,7 @@ Wrong:
     pop  hl
     cp   PRESSED
     jr   z, .up
+.count:
     dec  c
     jr   nz, .next
     ld   a, b
@@ -1845,11 +2422,15 @@ Rules:
     inc  hl
     inc  hl
     inc  hl
+    ld   a, [hl+]
+    ld   [R_FULL], a
+    ld   a, [hl+]
+    ld   [R_LOCAL], a
     push bc
-    ld   c, [hl]
-    inc  hl
+    ld   c, a
     call Test
     pop  bc
+    call Everywhere
     jr   c, .due
 .no:
     inc  b
@@ -1862,8 +2443,16 @@ Rules:
     ld   a, [R_DONE]
     or   c
     ld   [R_DONE], a
+    ld   a, [R_HERE]
+    add  a, LOW(R_THERE)
+    ld   l, a
+    ld   h, HIGH(R_THERE)
+    ld   a, [hl]
+    or   c
+    ld   [hl], a
     call .hurry
     call Rule
+.start:                         ; hl: this rule does what it does
     ld   d, h
     ld   e, l
     inc  hl
@@ -1877,6 +2466,9 @@ Rules:
     ld   [R_DO + 1], a
     xor  a
     ld   [R_STEP], a
+    ld   a, [R_ONLY]
+    and  a
+    ret  nz
     ld   a, $02                 ; JINGLE_PUZZLE_SOLVED
     ldh  [$FFF2], a
     ret
@@ -1919,8 +2511,85 @@ Rules:
     pop  bc
     ret
 
+; b: the rule, c: its bit, carry: it is due here -> carry: in all of the big room. Keeps bc
+Everywhere:
+    push af
+    ld   a, [R_GROUP]
+    and  a
+    jr   z, .same
+    call Rule
+    inc  hl
+    ld   a, [hl]
+    ld   hl, WIDE
+    add  a, l
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   a, [hl]
+    and  a
+    jr   nz, .wide
+.same:
+    pop  af
+    ret
+.wide:
+    ld   hl, R_MET
+    ld   a, [R_HERE]
+    add  a, l
+    ld   l, a
+    pop  af
+    ld   a, [hl]
+    jr   c, .met
+    ld   a, c
+    cpl
+    and  [hl]
+    ld   [hl], a
+    and  a
+    ret
+.met:
+    or   c
+    ld   [hl], a
+    ld   hl, R_MET
+    ld   a, [R_SCREENS]
+    ld   e, a
+.screen:
+    ld   a, [hl+]
+    and  c
+    ret  z
+    dec  e
+    jr   nz, .screen
+    scf
+    ret
+WIDE:                           ; K, B, T, G, H, W, I, V, Q, J
+    db   1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 1, 1, 0
+
 ; d: WHEN, b: the rule, c: how many cells, hl: these -> carry: so it is
 Test:
+    ld   a, c                   ; none here: nothing is missing here, or there is nothing that could happen
+    and  a
+    jr   nz, .some
+    ld   a, d
+    and  a
+    jp   z, .enemies
+    cp   $07
+    scf
+    ret  z                      ; Z
+    ld   hl, WIDE
+    add  a, l
+    ld   l, a
+    jr   nc, .page0
+    inc  h
+.page0:
+    ld   a, [hl]
+    and  a
+    scf
+    ret  nz
+    ld   a, d
+    cp   $06
+    jp   nz, .pressed
+    and  a                      ; S
+    ret
+.some:
     ld   a, d
     and  a
     jp   z, .enemies
@@ -2111,6 +2780,12 @@ Test:
     ret
 ; K (as 02:5FFC)
 .enemies:
+    ld   a, [R_SOON]
+    and  a
+    jr   z, .now
+    and  a
+    ret
+.now:
     ld   bc, $000F
 .enemy:
     ld   hl, $C280              ; wEntitiesStatusTable
@@ -2179,34 +2854,31 @@ Test:
     ret
 ; U: a block can lie on one, too
 .buttons:
-    ld   d, $01
-    ld   e, c
-.button:
-    push de
     call .there
-    pop  de
     cp   PUSH_BLOCK
     jr   z, .weight
     cp   BLOCK
     jr   nz, .noWeight
 .weight:
     push hl
+    ld   a, [R_LOCAL]
+    dec  a
+    add  a, l
+    ld   l, a
+    jr   nc, .page4
+    inc  h
+.page4:
+    ld   d, [hl]
     call .bits
     or   d
     ld   [hl], a
     pop  hl
 .noWeight:
-    sla  d
-    dec  e
-    jr   nz, .button
+    dec  c
+    jr   nz, .buttons
 ; O
 .pressed:
-    ld   a, $01
-.all:
-    add  a, a
-    dec  c
-    jr   nz, .all
-    dec  a
+    ld   a, [R_FULL]
     ld   d, a
     call .bits
     cp   d
@@ -2236,11 +2908,14 @@ Act:
     ld   h, a
     ld   a, [R_DO]
     ld   l, a
+    ld   a, [R_ONLY]
+    and  a
+    jp   nz, .only
     ld   a, [hl+]
     and  a
-    jr   z, .end
+    jp   z, .end
     dec  a
-    jr   z, .open
+    jp   z, .open
     dec  a
     jp   z, .chest
     dec  a
@@ -2250,12 +2925,96 @@ Act:
     dec  a
     jp   z, .enemies
     dec  a
-    jr   z, .path
+    jp   z, .path
     dec  a
-    jr   z, .text
+    jp   z, .text
+    dec  a
+    jr   nz, .others
     xor  a
     ld   [R_DO + 1], a
     jp   Restart
+.others:                        ; enemies come on other screens: these are not cleared any more
+    ld   b, [hl]
+    inc  hl
+.other:
+    push hl
+    ld   a, [hl]
+    add  a, LOW(R_MET)
+    ld   l, a
+    ld   h, HIGH(R_MET)
+    push hl
+    push bc
+    call .fights
+    pop  bc
+    pop  hl
+    cpl
+    and  [hl]
+    ld   [hl], a
+    pop  hl
+    inc  hl
+    dec  b
+    jr   nz, .other
+    jp   .done
+.fights:                        ; -> a: a bit for each K
+    ld   bc, $0000
+.fight:
+    ld   a, [R_COUNT]
+    cp   b
+    ld   a, c
+    ret  z
+    push bc
+    call Rule
+    pop  bc
+    inc  hl
+    ld   a, [hl]
+    and  a
+    jr   nz, .noFight
+    call BitOf
+    or   c
+    ld   c, a
+.noFight:
+    inc  b
+    jr   .fight
+.only:                          ; only its enemies
+    ld   a, [hl+]
+    and  a
+    jr   z, .noMore
+    cp   $05
+    jp   z, .enemies
+    ld   bc, $0000
+    cp   $04
+    jr   z, .number
+    cp   $06
+    jr   z, .pairs
+    cp   $07
+    jr   z, .two
+    cp   $09
+    jr   z, .numbers
+    jp   .done
+.number:
+    inc  hl
+    ld   c, [hl]
+    inc  hl
+    jr   .skip
+.pairs:
+    ld   c, [hl]
+    inc  hl
+    sla  c
+    jr   .skip
+.two:
+    ld   c, $02
+    jr   .skip
+.numbers:
+    ld   c, [hl]
+    inc  hl
+.skip:
+    add  hl, bc
+    jp   .done
+.noMore:
+    xor  a
+    ld   [R_ONLY], a
+    ld   [R_DO + 1], a
+    ret
 .path:
     call StartRaft
     jr   .done
@@ -2296,6 +3055,26 @@ Act:
     set  5, [hl]
     ld   a, [hl]
     ldh  [$FFF8], a
+    ld   a, [R_GROUP]
+    and  a
+    ret  z
+    ld   a, [R_SCREENS]         ; the other screens' as well
+    ld   b, a
+    ld   a, [R_ROOMS]
+    ld   e, a
+    ld   a, [R_ROOMS + 1]
+    ld   d, a
+.screen:
+    ld   a, [de]
+    inc  de
+    add  a, STATUS_PAGE - $E0 & $FF
+    ld   h, a
+    ld   a, [de]
+    inc  de
+    ld   l, a
+    set  5, [hl]
+    dec  b
+    jr   nz, .screen
     ret
 .done:                          ; hl: what comes next
     ld   a, l
@@ -2492,43 +3271,83 @@ Act:
     add  hl, bc
     and  a
     ret
-""" % SOLVED
+"""
 
 
 def cellOf(cell):
     return cell // 10 << 4 | cell % 10
 
 
-def compiled(drawing, at):
-    """A room's bytes for the game, which go to this address"""
+MASKED = "UOPXAN"       # rules that remember each of their squares by a bit
+
+
+def compiled(drawing, at, group=0, rooms=()):
+    """The bytes for the game, which go to this address, and where in them those of each screen start. group: a big room's number, rooms: its screens'"""
     from patches.font import encode
     texts = [encode(text) for text in drawing.texts]
     starts = [at + sum(map(len, texts[:n])) for n in range(len(texts))]
-    fixed = b"".join(sum(1 << x for x in range(10) if drawing.tiles[y * 10 + x] == roomdraw.BLOCK).to_bytes(2, "little") for y in range(8))
+    result, places = b"".join(texts), []
+    for part in drawing.parts():
+        places.append(at + len(result))
+        if group:
+            goes = sum(1 << n for n, side in enumerate("NSWE") if side in part.goes_on)
+            met = [sum(1 << n for n, rule in enumerate(drawing.rules) if not _waits(drawing, rule, screen)) for screen in range(len(rooms))]
+            result += bytes((group, part.n, len(rooms), goes, *met, *([0xFF] * (16 - len(rooms))))) + b"".join(bytes((ownrooms.mapOf(room), room & 0xFF)) for room in rooms)
+        else:
+            result += b"\0"
+        result += _screen(drawing, part, starts)
+    return result, places
+
+
+def _waits(drawing, rule, screen):
+    """Is there something on this screen that has to be done for it? (Only for those that look at what is there: WIDE)"""
+    if rule.when == "K":
+        return any(roomdraw.ENEMIES[enemy][1] for enemy, _ in drawing.enemiesOn(screen, drawing.allEnemies()))
+    return any(drawing.screen[cell] == screen for cell in rule.cells)
+
+
+def _screen(drawing, part, starts):
+    """starts: the addresses of the texts"""
+    tile = lambda cell: drawing.tiles[cell]
+    where = lambda cells: [cellOf(part.local(cell)) for cell in cells if part.has(cell)]
+    fixed = b"".join(sum(1 << x for x in range(10) if part.tiles[y * 10 + x] == roomdraw.BLOCK).to_bytes(2, "little") for y in range(8))
     rules = drawing.rules
     shut = bool(rules) and roomrules.Player(drawing).locked
-    lever = drawing.tiles.index(roomdraw.LEVER) if roomdraw.LEVER in drawing.tiles else None
-    data = bytearray((bool(rules) | shut << 1 | any(rule.when == "S" for rule in rules) << 2, 0xFF if lever is None else cellOf(lever), len(rules), sum(1 << n for n, rule in enumerate(rules) if rule.counts))) + fixed
-    later = [(cell, tile) for cell, tile in enumerate(drawing.tiles) if tile in roomdraw.LATER]
+    lever = part.tiles.index(roomdraw.LEVER) if roomdraw.LEVER in part.tiles else None
+    arrow = any(rule.when == "S" and part.has(rule.cells[0]) for rule in rules)
+    data = bytearray((bool(rules) | shut << 1 | arrow << 2 | bool(part.exits) << 3, 0xFF if lever is None else cellOf(lever), len(rules), sum(1 << n for n, rule in enumerate(rules) if rule.counts))) + fixed
+    later = [(cell, number) for cell, number in enumerate(part.tiles) if number in roomdraw.LATER]
     data += bytes((len(later), *(number for cell, tile in later for number in (cellOf(cell), tile))))
     for rule in rules:
-        cells = rule.cells if rule.when not in "KZ" else []
+        cells = [cell for cell in rule.cells if part.has(cell)] if rule.when not in "KZ" else []
         head = bytes((roomrules.WHEN.index(rule.when), 1 << rule.after if rule.after is not None else 0))
-        body = bytes((rule.seconds, len(cells), *map(cellOf, cells))) + (bytes(drawing.tiles[cell] for cell in cells) if rule.when == "G" else bytes(roomdraw.TARGETS.index(drawing.tiles[cell]) for cell in cells) if rule.when == "Q" else b"")
+        body = bytes((rule.seconds, (1 << min(8, len(rule.cells))) - 1, len(cells), *where(cells)))
+        if rule.when in MASKED:
+            body += bytes(1 << rule.cells.index(cell) for cell in cells)
+        elif rule.when == "G":
+            body += bytes(map(tile, cells))
+        elif rule.when == "Q":
+            body += bytes(roomdraw.TARGETS.index(tile(cell)) for cell in cells)
         does = b""
         for kind, number, some in rule.do:
+            here = where(some)
+            if kind == "E":
+                others = sorted({drawing.screen[cell] for cell in some if not part.has(cell)}) if roomdraw.ENEMIES[number][1] else []
+                does += bytes((len(roomrules.DO) + 1, len(others), *others)) if others else b""
+            if kind in "FEY" and not here or kind == "C" and part.chest is None:
+                continue
             does += bytes((roomrules.DO.index(kind) + 1,))
             if kind == "F" and number == roomdraw.PITS[1] and roomdraw.HIDDEN_FLOOR in drawing.tiles:
                 number = roomdraw.PITS[0]
             if kind == "Y":
-                does += bytes((len(some), *(byte for cell in some for byte in (cellOf(cell), drawing.inRom()[cell]))))
+                does += bytes((len(some), *(byte for cell in some for byte in (cellOf(part.local(cell)), drawing.inRom()[cell]))))
             elif kind == "M":
                 does += starts[number].to_bytes(2, "little")
             elif number is not None:
-                does += bytes((number, len(some), *map(cellOf, some)))
+                does += bytes((number, len(here), *here))
         does += b"\0"
         data += bytes((len(body) + len(does) + 4,)) + head + bytes((len(body) + 4,)) + body + does
-    return b"".join(texts), bytes(data)
+    return bytes(data)
 
 
 def _picture(text):
@@ -2621,10 +3440,11 @@ def finish(rom):
         rom.patch(0x00, address, ASM("ld hl, $43B0"), ASM("ld hl, $%04X" % NEW_LIST))
 
 
-def wanted():
-    """Does the seed have such rooms?"""
+def wanted(big=False):
+    """Does the seed have such rooms? big: such with more than one screen"""
     import ownrooms as own
-    return any(own.drawingOf(name) and own.drawingOf(name).engine() for name in own.names)
+    drawings = [own.drawingOf(name) for name in own.names if own.drawingOf(name)]
+    return any(len(drawing.screens) > 1 if big else drawing.engine() for drawing in drawings)
 
 
 def _setEngine(rom, number):
@@ -2646,25 +3466,33 @@ def addRules(rom):
     from patches.doors import STUB_ADDR
     addObjects(rom)
     _setDrawer(rom)
-    first, number, at, there = rom.banks[BANK], BANK - 1, PICTURES, {}
-    for room, own in rom.own_rooms.items():
-        if not own.drawing or not roomdraw.Drawing(own.drawing).engine():
+    first, number, at, there, groups = rom.banks[BANK], BANK - 1, PICTURES, {}, 0
+    for room, here in rom.own_rooms.items():
+        if not here.drawing or here.screen or not roomdraw.read(here.drawing).engine():
             continue
-        if own.drawing not in there:
-            texts, data = compiled(roomdraw.Drawing(own.drawing), at)
-            if at + len(texts) + len(data) > PICTURES - 0x100:
+        drawing, rooms, group = roomdraw.read(here.drawing), [room], 0
+        if len(drawing.screens) > 1:
+            groups += 1
+            rooms, group = [other for other, its in rom.own_rooms.items() if (its.id & 0xFF, its.number) == (here.id, here.number) and its.drawing], groups
+        key = here.drawing, group  # (a room that is there twice has its rules once, but not a big one)
+        if key not in there:
+            data, places = compiled(drawing, at, group, rooms)
+            if at + len(data) > PICTURES - 0x100:
                 number, at = number + 1, DATA
                 assert number < banks.ROOM_RULES_END, "too many rules"
                 _setEngine(rom, number)
-                texts, data = compiled(roomdraw.Drawing(own.drawing), at)
-            bank = rom.banks[number]
-            bank[at - 0x4000:at - 0x4000 + len(texts) + len(data)] = texts + data
-            there[own.drawing] = number, at + len(texts)
-            at += len(texts) + len(data)
-        where, start = there[own.drawing]
-        first[ROOM_BANKS - 0x4000 + room - ownrooms.FIRST] = where
-        place = DIRECTORY - 0x4000 + (room - ownrooms.FIRST) * 2
-        rom.banks[where][place:place + 2] = start.to_bytes(2, "little")
+                data, places = compiled(drawing, at, group, rooms)
+                assert at + len(data) <= PICTURES - 0x100, "too many rules"
+            rom.banks[number][at - 0x4000:at - 0x4000 + len(data)] = data
+            there[key] = number, places
+            at += len(data)
+        where, places = there[key]
+        for one, start in zip(rooms, places):
+            first[ROOM_BANKS - 0x4000 + one - ownrooms.FIRST] = where
+            place = DIRECTORY - 0x4000 + (one - ownrooms.FIRST) * 2
+            rom.banks[where][place:place + 2] = start.to_bytes(2, "little")
+    if groups:
+        rom.banks[0][0x149] = 0x04  # (BOARDS: 128 KB)
     # In each frame, before the doors (patches/doors.py has a stub there)
     _stub(rom, 0x02, STUB, """
         ldh  a, [$%04X]         ; hOwnMap

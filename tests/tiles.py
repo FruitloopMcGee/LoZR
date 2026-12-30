@@ -258,13 +258,15 @@ class Graph:
         room, tile = place
         own = self.rooms.rom.own_rooms.get(room)
         drawing = self.drawn.setdefault(room, roomdraw.Drawing(own.drawing) if own and own.drawing else None)
-        side = next((side for side, at in drawing.exits.items() if tile in roomdraw.openings(side, at)), None) if drawing and (drawing.rules or roomdraw.HIDDEN_FLOOR in drawing.tiles) else None
+        there = own.part().cells[tile] if drawing else None
+        side = next((side for side, cells in drawing.openings.items() if there in cells), None) if drawing and (drawing.rules or roomdraw.HIDDEN_FLOOR in drawing.tiles) else None
+        screens = [other for other, its in self.rooms.rom.own_rooms.items() if its.drawing and (its.id & 0xFF, its.number) == (own.id & 0xFF, own.number)] if side else []
         name = lambda token: "MAGIC_POWDER" if token == roomrules.FIRE else "POWER_BRACELET" if token == roomrules.PULL else "SWORD" if token.startswith(roomrules.FIGHT) else token
         for end in drawing.exits if side else ():
             ways = drawing.takes(side, end) if end not in drawing.only_in and end != side else None
             if ways:
                 need = None if frozenset() in ways else Need(_items(*(tuple(map(name, way)) for way in ways)))
-                yield (room, roomdraw.openings(end, drawing.exits[end])[0]), need
+                yield (screens[int(end[:-1] or 0)], roomdraw.openings(end[-1], drawing.exits[end])[0]), need
 
     def _moldormsPit(self, place):
         room, tile = place

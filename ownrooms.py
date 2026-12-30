@@ -2,6 +2,7 @@
 
 A plan's dungeons can have them (planworld.py):
 "136+1" is the first copy of the game's room 136. "R1" is a room that somebody drew (roomdraw.py), "R1+1" the same room once more.
+A big room is one for each of its screens, which stay together (BLOCKS): "R2.1", "R2.2"..., and "R2.1+1" once more.
 For the rest of the code they are the rooms of one more place, doorrando.OWN, beside the nine dungeons. Their full numbers start at FIRST.
 Each doorway leads to a room that is never there (GHOSTS), so it joins whatever is next to it or becomes a wall.
 
@@ -21,7 +22,7 @@ FIRST, LAST = 0x401, 0x5FF
 GHOSTS = 0x1000
 SIDES = "NESW"
 NAME = re.compile(r"([0-3][0-9A-F]{2})\+([1-9][0-9]?)")
-DRAWN = re.compile(r"(R[1-9][0-9]?)(?:\+([1-9][0-9]?))?")
+DRAWN = re.compile(r"(R[1-9][0-9]?)(?:\.([1-9][0-9]?))?(?:\+([1-9][0-9]?))?")
 # Rooms that can be copied: every exit reaches every other on foot, and nothing in them happens only once (tests/copies.py)
 COPIES = (
     0x105, 0x107, 0x10C, 0x10E, 0x10F, 0x112, 0x113, 0x114, 0x115, 0x116, 0x11C, 0x11D, 0x120, 0x124, 0x12E, 0x130,
@@ -47,7 +48,18 @@ def source(name):
 
 
 def drawingOf(name):
-    return drawings.get(name.split("+")[0])
+    return drawings.get(re.split(r"[.+]", name)[0])
+
+
+def screenOf(name):
+    """Which screen of its drawing it is, from 0"""
+    found = DRAWN.fullmatch(name)
+    return int(found[2] or 1) - 1 if found else 0
+
+
+def wholeOf(name):
+    """The name of the big room that it is a part of. (Its chest has that name: R2-Chest)"""
+    return re.sub(r"\.[0-9]+", "", name)
 
 
 def lookOf(name):
@@ -61,7 +73,7 @@ def _order(name):
     if found:
         return 0, int(found[1], 16), int(found[2])
     found = DRAWN.fullmatch(name)
-    return 1, int(found[1][1:]), int(found[2] or 0)
+    return 1, int(found[1][1:]), int(found[3] or 0), int(found[2] or 0)
 
 
 def numberOf(name):
@@ -71,7 +83,10 @@ def numberOf(name):
 
 def roomOf(name):
     """As numberOf, for a check's name as well (0x136, R1)"""
-    return numberOf(name) if isOwn(name) else int(name, 16)
+    if not isOwn(name):
+        return int(name, 16)
+    big = [other for other in names if wholeOf(other) == name and drawingOf(other)]
+    return numberOf(next((other for other in big if drawingOf(other).parts()[screenOf(other)].chest is not None), name))
 
 
 def nameOf(room):
@@ -109,11 +124,21 @@ def checkNames(wanted, drawn):
             raise ChoiceError("The plan has no room %s" % name)
         if wanted.count(name) > 1:
             raise ChoiceError("The plan has the room %s twice" % name)
-    for name in {name.split("+")[0] for name in wanted if DRAWN.fullmatch(name)}:
+    for name in {re.split(r"[.+]", name)[0] for name in wanted if DRAWN.fullmatch(name)}:
+        title = " ".join(word.capitalize() for word in (drawn[name].split("/") + [""] * 6)[5].split())
         try:
-            roomdraw.Drawing(drawn[name]).check()
+            drawing = roomdraw.Drawing(drawn[name])
+            drawing.check()
         except roomdraw.Problem as e:
-            raise ChoiceError("Your room %s: %s" % (drawn[name].split("/")[-1].strip().capitalize(), e))
+            raise ChoiceError("Your room %s: %s" % (title, e))
+        there = {}
+        for other in wanted:
+            found = DRAWN.fullmatch(other)
+            if found and found[1] == name:
+                there.setdefault(found[3], []).append(found[2])
+        every = sorted(str(n + 1) for n in range(len(drawing.screens))) if len(drawing.screens) > 1 else [None]
+        if any(found != [None] if every == [None] else None in found or sorted(found) != every for found in there.values()):
+            raise ChoiceError("Your room %s: all its screens have to be in the dungeon" % title)
 
 
 _numbers, _names = {}, {}
@@ -128,11 +153,11 @@ def use(wanted, drawn={}):
     """These are the seed's rooms from here on, by name. drawn: {"R1": its text}, for those of them that need it"""
     global names, drawings
     wanted = tuple(sorted(wanted, key=_order))
-    drawn = {name: drawn[name] for name in dict.fromkeys(name.split("+")[0] for name in wanted if DRAWN.fullmatch(name))}
+    drawn = {name: drawn[name] for name in dict.fromkeys(re.split(r"[.+]", name)[0] for name in wanted if DRAWN.fullmatch(name))}
     if (wanted, tuple(drawn.items())) == key():
         return
     for name in names:
-        checkMetadataTable.pop(name + "-Chest", None)
+        checkMetadataTable.pop(wholeOf(name) + "-Chest", None)
     tables = (doorrando.DUNGEONS, doorrando.DOORWAYS, doorrando.ONLY_CROSSED, doorrando.KILL_ROOMS, doorrando.ORIGINAL_KILL_ROOMS, doorrando.OTHER_LOCKS,
               doorrando.MAX_LOCKS, doorrando.MOVES, doorrando.WALLS, doorrando.ORIGINAL_LOCKS)
     for table in tables:
@@ -152,10 +177,11 @@ def use(wanted, drawn={}):
         return
     module = _module()
     for name in names:
-        if drawingOf(name) and drawingOf(name).chest is not None:
-            checkMetadataTable[name + "-Chest"] = CheckMetadata("%s Chest" % _title(name), "Your rooms")
+        if hasChest(name):
+            checkMetadataTable[wholeOf(name) + "-Chest"] = CheckMetadata("%s Chest" % _title(name), "Your rooms")
     for table, value in zip(tables, (module, module.DOORWAYS, 0, [], [], 0, 0, module.MOVES, [], 0)):
         table[OWN] = value
+    doorrando.HOME.update((room, OWN) for room in _names)
     doorrando.HOME.update((room, OWN) for doorway in module.DOORWAYS for room in doorway[:2])
     doorrando.WHERE.update((doorway[:2], (OWN, n)) for n, doorway in enumerate(module.DOORWAYS))
 
@@ -177,9 +203,28 @@ def _title(name):
     return title + (" " + str(int(name.split("+")[1]) + 1) if "+" in name else "")
 
 
+def hasChest(name):
+    drawing = drawingOf(name)
+    return bool(drawing) and drawing.chest is not None and drawing.screen[drawing.chest] == screenOf(name)
+
+
 def chests():
     """The drawn rooms with a chest"""
-    return [room for room, name in _names.items() if drawingOf(name) and drawingOf(name).chest is not None]
+    return [room for room, name in _names.items() if hasChest(name)]
+
+
+def placeOf(room):
+    """Where on a dungeon's map a room is from its first screen"""
+    drawing = drawingOf(_names[room])
+    if not drawing:
+        return 0, 0
+    screens, n = drawing.screens, screenOf(_names[room])
+    return screens[n][0] - screens[0][0], screens[n][1] - screens[0][1]
+
+
+def screensOf(name):
+    """The numbers of all screens of this room, in their order"""
+    return [_numbers[other] for other in names if wholeOf(other) == wholeOf(name) and bool(drawingOf(other)) == bool(drawingOf(name))]
 
 
 def doorwaysOf(room):
@@ -222,19 +267,22 @@ def _module():
                                    BLOCKS=[], TOGETHER=[], LOCK_ROOMS=[], STAIRS=[], SWITCHES=[], TO_ENTRANCE=(), ENTRANCE=None, BOSS=None, cut=_cut)
     for room, name in _names.items():
         drawing = drawingOf(name)
+        part = drawing.parts()[screenOf(name)] if drawing else None
         if drawing and drawing.shuts:
             doorrando.OWN_SHUT.add(room)
-        exits = [(side, drawing.exits[side], None, []) for side in SIDES if side in drawing.exits] if drawing else doorwaysOf(source(name))
+        if part and part.n == 0 and len(drawing.screens) > 1:
+            module.BLOCKS.append(tuple(screensOf(name)))
+        exits = [(side, part.exits[side], None, []) for side in SIDES if side in part.exits] if drawing else doorwaysOf(source(name))
         for side, at, where, floor in exits:
             ghost = GHOSTS + (room - FIRST) * 4 + SIDES.index(side)
             doorway = (room, ghost) if side in "ES" else (ghost, room)
-            if drawing and side in drawing.only_in:
+            if drawing and side in part.only_in:
                 doorrando.OWN_ONLY_IN.add((room, ghost))
             module.DOORWAYS.append((*doorway, "h" if side in "EW" else "v", at, at, OPEN))
             module.MOVES.append(doorway)
             if floor:
                 module.FLOOR[doorway] = tuple((room, *tile) for tile in floor)
-            if (room, ghost) in doorrando.OWN_ONLY_IN or drawing and not drawing.isWide(side) or where and \
+            if (room, ghost) in doorrando.OWN_ONLY_IN or drawing and not drawing.isWide((str(part.n) if part.n else "") + side) or where and \
                     doorrando.DOORWAYS[where[0]][where[1]][:2] in getattr(doorrando.DUNGEONS[where[0]], "NO_BOMB_WALL", ()):
                 module.NO_BOMB_WALL.append(doorway)
     return module
@@ -243,9 +291,9 @@ def _module():
 def _cut(c, options, r):
     """Their logic: a place for each, with ways out on all sides. A drawn room has more (_cutDrawn)"""
     from logic.location import Location
-    for room, name in _names.items():
-        if drawingOf(name):
-            _cutDrawn(c, r, room, name, drawingOf(name))
+    for name in names:
+        if drawingOf(name) and screenOf(name) == 0:
+            _cutDrawn(c, r, screensOf(name), wholeOf(name), drawingOf(name))
     for a, b in doorrando.MOVES[OWN]:
         if drawingAt(a) or drawingAt(b):
             continue
@@ -256,21 +304,23 @@ def _cut(c, options, r):
         c.exit(room, ghost, name)
 
 
-def _cutDrawn(c, r, room, name, drawing):
-    """Its places: the room, for each exit one where Link comes in and one where he goes out, and the chest"""
+def _cutDrawn(c, r, rooms, name, drawing):
+    """Its places: the room (with all its screens), for each exit one where Link comes in and one where he goes out, and the chest"""
     from locations.chest import DrawnChest
     from logic.doors import need
     from logic.location import Location
     title = "Room " + name
     whole = c.places[title] = Location(title, dungeon=OWN)
-    c.room(room, whole)
+    for room in rooms:
+        c.room(room, whole)
     come, go = {}, {}
-    ghosts = {side: GHOSTS + (room - FIRST) * 4 + SIDES.index(side) for side in drawing.exits}
+    at = {side: rooms[int(side[:-1] or 0)] for side in drawing.exits}  # {exit: the screen it is on}
+    ghosts = {side: GHOSTS + (at[side] - FIRST) * 4 + SIDES.index(side[-1]) for side in drawing.exits}
     for side in drawing.exits:
         for places, where in ((come, "in"), (go, "out")):
             places[side] = c.places["%s %s %s" % (title, side, where)] = Location("%s %s %s" % (title, side, where), dungeon=OWN)
         come[side].connect(whole, back=False)
-    chest = Location(dungeon=OWN).add(DrawnChest(room, name)) if drawing.chest is not None else None
+    chest = Location(dungeon=OWN).add(DrawnChest(rooms[drawing.screen[drawing.chest]], name)) if drawing.chest is not None else None
     if chest:
         c.places[name + "-Chest"] = chest
     ways_out = set()  # (an exit can be one that nobody gets to from inside)
@@ -281,13 +331,13 @@ def _cutDrawn(c, r, room, name, drawing):
             way = roomdraw.requirement(drawing.takes(start, end), r, drawing)
             if end not in drawing.only_in and way is not False:
                 ways_out.add(end)
-                come[start].connect(go[end], need(way, done if drawing.shuts and c.isOpen(room, ghosts[end]) else None), back=False)
+                come[start].connect(go[end], need(way, done if drawing.shuts and c.isOpen(at[end], ghosts[end]) else None), back=False)
         if chest:
             way = roomdraw.requirement(drawing.takes(start, "chest"), r, drawing)
             if way is not False:
                 come[start].connect(chest, need(way, done if drawing.appears else None), back=False)
     for side in drawing.exits:
-        c.exit(room, ghosts[side], come[side], go[side] if side in ways_out else None)
+        c.exit(at[side], ghosts[side], come[side], go[side] if side in ways_out else None)
 
 
 class Rooms:

@@ -1,14 +1,19 @@
 """Rooms that somebody drew in the plando maker's room builder (www/js/plandoroom.js). ownrooms.py puts them into a seed.
 
-As text, in a plan and to share: LOOK/EVENT/EXITS/TILES/ENEMIES/NAME[/RULES[/TEXTS]]
+As text, in a plan and to share: LOOK/EVENT/EXITS/TILES/ENEMIES/NAME[/RULES[/TEXTS[/SCREENS]]]
     4/KD/N4,E3!/2521.../19.23,1E.45/KEESE CAVE
 LOOK    the dungeon with its walls and colors, 1-8
 EVENT   what Link has to do (TRIGGERS), then D: the doors shut until he did, C: the chest appears once he did. -: nothing. R: RULES (roomrules.py) say it all
 EXITS   a side, where the opening starts, and !: only a way in
 TILES   the 80 objects, 2 digits each: rows of 10. The outer ones are walls. Exits are not in there
 ENEMIES a number of the game's (ENEMIES) and its cell, 0-79
+SCREENS a big room: where each of its screens is (x and y, a digit each: 00.10.11), C at the end: with the free camera. Then TILES has those of each screen,
+        one after the other, a cell of the second screen has 100 more, of the third 200..., and its exits have the screen in front: 1N4
+
+Here a big room is one board (Drawing.wide squares across): a cell is x + y * wide. Drawing.cell and Drawing.number turn the text's numbers into these and back.
 
 The tiles are the game's own numbers. This module knows what Link needs to get from one place of the room to another."""
+import functools
 import itertools
 import re
 import types
@@ -67,7 +72,8 @@ CRYSTAL_TILESET, OWN_TILESET, DICE_TILESET = 0x09, 0x2F, 0x2E  # (the others: pa
 
 SIDES = "NESW"
 STEPS = {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}
-MOST_ENEMIES = 8  # (the game remembers no more of them as beaten)
+MOST_ENEMIES = 8  # on a screen (the game remembers no more of them as beaten)
+MOST_SCREENS = 16
 TRIGGERS = {"K": 0x01, "P": 0x02, "T": 0x05, "S": 0x0F}  # all enemies beaten, a block pushed, two torches lit, an arrow into a statue's eye
 DOORS_OPEN, CHEST_APPEARS = 0x20, 0x60
 TOO_MUCH = "These rules are too much to check. Fewer blocks to push, or fewer rules, help"
@@ -121,6 +127,9 @@ ENEMIES = {
 }
 
 
+_WALK, _FALLS = frozenset(WALK), frozenset({*GAPS, DEEP})
+
+
 class Problem(ValueError):
     """The room does not work. cells: where"""
     def __init__(self, text, cells=()):
@@ -128,7 +137,10 @@ class Problem(ValueError):
         self.cells = list(cells)
 
 
-BITS = [1 << cell // 10 * 11 + cell % 10 for cell in range(80)]  # (a bit between the rows, so that nobody walks around the edge)
+@functools.lru_cache(None)
+def _table(tiles):
+    """For bytes.translate: "1" for these, "0" for others"""
+    return bytes(0x31 if tile in tiles else 0x30 for tile in range(256))
 
 
 def _moved(cells, step):
@@ -144,54 +156,148 @@ class Drawing:
     def __init__(self, code):
         self.code = code
         parts = code.split("/")
-        parts += [""] * (8 - len(parts)) if len(parts) > 5 else []
-        if len(parts) != 8 or not TEXTS.fullmatch(parts[7]) or not re.fullmatch(r"[1-8]", parts[0]) or not re.fullmatch(r"-|R|[%s](D|C|DC)" % "".join(TRIGGERS), parts[1]) or \
-                not re.fullmatch(r"([NESW][1-7]!?(,[NESW][1-7]!?)*)?", parts[2]) or not re.fullmatch(r"[0-9A-F]{160}", parts[3]) or \
-                not re.fullmatch(r"([0-9A-F]{2}\.[0-9]{1,2}(,[0-9A-F]{2}\.[0-9]{1,2})*)?", parts[4]) or not NAME.fullmatch(parts[5]):
+        parts += [""] * (9 - len(parts)) if len(parts) > 5 else []
+        if len(parts) != 9 or not re.fullmatch(r"([0-7]{2}(\.[0-7]{2})+C?)?", parts[8]):
+            raise Problem("This is not a room")
+        self.camera = parts[8].endswith("C")
+        self.screens = [(int(place[0]), int(place[1])) for place in parts[8].strip("C").split(".")] if parts[8] else [(0, 0)]
+        self._setBoard()
+        if not TEXTS.fullmatch(parts[7]) or not re.fullmatch(r"[1-8]", parts[0]) or not re.fullmatch(r"-|R|[%s](D|C|DC)" % "".join(TRIGGERS), parts[1]) or \
+                not re.fullmatch(r"(1?[0-9]?[NESW][1-7]!?(,1?[0-9]?[NESW][1-7]!?)*)?", parts[2]) or not re.fullmatch(r"[0-9A-F]{%d}" % (160 * len(self.screens)), parts[3]) or \
+                not re.fullmatch(r"([0-9A-F]{2}\.[0-9]{1,4}(,[0-9A-F]{2}\.[0-9]{1,4})*)?", parts[4]) or not NAME.fullmatch(parts[5]):
             raise Problem("This is not a room")
         self.look, self.name = int(parts[0]), parts[5].strip()
         self.trigger = parts[1][0] if parts[1] != "-" else None
         self.shuts, self.appears = "D" in parts[1][1:], "C" in parts[1][1:]
         try:
-            self.rules = roomrules.read(parts[6]) if self.trigger == "R" else []
+            self.rules = roomrules.read(parts[6], self.cell) if self.trigger == "R" else []
             self.texts = parts[7].split("|") if parts[7] else []
         except ValueError:
             raise Problem("This is not a room")
         if self.trigger == "R":
             self.shuts, self.appears = any(rule.doors for rule in self.rules), any(rule.chest for rule in self.rules)
-        self.tiles = list(bytes.fromhex(parts[3]))
-        self.enemies = [(int(entry[:2], 16), int(entry[3:])) for entry in parts[4].split(",") if entry]
-        self.exits, self.only_in = {}, set()
+        self.tiles = [OUTSIDE] * self.size
+        for n, tile in enumerate(bytes.fromhex(parts[3])):
+            self.tiles[self.cell(n // 80 * 100 + n % 80)] = tile
+        try:
+            self.enemies = [(int(entry[:2], 16), self.cell(int(entry[3:]))) for entry in parts[4].split(",") if entry]
+        except ValueError:
+            raise Problem("This is not a room")
+        self.exits, self.only_in = {}, set()  # {side ("N", of the second screen "1N"...): where it starts}
         for entry in parts[2].split(",") if parts[2] else ():
-            if entry[0] in self.exits:
+            side, at = re.fullmatch(r"([0-9]*[NESW])([1-7])!?", entry).groups()
+            if side in self.exits:
                 raise Problem("A side can have one exit")
-            self.exits[entry[0]] = int(entry[1])
+            self.exits[side] = int(at)
+            if int(side[:-1] or 0) >= len(self.screens) or side[:1] == "0" or self._beyond(int(side[:-1] or 0), side[-1]) is not None:
+                raise Problem("There is no wall for this exit")
             if entry.endswith("!"):
-                self.only_in.add(entry[0])
+                self.only_in.add(side)
+        self.openings = {side: tuple(self.cell(cell + int(side[:-1] or 0) * 100) for cell in openings(side[-1], at)) for side, at in self.exits.items()}
+        self.doors = {cell for cells in self.openings.values() for cell in cells}
+        self.door_bits = self.maskOf(self.doors)
         self.chest = self.tiles.index(CHEST) if CHEST in self.tiles else None
         self.__ways, self.player, self.trouble = {}, None, None  # (trouble: what check() has to say. The logic of a finished seed goes on with what it has)
+
+    def _setBoard(self):
+        """The squares of all screens as one board"""
+        if len(set(self.screens)) < len(self.screens) or len(self.screens) > MOST_SCREENS:
+            raise Problem("A big room can have %d screens" % MOST_SCREENS)
+        left, top = (min(place[n] for place in self.screens) for n in (0, 1))
+        self.screens = [(x - left, y - top) for x, y in self.screens]
+        self.wide, self.high = (10 * (max(place[0] for place in self.screens) + 1), 8 * (max(place[1] for place in self.screens) + 1))
+        self.size = self.wide * self.high
+        self.steps = (1, -1, self.wide, -self.wide)
+        numbers = {place: n for n, place in enumerate(self.screens)}
+        self.screen = [numbers.get((cell % self.wide // 10, cell // self.wide // 8)) for cell in range(self.size)]  # which one a cell is on
+        self.bits = [1 << cell for cell in range(self.size)]
+        self.left, self.right = (self.maskOf(range(x, self.size, self.wide)) for x in (0, self.wide - 1))
+        self.border = {cell for cell in range(self.size) if any(self.at(cell % self.wide + dx, cell // self.wide + dy) is None for dx, dy in STEPS.values())}  # (walls)
+        # {step: the cells it leads to that are on the same screen as the one before}
+        self.within = {step: self.maskOf(cell for cell in range(self.size) if self.near(cell, -step) is not None) for step in self.steps}
+        reached, todo = {0}, [0]
+        while todo:
+            for side in SIDES:
+                there = self._beyond(todo[0], side)
+                if there is not None and there not in reached:
+                    reached.add(there)
+                    todo.append(there)
+            todo.pop(0)
+        if len(reached) < len(self.screens):
+            raise Problem("All screens of a big room have to touch")
+
+    def _beyond(self, screen, side):
+        """The screen on this side of that one, or None"""
+        x, y = self.screens[screen]
+        there = x + STEPS[side][0], y + STEPS[side][1]
+        return self.screens.index(there) if there in self.screens else None
+
+    def parts(self):
+        return [Screen(self, n) for n in range(len(self.screens))]
+
+    def at(self, x, y):
+        """The cell there, None: it is on no screen"""
+        cell = x + y * self.wide
+        return cell if 0 <= x < self.wide and 0 <= y < self.high and self.screen[cell] is not None else None
+
+    def cell(self, number):
+        """From the text's number. ValueError: there is none"""
+        screen, cell = divmod(number, 100)
+        if screen >= len(self.screens) or cell >= 80:
+            raise ValueError(number)
+        x, y = self.screens[screen]
+        return x * 10 + cell % 10 + (y * 8 + cell // 10) * self.wide
+
+    def number(self, cell):
+        """... and back"""
+        return (self.screen[cell] or 0) * 100 + cell % self.wide % 10 + cell // self.wide % 8 * 10
+
+    def near(self, cell, step):
+        """The cell one step on, None: it is on another screen, or on none"""
+        there = cell + step
+        return there if 0 <= there < self.size and self.screen[there] == self.screen[cell] is not None and (abs(step) != 1 or there // self.wide == cell // self.wide) else None
+
+    def isTop(self, cell):
+        """Is this in the upper wall?"""
+        return self.at(cell % self.wide, cell // self.wide) is not None and self.at(cell % self.wide, cell // self.wide - 1) is None
+
+    def around(self, cell):
+        """Those beside it on its screen"""
+        return [there for there in (self.near(cell, step) for step in self.steps) if there is not None]
+
+    def maskOf(self, cells):
+        found = 0
+        for cell in cells:
+            found |= self.bits[cell]
+        return found
 
     # ---- Does it work?
 
     def check(self):
-        """Raises Problem if not"""
-        if any(tile not in TILES for tile in self.tiles) or any(self.tiles[n] not in (*WALLS, OUTSIDE, *((LEVER,) if n < 10 else ())) for n in range(80) if n < 10 or n >= 70 or n % 10 in (0, 9)):
+        """Raises Problem if not. (Its cells are the text's numbers)"""
+        try:
+            self._check()
+        except Problem as e:
+            raise Problem(str(e), [self.number(cell) for cell in e.cells])
+
+    def _check(self):
+        if any(tile not in TILES for tile in self.tiles) or any(self.tiles[n] not in (*WALLS, OUTSIDE, *((LEVER,) if self.isTop(n) else ())) for n in self.border):
             raise Problem("This is not a room")
         levers = [n for n, tile in enumerate(self.tiles) if tile == LEVER]
         if len(levers) > 1:
             raise Problem("A room can have one lever", levers)
-        if levers and (levers[0] >= 60 or self.tiles[levers[0] + 10] not in WALK or any(levers[0] in openings(side, at) for side, at in self.exits.items())):
+        if levers and (self.near(levers[0], self.wide) is None or self.tiles[levers[0] + self.wide] not in WALK or levers[0] in self.doors):
             raise Problem("The lever goes on a wall with floor below it", levers)
         if not self.exits:
             raise Problem("It needs an exit")
-        handles = [cell for enemy, cell in self.enemies if enemy == HANDLE and (cell > 9 or not {self.tiles[cell + 10], self.tiles[cell + 20]} <= WALK or cell in openings("N", self.exits.get("N", 20)))]
+        handles = [cell for enemy, cell in self.enemies if enemy == HANDLE and (not self.isTop(cell) or not {self.tiles[cell + self.wide], self.tiles[cell + 2 * self.wide]} <= WALK or cell in self.doors)]
         if handles:
             raise Problem("A handle goes in the upper wall, with two squares of floor below it", handles)
         for side, at in self.exits.items():
-            if at > (7 if side in "NS" else 5):
+            if at > (7 if side[-1] in "NS" else 5):
                 raise Problem("This is not a room")
-            dx, dy = STEPS[side]
-            cells = [cell - dx - dy * 10 for cell in openings(side, at)]
+            dx, dy = STEPS[side[-1]]
+            cells = [cell - dx - dy * self.wide for cell in self.openings[side]]
             if not any(self.tiles[cell] in WALK or self.tiles[cell] == ICE for cell in cells) or any(self.tiles[cell] in WALLS or self.tiles[cell] == OUTSIDE for cell in cells):
                 raise Problem("Something is in the way behind an exit", cells)
         if all(side in self.only_in for side in self.exits):
@@ -206,10 +312,12 @@ class Drawing:
             if self.look not in LOOKS.get(group, (self.look,)):
                 raise Problem("There is no %s with this look" % group, cells)
         gems = [cell for cell, tile in enumerate(self.tiles) if tile in (GEM, ICE_GEM)]
-        if len(gems) > MOST_GEMS:
-            raise Problem("A room can have %d gems" % MOST_GEMS, gems[MOST_GEMS:])
-        if gems and len(self.enemies) >= MOST_ENEMIES:
-            raise Problem("With gems a room can have %d enemies" % (MOST_ENEMIES - 1), gems)
+        for screen in range(len(self.screens)):
+            there = [cell for cell in gems if self.screen[cell] == screen]
+            if len(there) > MOST_GEMS:
+                raise Problem("A room can have %d gems" % MOST_GEMS, there[MOST_GEMS:])
+            if there and len(self.enemiesOn(screen, self.enemies)) >= MOST_ENEMIES:
+                raise Problem("With gems a room can have %d enemies" % (MOST_ENEMIES - 1), there)
         rolling = [cell for cell, tile in enumerate(self.tiles) if tile in DICE or tile in TARGETS]
         if rolling and (CRYSTAL in self.tiles or "conveyor belts" in groups):
             raise Problem("A room can't have both rolling blocks and %s" % ("crystals" if CRYSTAL in self.tiles else "conveyor belts"), rolling)
@@ -240,7 +348,7 @@ class Drawing:
                 raise Problem("Rule %d can never happen" % (never + 1), self.rules[never].cells)
         for side in self.exits:
             if not any(self.takes(side, other) for other in self.exits if other not in self.only_in):
-                raise Problem("Who comes in there can't get out any more", openings(side, self.exits[side]))
+                raise Problem("Who comes in there can't get out any more", self.openings[side])
         if len(self.exits) > 1 and not any(self.takes(one, other) for one in self.exits for other in self.exits if one != other and other not in self.only_in):
             raise Problem("There is no way from one exit to another")
         if self.chest is not None and not any(self.takes(side, "chest") for side in self.exits):
@@ -252,13 +360,16 @@ class Drawing:
 
     def isWide(self, side):
         """Is there floor behind the first square of this exit? (A bomb wall opens only that one)"""
-        dx, dy = STEPS[side]
-        return self.tiles[openings(side, self.exits[side])[0] - dx - dy * 10] in (*WALK, ICE)
+        dx, dy = STEPS[side[-1]]
+        return self.tiles[self.openings[side][0] - dx - dy * self.wide] in (*WALK, ICE)
 
     def inRom(self):
         """Its tiles as the ROM has them. (With hidden floor, no pit shows where it begins)"""
         dark = HIDDEN_FLOOR in self.tiles
         return [HIDDEN_CHEST if tile == CHEST and self.appears else PITS[0] if dark and tile in PITS else LATER.get(tile, tile) for tile in self.tiles]
+
+    def enemiesOn(self, screen, enemies):
+        return [(enemy, cell) for enemy, cell in enemies if self.screen[cell] == screen]
 
     def allEnemies(self):
         """(enemy, cell), with those that rules bring"""
@@ -269,16 +380,18 @@ class Drawing:
         return [enemy for enemy, _ in self.enemies if enemy in ENEMIES and ENEMIES[enemy][1]]
 
     def _checkEnemies(self):
-        if len(self.allEnemies()) > MOST_ENEMIES:
-            raise Problem("A room can have %d enemies" % MOST_ENEMIES)
+        for screen in range(len(self.screens)):
+            if len(self.enemiesOn(screen, self.allEnemies())) > MOST_ENEMIES:
+                raise Problem("A %s can have %d enemies" % ("screen" if screen or len(self.screens) > 1 else "room", MOST_ENEMIES))
         if len({cell for _, cell in self.enemies}) < len(self.enemies):
             raise Problem("Two enemies are in one place")
         for enemy, cell in self.enemies:
-            if enemy not in ENEMIES or cell >= 80:
+            if enemy not in ENEMIES:
                 raise Problem("This is not a room")
             if (self.tiles[cell] in WALLS or self.tiles[cell] in (OUTSIDE, CHEST, LEVER)) != (enemy == HANDLE):
                 raise Problem("An enemy is in a wall", [cell])
-        sheets(self.allEnemies())
+        for enemies in [self.allEnemies()] if self.camera else [self.enemiesOn(screen, self.allEnemies()) for screen in range(len(self.screens))]:
+            sheets(enemies)
         if self.trigger != "R" and any(enemy == FILLER for enemy, _ in self.enemies):
             raise Problem("The floor filler needs a rule of your own: what has to be filled?", [cell for enemy, cell in self.enemies if enemy == FILLER])
 
@@ -317,7 +430,7 @@ class Drawing:
             seen = self._reach(start, items)
             after = self._after(seen, items) if self.shuts or self.appears else seen
             out, chest = after if self.shuts else seen, after if self.appears else seen
-            for end, there in (*((side, set(openings(side, at)) & out) for side, at in self.exits.items()), ("chest", self.chest is not None and self.chest + 10 in chest),
+            for end, there in (*((side, set(cells) & out) for side, cells in self.openings.items()), ("chest", self.chest is not None and self.chest + self.wide in chest),
                                ("solve", self.trigger and self._solves(seen))):
                 if there and not any(less <= items for less in found.get(end, ())):
                     found.setdefault(end, []).append(items)
@@ -355,15 +468,15 @@ class Drawing:
 
     def _after(self, seen, items):
         """Where Link can get to once he did what the room asks for: not everywhere, if a ledge or ice took him there"""
-        beside = lambda cell, there: [cell + step for step in (1, -1, 10, -10) if cell + step in there]
+        beside = lambda cell, there: [other for other in self.around(cell) if other in there]
         find = lambda tile: [cell for cell, there in enumerate(self.tiles) if there == tile]
         go, regions = lambda spot, tiles=self.tiles: self.reach(tiles, (spot,), items), []
         if self.trigger == "S":
-            regions = [go(cell + 10) for cell in find(STATUE) if cell + 10 in seen]
+            regions = [go(cell + self.wide) for cell in find(STATUE) if self.near(cell, self.wide) in seen]
         elif self.trigger == "P":
             for cell in find(PUSH_BLOCK):
-                for step in (1, -1, 10, -10):
-                    if cell - step in seen and self.tiles[cell + step] in WALK:
+                for step in self.steps:
+                    if self.near(cell, -step) in seen and self.near(cell, step) is not None and self.tiles[cell + step] in WALK:
                         now = list(self.tiles)
                         now[cell], now[cell + step] = FLOOR, BLOCK
                         regions.append(go(cell - step, now))
@@ -376,13 +489,13 @@ class Drawing:
         return set().union(*regions)
 
     def _solves(self, seen):
-        beside = lambda tile: [cell for cell, there in enumerate(self.tiles) if there == tile and any(cell + step in seen for step in (1, -1, 10, -10))]
+        beside = lambda tile: [cell for cell, there in enumerate(self.tiles) if there == tile and any(other in seen for other in self.around(cell))]
         if self.trigger == "P":
-            return any(cell - step in seen and self.tiles[cell + step] in WALK for cell in beside(PUSH_BLOCK) for step in (1, -1, 10, -10))
+            return any(self.near(cell, -step) in seen and self.near(cell, step) is not None and self.tiles[cell + step] in WALK for cell in beside(PUSH_BLOCK) for step in self.steps)
         if self.trigger == "T":
             return len(beside(UNLIT)) >= 2
         if self.trigger == "S":
-            return any(cell + 10 in seen for cell in beside(STATUE))
+            return any(self.near(cell, self.wide) in seen for cell in beside(STATUE))
         return True
 
     @staticmethod
@@ -391,7 +504,7 @@ class Drawing:
         return {POT: POWER_BRACELET, CRACKED_BLOCK: BOMB, CRYSTAL: PEGASUS_BOOTS, DEEP: FLIPPERS}.get(tile) in items
 
     def stands(self, tiles, cell, items):
-        return tiles[cell] in WALK or tiles[cell] == DEEP and FLIPPERS in items or any(cell in openings(side, at) for side, at in self.exits.items())
+        return tiles[cell] in WALK or tiles[cell] == DEEP and FLIPPERS in items or cell in self.doors
 
     @staticmethod
     def falls(tile):
@@ -399,59 +512,67 @@ class Drawing:
 
     def _reach(self, start, items):
         """The cells Link can stand on, from this exit"""
-        return self.reach(self.tiles, openings(start, self.exits[start]), items)
+        return self.reach(self.tiles, self.openings[start], items)
 
     def reach(self, tiles, cells, items):
-        """The same from these cells, with these tiles. (Sets of cells are numbers here, with a bit for each: BITS. That is a lot faster)"""
+        """The same from these cells, with these tiles. (Sets of cells are numbers here, with a bit for each: bits. That is a lot faster)"""
         if ICE in tiles or ICE_GEM in tiles:
             return self._slide(tuple(ICE if tile == ICE_GEM else tile for tile in tiles), cells, items)
-        doors = {cell for side, at in self.exits.items() for cell in openings(side, at)}
-        opened = {tile for tile in (POT, CRACKED_BLOCK, CRYSTAL, DEEP) if self.opens(tile, items)}
-        stands = gaps = 0
-        ledges = {}
-        for cell, tile in enumerate(tiles):
-            if cell in doors or tile in WALK or tile in opened:
-                stands |= BITS[cell]
-            if cell not in doors:
-                if tile in GAPS or tile == DEEP:
-                    gaps |= BITS[cell]
-                elif tile in LEDGES:
-                    dx, dy = LEDGES[tile]
-                    ledges[dx + dy * 11] = ledges.get(dx + dy * 11, 0) | BITS[cell]
-        far = 0 if FEATHER not in items else 3 if PEGASUS_BOOTS in items else 1
-        pulls = self._pulls(tiles, doors, stands) if HOOKSHOT in items else ()
-        seen, before = sum(BITS[cell] for cell in cells), 0
+        wide, within, there = self.wide, self.within, bytes(tiles)[::-1]
+        find = lambda some: int(there.translate(_table(some)), 2)
+        inside = ~self.door_bits
+        opened = frozenset(tile for tile in (POT, CRACKED_BLOCK, CRYSTAL, DEEP) if self.opens(tile, items))
+        stands, gaps = find(opened | _WALK) | self.door_bits, find(_FALLS) & inside
+        # (over a ledge or a pit only on his screen)
+        ledges = [(dx + dy * wide, find(frozenset((tile,))) & inside & within[dx + dy * wide]) for tile, (dx, dy) in LEDGES.items()]
+        ledges = [(step, ledge) for step, ledge in ledges if ledge]
+        far = 0 if FEATHER not in items or not gaps else 3 if PEGASUS_BOOTS in items else 1
+        pulls = self._pulls(tiles, self.doors, stands) if HOOKSHOT in items else ()
+        # {how far: the cells with only floor that far back}. So a few steps go through a whole row
+        ways = []
+        for step, floor, most in ((1, stands & ~self.left, wide), (-1, stands & ~self.right, wide), (wide, stands, self.high), (-wide, stands, self.high)):
+            size, way = 1, []
+            while size < most and floor:
+                way.append((step * size, floor))
+                floor &= _moved(floor, step * size)
+                size *= 2
+            ways += way
+        seen, before = self.maskOf(cells), 0
         while seen != before:
             before = seen
-            seen |= (seen << 1 | seen >> 1 | seen << 11 | seen >> 11) & stands
-            for step, there in ledges.items():
-                seen |= _moved(_moved(seen, step) & there, step) & stands
-            for step in (1, -1, 11, -11) if far else ():
+            for step, floor in ways:
+                seen |= (seen << step if step > 0 else seen >> -step) & floor
+            for step, ledge in ledges:
+                seen |= _moved(_moved(seen, step) & ledge, step) & stands & within[step]
+            for step in self.steps if far else ():
                 over = seen
                 for _ in range(far):
-                    over = _moved(over, step) & gaps
-                    seen |= _moved(over, step) & stands
-            for ray, there in pulls:
+                    over = _moved(over, step) & gaps & within[step]
+                    seen |= _moved(over, step) & stands & within[step]
+            for ray, end in pulls:
                 if seen & ray:
-                    seen |= there
-        return {cell for cell in range(80) if seen & BITS[cell]}
+                    seen |= end
+        return {cell for cell, bit in enumerate(bin(seen)[:1:-1]) if bit == "1"}
 
     def _slide(self, tiles, cells, items):
         """As reach, in a room with ice: he only stops where something is in his way, or behind it"""
         land = [OUTSIDE if tile == ICE else tile for tile in tiles]
-        doors = {cell for side, at in self.exits.items() for cell in openings(side, at)}
-        seen, todo = set(), set(cells)
+        doors, wide = self.doors, self.wide
+        ice = {cell for cell, tile in enumerate(tiles) if tile == ICE}
+        beside = ice.union(*({cell + step for cell in ice} for step in self.steps))  # (only from there something can happen)
+        seen, todo, looked = set(), set(cells), set()
         while todo:
             seen |= self.reach(land, [cell for cell in todo if tiles[cell] != ICE], items) | todo
             todo = set()
-            for cell in seen:
+            for cell in (seen & beside) - looked:
+                looked.add(cell)
                 for dx, dy in STEPS.values():
-                    x, y, last = cell % 10 + dx, cell // 10 + dy, None
-                    while 0 <= x < 10 and 0 <= y < 8 and tiles[x + y * 10] == ICE:
-                        last, x, y = x + y * 10, x + dx, y + dy
-                    there = x + y * 10 if 0 <= x < 10 and 0 <= y < 8 else None
+                    x, y, last = cell % wide + dx, cell // wide + dy, None
+                    while 0 <= x < wide and x + y * wide in ice:
+                        last, x, y = x + y * wide, x + dx, y + dy
+                    there = self.at(x, y)
                     if last is None:
-                        if tiles[cell] == ICE and there is not None and (there in doors or self.stands(tiles, there, items) or self.opens(tiles[there], items)):
+                        if cell in ice and there is not None and (there in doors or self.stands(tiles, there, items) or self.opens(tiles[there], items)):
                             todo.add(there)
                     elif there is not None and (there in doors or self.stands(tiles, there, items)):
                         todo.add(there)
@@ -465,33 +586,29 @@ class Drawing:
         tiles, ends = tuple(ICE if tile == ICE_GEM else tile for tile in tiles), set()
         for cell in region:
             for dx, dy in STEPS.values():
-                x, y, way = cell % 10 + dx, cell // 10 + dy, []
-                while 0 <= x < 10 and 0 <= y < 8 and tiles[x + y * 10] == ICE:
-                    way.append(x + y * 10)
+                x, y, way = cell % self.wide + dx, cell // self.wide + dy, []
+                while self.at(x, y) is not None and tiles[x + y * self.wide] == ICE:
+                    way.append(x + y * self.wide)
                     x, y = x + dx, y + dy
                 if gem in way:
-                    there = x + y * 10 if 0 <= x < 10 and 0 <= y < 8 else None
+                    there = self.at(x, y)
                     ends.add(there if there in region and tiles[there] != ICE else way[-1] if way[-1] in region else None)
         return sorted(ends - {None})
 
-    @staticmethod
-    def _pulls(tiles, doors, stands):
-        """What the hookshot does: [(the cells he can shoot from, the one where that takes him)]"""
+    def _pulls(self, tiles, doors, stands):
+        """What the hookshot does, on one screen: [(the cells he can shoot from, the one where that takes him)]"""
         stops = {*WALLS, OUTSIDE, STATUE, UNLIT, LIT, LEVER, STONE, SWITCH, SWITCHED, *HOOKED}
-        blocked = [cell not in doors and tile in stops for cell, tile in enumerate(tiles)]
         found = []
-        for cell, tile in enumerate(tiles):
-            if not blocked[cell] or tile not in HOOKED:
-                continue
-            for dx, dy in STEPS.values():
-                x, y, ray = cell % 10 + dx, cell // 10 + dy, []
-                while 0 <= x < 10 and 0 <= y < 8 and not blocked[x + y * 10]:
-                    ray.append(x + y * 10)
-                    x, y = x + dx, y + dy
-                if ray and 0 <= x < 10 and 0 <= y < 8 and stands & BITS[x + y * 10]:
-                    ray.append(x + y * 10)  # (he can clear that one away, and stand there)
-                if ray and stands & BITS[ray[0]]:
-                    found.append((sum(BITS[there] for there in ray), BITS[ray[0]]))
+        for cell in [cell for cell, tile in enumerate(tiles) if tile in HOOKED and cell not in doors]:
+            for step in self.steps:
+                there, ray = self.near(cell, step), []
+                while there is not None and (there in doors or tiles[there] not in stops):
+                    ray.append(there)
+                    there = self.near(there, step)
+                if ray and there is not None and stands & self.bits[there]:
+                    ray.append(there)  # (he can clear that one away, and stand there)
+                if ray and stands & self.bits[ray[0]]:
+                    found.append((self.maskOf(ray), self.bits[ray[0]]))
         return found
 
     def event(self):
@@ -509,12 +626,41 @@ class Drawing:
 
     def engine(self):
         """Does it need patches/roomrules.py?"""
-        return self.trigger == "R" or any(tile in self.tiles for tile in (MARK, BUTTON, LEVER, *LATER))
+        return self.trigger == "R" or len(self.screens) > 1 or any(tile in self.tiles for tile in (MARK, BUTTON, LEVER, *LATER))
+
+
+class Screen:
+    """One screen of a room, as if it was one: cells from 0 to 79"""
+    def __init__(self, drawing, n):
+        self.drawing, self.n = drawing, n
+        self.cells = [drawing.cell(n * 100 + cell) for cell in range(80)]
+        self.tiles = [drawing.tiles[cell] for cell in self.cells]
+        self.enemies = [(enemy, self.local(cell)) for enemy, cell in drawing.enemiesOn(n, drawing.enemies)]
+        self.exits = {side[-1]: at for side, at in drawing.exits.items() if int(side[:-1] or 0) == n}
+        self.only_in = {side[-1] for side in drawing.only_in if int(side[:-1] or 0) == n}
+        self.chest = self.local(drawing.chest) if drawing.chest is not None and drawing.screen[drawing.chest] == n else None
+        self.goes_on = [side for side in SIDES if drawing._beyond(n, side) is not None]  # (no wall there: the next screen)
+
+    def local(self, cell):
+        return self.drawing.number(cell) % 100
+
+    def has(self, cell):
+        return self.drawing.screen[cell] == self.n
+
+    def inRom(self):
+        there = self.drawing.inRom()
+        return [there[cell] for cell in self.cells]
 
 
 HOOKED = {POT, BLOCK, PUSH_BLOCK, CRACKED_BLOCK, CRYSTAL, CHEST, *DICE}  # what the hookshot pulls Link to
 ITEMS = (FEATHER, POWER_BRACELET, BOMB, HOOKSHOT, FLIPPERS, PEGASUS_BOOTS)
 SETS = [frozenset(some) for size in range(len(ITEMS) + 1) for some in itertools.combinations(ITEMS, size)]  # (the small ones first)
+
+
+@functools.lru_cache(100)
+def read(code):
+    """The Drawing with this text, once"""
+    return Drawing(code)
 
 
 def spritesOf(enemy):

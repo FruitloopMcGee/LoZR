@@ -10,12 +10,23 @@ let piece = {}, ofRoom = {}, sheetAt = {};
 
 // ---- Copies
 const like = (room) => room.split("+")[0];
+const drawnAs = (room) => room.split(/[.+]/)[0], whole = (room) => room.replace(/\.\d+/, "");  // (R2.3+1: the third screen of a copy of the big room R2)
+const partNumber = (room) => +(room.match(/\.(\d+)/) || [0, 1])[1] - 1;
+// A drawn room as a piece: all its screens
+function drawnShape(code, id) {
+    const r = roomFrom(code), size = sizeOf(r), [base, copy] = id.split("+"), name = (n) => base + (r.screens.length > 1 ? "." + (n + 1) : "") + (copy ? "+" + copy : "");
+    const doors = r.screens.map((_, n) => Object.fromEntries(Object.entries(r.exits).filter(([key]) => exitOf(key)[0] === n).map(([key, exit]) => [exitOf(key)[1], exit.at])));
+    return {id: id, drawn: code, rooms: r.screens.map((s, n) => [name(n), s.x - r.screens[0].x, s.y - r.screens[0].y, doors[n]]),
+        doors: r.screens.flatMap((s, n) => Object.entries(doors[n]).map(([side, at]) => [side, at, s.x - r.screens[0].x, s.y - r.screens[0].y])), sides: [..."NESW"].filter((side) => doors.some((d) => side in d)).join(""),
+        names: [title(r.name)], home: r.look, stairs: 0, spot: false, stays: null, part: null, free: r.cells.includes(CHEST) ? 1 : 0, locks: 0, copy: true,
+        left: size.left - r.screens[0].x, top: size.top - r.screens[0].y, wide: size.wide, high: size.high};
+}
 // The piece of a room, a copy's too
 function pieceOf(room) {
     if (!ofRoom[room] && room[0] === "R") {  // (somebody drew it: js/plandoroom.js)
-        const r = roomFrom(B.drawn[like(room)]), doors = Object.fromEntries(Object.entries(r.exits).map(([side, exit]) => [side, exit.at]));
-        ofRoom[room] = piece[room] = {id: room, drawn: B.drawn[like(room)], rooms: [[room, 0, 0, doors]], doors: Object.entries(doors).map(([side, at]) => [side, at, 0, 0]), sides: Object.keys(doors).join(""), names: [title(r.name)],
-            home: r.look, stairs: 0, spot: false, stays: null, part: null, free: r.cells.includes(CHEST) ? 1 : 0, locks: 0, copy: true, left: 0, top: 0, wide: 1, high: 1};
+        const id = whole(room), p = piece[id] = drawnShape(B.drawn[drawnAs(room)], id);
+        ofRoom[id] = p;
+        for (const [one] of p.rooms) ofRoom[one] = p;
     }
     else if (!ofRoom[room] && room.includes("+")) {
         const p = ofRoom[like(room)];
@@ -26,9 +37,9 @@ function pieceOf(room) {
 const usedRooms = () => new Set([some("rooms"), B.cells, ...Object.values(B.drafts)].flatMap((rooms) => Object.values(rooms || {})));
 // The next copy of it that no dungeon has yet
 function copyOf(p) {
-    const used = usedRooms(), base = like(p.id);
+    const used = usedRooms(), base = like(p.id), big = p.rooms.length > 1 ? ".1" : "";
     let n = 1;
-    while (used.has(`${base}+${n}`)) n++;
+    while (used.has(`${base}${big}+${n}`)) n++;
     return pieceOf(`${base}+${n}`);
 }
 // A drawn room as a piece. Its name in the plan is R1, R2...
@@ -39,7 +50,7 @@ function drawnPiece(code) {
         id = `R${n}`;
         B.drawn[id] = code;
     }
-    return usedRooms().has(id) ? copyOf(pieceOf(id)) : pieceOf(id);
+    return usedRooms().has(pieceOf(id).rooms[0][0]) ? copyOf(pieceOf(id)) : pieceOf(id);
 }
 
 // ---- The worker's answers
@@ -47,7 +58,7 @@ function builderAsk(type, more) { worker.postMessage(Object.assign({type: type, 
 function openBuilder(n) {
     const own = Object.entries(some("rooms")).filter(([name]) => name[1] === String(n));
     Object.assign(B.drawn, some("drawings"));
-    for (const id of Object.keys(ofRoom)) if (id[0] === "R" && ofRoom[id].drawn !== B.drawn[like(id)]) { delete ofRoom[id]; delete piece[id]; }
+    for (const id of Object.keys(ofRoom)) if (id[0] === "R" && ofRoom[id].drawn !== B.drawn[drawnAs(id)]) { delete ofRoom[id]; delete piece[id]; }
     askRoomKit();
     B.dungeon = n; B.history = []; B.hold = B.picked = B.at = null; B.bad = []; B.wait = "";
     B.cells = own.length ? Object.fromEntries(own.map(([name, room]) => [name.slice(3), room])) : B.drafts[n] || null;
@@ -151,7 +162,7 @@ function problems() {
 }
 
 // ---- What is shown
-const tile = (room) => { if (room[0] === "R") return R.kit ? thumbStyle(pieceOf(room).drawn) : "background:#444"; const n = sheetAt[like(room)], cols = B.kit.cols, rows = Math.ceil(B.kit.order.length / cols); return `background-position:${n % cols / (cols - 1) * 100}% ${rows > 1 ? Math.floor(n / cols) / (rows - 1) * 100 : 0}%`; };
+const tile = (room) => { if (room[0] === "R") return R.kit ? thumbStyle(pieceOf(room).drawn, partNumber(room)) : "background:#444"; const n = sheetAt[like(room)], cols = B.kit.cols, rows = Math.ceil(B.kit.order.length / cols); return `background-position:${n % cols / (cols - 1) * 100}% ${rows > 1 ? Math.floor(n / cols) / (rows - 1) * 100 : 0}%`; };
 function pieceCard(p, copy) {
     const w = 100 / p.wide, h = 100 / p.high;
     const marks = p.doors.map(([side, at, dx, dy]) => mark(side, at, dx - p.left, dy - p.top, p.wide, p.high, "")).join("");
@@ -229,12 +240,13 @@ function kitPage() {
 // The rooms that somebody drew, if they fit there
 function yours() {
     if (B.stairs) return "";
-    const find = S.search.trim().toLowerCase(), [x, y] = B.at ? [+B.at[0], +B.at[1]] : [], fits = (r) => {
-        const sides = Object.keys(r.exits), n = sides.length;
-        if (B.exits && (B.exits < 4 ? n !== B.exits : n < 4) || [...B.sides].some((s) => !sides.includes(s)) || find && !r.name.toLowerCase().includes(find)) return false;
-        return !B.at || !B.joins || Object.entries(r.exits).some(([side, exit]) => { const other = B.cells[key(x + SIDES[side][0], y + SIDES[side][1])]; return other && doorsOf(other)[BACK[side]] === exit.at; });
+    const find = S.search.trim().toLowerCase(), [x, y] = B.at ? [+B.at[0], +B.at[1]] : [], fits = (p) => {
+        const n = p.doors.length;
+        if (B.exits && (B.exits < 4 ? n !== B.exits : n < 4) || [...B.sides].some((s) => !p.sides.includes(s)) || find && !p.names[0].toLowerCase().includes(find)) return false;
+        const best = B.at && placeOn(p, x, y, B.cells);
+        return !B.at || !!best && (!B.joins || best[2] > 0);
     };
-    const list = R.kit ? library().filter((r) => fits(roomFrom(r.code))) : [];
+    const list = R.kit ? library().filter((r) => fits(drawnShape(r.code, "R0"))) : [];
     return `<div class="kithead"><span>Your rooms</span><small>${list.length || ""}</small></div><div class="kit">${list.map((r) => ownCard(`data-own="${r.id}"`, r.code)).join("")}<button class="kitroom newroom" data-room8="new">Draw a room</button></div>`;
 }
 function builderState() {

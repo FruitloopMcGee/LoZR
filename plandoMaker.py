@@ -431,10 +431,11 @@ def roomKit():
                         pictures.putpixel((n * ENEMY_BOX + x + 12 + column, y + 12 + row), (*palettes[attribute & 7][color], 255))
         enemies.append({"id": "%02X" % enemy, "name": name, "beat": requirement is not None, "sheets": {slot: sorted(values) for slot, values in roomdraw.spritesOf(enemy).items()}})
     return json.dumps({"tiles": ["%02X" % tile for tile in TILE_ORDER], "sheet": png(sheet), "enemies": enemies, "pictures": png(pictures), "box": ENEMY_BOX,
-                       "groups": {"%02X" % tile: group for tile, group in roomdraw.GROUPS.items()}, "looks": roomdraw.LOOKS, "most": roomdraw.MOST_ENEMIES, "rules": roomrules.MOST, "cells": roomrules.MOST_CELLS, "many": roomrules.MANY})
+                       "groups": {"%02X" % tile: group for tile, group in roomdraw.GROUPS.items()}, "looks": roomdraw.LOOKS, "most": roomdraw.MOST_ENEMIES, "rules": roomrules.MOST, "cells": roomrules.MOST_CELLS, "screens": roomdraw.MOST_SCREENS, "camera": False, "many": roomrules.MANY})
 
 
-def _drawnPicture(drawing):
+def _drawnPicture(part):
+    """part: a screen of a drawn room (roomdraw.Screen)"""
     import doorrando
     import roomdraw
     import patches.roomrules
@@ -442,10 +443,10 @@ def _drawnPicture(drawing):
     from patches import doors
     from roomEditor import INDOOR_MACROS
     from roomInfo import RoomInfo
-    tiles = list(drawing.tiles)
-    for side, at in drawing.exits.items():
+    drawing, tiles = part.drawing, list(part.tiles)
+    for side, at in part.exits.items():
         x, y = {"N": (at, 0), "S": (at, 7), "W": (0, at), "E": (9, at)}[side]
-        for dx, dy, tile in INDOOR_MACROS[doors.OBJECTS["shutter" if side in drawing.only_in else doors.OPEN] + "NSWE".index(side)]:
+        for dx, dy, tile in INDOOR_MACROS[doors.OBJECTS["shutter" if side in part.only_in else doors.OPEN] + "NSWE".index(side)]:
             tiles[x + dx + (y + dy) * 10] = tile
     rom = _drawingRom()
     export = mapexportOf(rom)
@@ -578,7 +579,7 @@ def _picture(rooms, room):
     """A room 80x64, drawn ones as well. rooms: a MapExport"""
     import PIL.Image
     drawing = ownrooms.drawingAt(room)
-    picture = _drawnPicture(drawing) if drawing else rooms.buildRoom(ownrooms.looksLike(room))
+    picture = _drawnPicture(drawing.parts()[ownrooms.screenOf(ownrooms.nameOf(room))]) if drawing else rooms.buildRoom(ownrooms.looksLike(room))
     return picture.resize((80, 64), PIL.Image.BOX)
 
 

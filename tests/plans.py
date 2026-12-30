@@ -10,6 +10,7 @@ import io
 import json
 import os
 import random
+import re
 
 import common
 from random_seeds import checksOf, lockedDoors, settingsFor, walkingProblems
@@ -59,14 +60,18 @@ def drawnRooms(rom):
     bad = []
     for room, own in rom.own_rooms.items():
         if own.drawing:
-            drawing, there = roomdraw.Drawing(own.drawing), RoomEditor(rom, room)
-            tiles = there.getTileArray()
-            for cell, tile in enumerate(drawing.inRom()):
-                inside = 10 <= cell < 70 and cell % 10 not in (0, 9)
+            part, there = own.part(), RoomEditor(rom, room)
+            drawing, tiles = part.drawing, there.getTileArray()
+            for cell, tile in enumerate(part.inRom()):
+                inside = part.cells[cell] not in drawing.border
                 if (inside or tile == roomdraw.LEVER) and tiles[cell] != tile:
                     bad.append("%s: %02X at %d, not %02X" % (own.drawing[-30:], tiles[cell], cell, tile))
-            if len(there.entities) != len(drawing.enemies) + any(tile in (roomdraw.GEM, roomdraw.ICE_GEM) for tile in drawing.tiles):
+            if len(there.entities) != len(part.enemies) + any(tile in (roomdraw.GEM, roomdraw.ICE_GEM) for tile in part.tiles):
                 bad.append("%s: %d enemies" % (own.drawing[-30:], len(there.entities)))
+            for enemy, cell in drawing.enemiesOn(part.n, drawing.allEnemies()):  # (is its picture there?)
+                for slot, sheets in roomdraw.spritesOf(enemy).items():
+                    if own.sheets[slot] not in sheets:
+                        bad.append("%s: no picture for %02X" % (own.drawing[-30:], enemy))
     return bad
 
 
@@ -136,14 +141,99 @@ def drawRules(r, tiles, inside, enemies):
     return ",".join(rules) + ("/" + "|".join(texts) if texts else "")
 
 
+def wallsOf(tiles):
+    """What the maker makes of walls (www/js/plandoroom.js tilesOf). tiles: {(x, y): tile}"""
+    import roomdraw
+    floor = lambda x, y: tiles.get((x, y), roomdraw.OUTSIDE) not in (roomdraw.OUTSIDE, roomdraw.LEVER)
+    result = dict(tiles)
+    for (x, y), tile in tiles.items():
+        if tile == roomdraw.OUTSIDE:
+            sides = "".join(side for side, dx, dy in (("n", 0, -1), ("s", 0, 1), ("w", -1, 0), ("e", 1, 0)) if floor(x + dx, y + dy))
+            corners = [number for number, dx, dy in ((0x25, 1, 1), (0x26, -1, 1), (0x27, 1, -1), (0x28, -1, -1)) if floor(x + dx, y + dy)]
+            result[x, y] = {"s": 0x21, "n": 0x22, "e": 0x23, "w": 0x24, "se": 0x29, "sw": 0x2A, "ne": 0x2B, "nw": 0x2C}.get(sides, roomdraw.OUTSIDE) if sides else corners[0] if corners else roomdraw.OUTSIDE
+    return result
+
+
+def drawBig(r):
+    """A big room: screens that touch, some things in them, and rules that go over all of them. Tries until one works"""
+    import roomdraw
+    for _ in range(60):
+        screens = [(0, 0)]
+        for _ in range(r.choice((1, 1, 2, 3, 3, 5, 8))):
+            screens.append(r.choice([(x + dx, y + dy) for x, y in screens for dx, dy in roomdraw.STEPS.values() if (x + dx, y + dy) not in screens]))
+        left, top = (min(place[n] for place in screens) for n in (0, 1))
+        screens = [(x - left, y - top) for x, y in screens]
+        if max(max(place) for place in screens) > 6:
+            continue
+        number = lambda x, y: screens.index((x // 10, y // 8)) * 100 + x % 10 + y % 8 * 10
+        there = lambda x, y: (x // 10, y // 8) in screens
+        tiles, inside = {}, []
+        for x, y in ((sx * 10 + x, sy * 8 + y) for sx, sy in screens for y in range(8) for x in range(10)):
+            edge = not all(there(x + dx, y + dy) for dx, dy in roomdraw.STEPS.values())
+            tiles[x, y] = roomdraw.OUTSIDE if edge else roomdraw.FLOOR
+            inside += [] if edge else [(x, y)]
+        free = r.sample(inside, len(inside))
+        for tile in r.sample((roomdraw.POT, roomdraw.CRACKED_BLOCK, roomdraw.PITS[1], roomdraw.ICE, roomdraw.BLOCK, roomdraw.SPIKES, roomdraw.STATUE, roomdraw.HIDDEN_FLOOR, roomdraw.FLOOR_2), r.randint(0, 4)):
+            for _ in range(r.randint(1, 3 * len(screens))):
+                x, y = free.pop()
+                tiles[x, y] = tile
+                while tile in (roomdraw.ICE, roomdraw.PITS[1]) and r.random() < .7:  # (a line)
+                    x += 1
+                    if (x, y) not in free:
+                        break
+                    free.remove((x, y))
+                    tiles[x, y] = tile
+        chest = r.random() < .5
+        if chest:
+            tiles[free.pop()] = roomdraw.CHEST
+        exits = [(n, side) for n, (x, y) in enumerate(screens) for side, (dx, dy) in roomdraw.STEPS.items() if (x + dx, y + dy) not in screens]
+        exits = ["%s%s%d%s" % (n or "", side, 4 if side in "NS" else 3, "!" * (r.random() < .1)) for n, side in r.sample(exits, r.randint(1, min(5, len(exits))))]
+        for text in exits:
+            n, side, at = int(text.strip("!")[:-2] or 0), text.strip("!")[-2], int(text.strip("!")[-1])
+            for cell in roomdraw.openings(side, at):
+                x, y = screens[n][0] * 10 + cell % 10 - roomdraw.STEPS[side][0], screens[n][1] * 8 + cell // 10 - roomdraw.STEPS[side][1]
+                tiles[x, y] = roomdraw.FLOOR
+                free = [cell for cell in free if cell != (x, y)]
+        enemies = ["%02X.%d" % (r.choice((0x19, 0x1B, 0x1E)), number(*free.pop())) for _ in range(r.choice((0, 0, 1, 3, 6)))]
+        looks, rules, doors, brings = {"U": roomdraw.BUTTON, "O": roomdraw.BUTTON, "J": roomdraw.GEM, "X": roomdraw.SWITCH, "T": roomdraw.UNLIT, "G": roomdraw.POT, "B": roomdraw.MARK}, [], False, 0
+        for n in range(r.choice((1, 2, 2, 3))):
+            when = r.choice("UUOOJJXTGBK")
+            cells = [free.pop() for _ in range({"K": 0, "O": r.randint(2, 6), "B": 1}.get(when, r.randint(1, 5)))]
+            for cell in cells:
+                tiles[cell] = looks[when]
+            if when == "B":
+                tiles[free.pop()] = roomdraw.PUSH_BLOCK
+            does = ["F%02X.%s" % (r.choice((0x0D, 0x20, 0xA6)), ".".join("%02d" % number(*free.pop()) for _ in range(r.randint(1, 4))))] if r.random() < .4 else []
+            if r.random() < .3:
+                does.append("E1B." + ".".join("%02d" % number(*free.pop()) for _ in range(r.randint(1, 3))))
+            if chest and not brings and r.random() < .5:
+                brings = does.append("C") is None
+            if not doors and r.random() < .6 or not does:
+                doors = does.append("D") is None
+            rules.append("%s%s%s>%s" % (when, ".".join("%02d" % number(*cell) for cell in cells), "@%d" % r.randint(1, n) if n and r.random() < .5 else "", "+".join(does)))
+        looks = wallsOf(tiles)
+        text = "".join("%02X" % looks[sx * 10 + x, sy * 8 + y] for sx, sy in screens for y in range(8) for x in range(10))
+        code = "/".join((str(r.randint(1, 8)), "R", ",".join(exits), text, ",".join(enemies), "BIG %d" % r.randint(1, 999), ",".join(rules), "", ".".join("%d%d" % place for place in screens)))
+        try:
+            roomdraw.Drawing(code).check()
+            return code
+        except roomdraw.Problem:
+            pass
+    return drawRoom(r)
+
+
 def withCopies(r, cells, number):
     """Some more rooms for a dungeon that a plan builds ({"D2-37": "136"}): copies (ownrooms.py) and drawn ones beside open doorways. And those: {"R1": its text}"""
     import crossed
     import ownrooms
     import roomdraw
     cells = {(int(name[3]), int(name[4])): room for name, room in cells.items()}
-    drawn = {"R%d" % (number * 10 + n): drawRoom(r) for n in range(1, r.choice((1, 3, 6)))}
-    exits = lambda room: roomdraw.Drawing(drawn[room.split("+")[0]]).exits
+    drawn = {"R%d" % (number * 10 + n): drawBig(r) if r.random() < .4 else drawRoom(r) for n in range(1, r.choice((1, 3, 6)))}
+    parts = {name: roomdraw.Drawing(code).parts() for name, code in drawn.items()}
+
+    def exits(room):
+        name, screen = re.fullmatch(r"(R[0-9]+)(?:\.([0-9]+))?(?:\+[0-9]+)?", room).groups()
+        return parts[name][int(screen or 1) - 1].exits
     doors = lambda room: exits(room) if room.startswith("R") else {side: at for side, at, *_ in ownrooms.doorwaysOf(int(room.split("+")[0], 16))}
     for n in range(1, r.choice((0, 0, 3, 8)) + 1):
         free = []
@@ -152,10 +242,19 @@ def withCopies(r, cells, number):
                 there = crossed._next(cell, side)
                 if there and there not in cells and there != crossed.LAST:
                     free += [(there, "%03X" % copy) for copy in ownrooms.COPIES if doors("%03X" % copy).get(crossed.OPPOSITE[side]) == at]
-                    free += [(there, room) for room in drawn if exits(room).get(crossed.OPPOSITE[side]) == at] * 20
+                    for room, screens in parts.items():
+                        for part in screens:  # (a big room: all its screens need a place)
+                            x, y = there[0] - part.drawing.screens[part.n][0], there[1] - part.drawing.screens[part.n][1]
+                            spot = [(x + sx, y + sy) for sx, sy in part.drawing.screens]
+                            if part.exits.get(crossed.OPPOSITE[side]) == at and all(0 <= a < 8 and 0 <= b < 8 and (a, b) not in cells and (a, b) != crossed.LAST for a, b in spot):
+                                free += [(spot, room)] * 20
         if free:
             there, copy = r.choice(free)
-            cells[there] = "%s+%d" % (copy, number * 10 + n)
+            if isinstance(there, list):
+                for k, cell in enumerate(there):
+                    cells[cell] = "%s%s+%d" % (copy, ".%d" % (k + 1) if len(there) > 1 else "", number * 10 + n)
+            else:
+                cells[there] = "%s+%d" % (copy, number * 10 + n)
     return {"D%d-%d%d" % (number, *cell): room for cell, room in cells.items()}, drawn
 
 

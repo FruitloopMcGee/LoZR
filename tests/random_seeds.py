@@ -134,7 +134,8 @@ def lockedDoors(rom, doors, settings):
     from roomEditor import RoomEditor
     there = {(room, obj.type_id - OBJECTS[KEY]) for room in set(doors.rooms) for obj in RoomEditor(rom, room).objects
              if obj.type_id in range(OBJECTS[KEY], OBJECTS[KEY] + 4)}
-    nightmare = {place for place in nightmareSides(doors) if place[0] in doors.rooms}
+    drawn = {room: own.part() for room, own in rom.own_rooms.items() if own.drawing}  # (where a room is only a way in, it has a shutter)
+    nightmare = {(room, side) for room, side in nightmareSides(doors) if room in doors.rooms and not (room in drawn and "NSWE"[side] in drawn[room].only_in)}
     bad = ["the nightmare door in %03X is no door" % room for room, _ in sorted(nightmare - there)]
     if settings.dungeon_keys == "removed":
         bad += ["%03X still has a small key door" % room for room, _ in sorted(there - nightmare)]

@@ -40,7 +40,8 @@ class Plan:
             if line.upper().startswith("DRAWING:"):  # (its last part is the player's own texts: roomdraw.py)
                 _, name, code = (line + "::").split(":", 2)
                 *code, texts = (code[:-2].strip() + "/" * max(0, 7 - code.count("/"))).split("/", 7)
-                self.world.drawings[name.strip().upper()] = "/".join([part.upper() for part in code] + [texts]).rstrip("/")
+                texts, _, screens = texts.partition("/")
+                self.world.drawings[name.strip().upper()] = "/".join([part.upper() for part in code] + [texts, screens.upper()]).rstrip("/")
                 continue
             if ";" in line:
                 line = line[:line.find(";")]

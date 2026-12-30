@@ -31,27 +31,28 @@ import re
 MOST, MOST_CELLS = 8, 8
 MANY = {"W": 24, "V": 24, "I": 9, "J": 12}       # these can have more squares
 WHEN, DO = "KBUOTGSZHPWIVXAQJN", "DCLFEYMR"
-_DOES = r"(?:[DCLNR]|M[1-8]|Y[0-9]{2}(?:\.[0-9]{2})+|[FE][0-9A-F]{2}(?:\.[0-9]{2})+)"
-RULE = re.compile(r"([%s])([0-9]{2}(?:\.[0-9]{2})*)?(!)?(?:@([1-8])(?:~([1-9][0-9]?))?)?>(%s(?:\+%s)*)" % (WHEN, _DOES, _DOES))
+_DOES = r"(?:[DCLNR]|M[1-8]|Y[0-9]{2,4}(?:\.[0-9]{2,4})+|[FE][0-9A-F]{2}(?:\.[0-9]{2,4})+)"
+RULE = re.compile(r"([%s])([0-9]{2,4}(?:\.[0-9]{2,4})*)?(!)?(?:@([1-8])(?:~([1-9][0-9]?))?)?>(%s(?:\+%s)*)" % (WHEN, _DOES, _DOES))
 FIRE, PULL, FIGHT = "FIRE", "PULL", "FIGHT"  # stand for: something to light a torch, the Power Bracelet for a handle, something to beat the enemies (FIGHT0) or those of rule 1 (FIGHT1)...
 MOST_STATES, MOST_IN_ALL = 800, 3000   # so many ways a room can be are looked at with a set of items (the promising ones first), and with all of them
 
 
 class Rule:
-    def __init__(self, text):
+    def __init__(self, text, where=int):
+        """where: from the text's number of a square to its cell (roomdraw.py Drawing.cell)"""
         found = RULE.fullmatch(text)
         if not found:
             raise ValueError(text)
         self.when, self.after, self.seconds = found[1], int(found[4]) - 1 if found[4] else None, int(found[5] or 0)
-        self.cells = [int(cell) for cell in found[2].split(".")] if found[2] else []
+        self.cells = [where(int(cell)) for cell in found[2].split(".")] if found[2] else []
         self.doors, self.locks, self.chest, self.restarts, self.path, self.texts = False, False, False, False, [], []
         self.tiles, self.enemies = [], []  # [(tile or enemy, its cells)]
         self.do = []  # [(letter, number, cells)], in their order
         for part in found[6].split("+"):
             kind, *rest = part[0], *part[1:].split(".")
-            cells = [int(cell) for cell in rest[1:]]
+            cells = [where(int(cell)) for cell in rest[1:]]
             if kind == "Y":
-                self.path = cells = [int(cell) for cell in rest]
+                self.path = cells = [where(int(cell)) for cell in rest]
                 self.do.append((kind, 0, cells))
             elif kind == "M":
                 self.texts.append(int(rest[0]) - 1)
@@ -73,9 +74,9 @@ class Rule:
         return self.tiles + ([(RAFT, self.path)] if self.path else []) + ([(FLOOR, self.cells)] if self.when == "V" else [])
 
 
-def read(text):
+def read(text, where=int):
     """[Rule]. ValueError: these are none"""
-    rules = [Rule(part) for part in text.split(",")] if text else []
+    rules = [Rule(part, where) for part in text.split(",")] if text else []
     for n, rule in enumerate(rules):  # (what comes after a trap is a part of it)
         if rule.after is not None and rule.after < n and not rules[rule.after].counts and rules[rule.after].when != "A":
             rule.counts = False
@@ -100,8 +101,8 @@ def check(drawing):
         if rule.after is not None and rule.after >= n:
             raise Problem(name + " can only wait for a rule above it")
         everything = (rule.cells if rule.when != "N" else []) + [cell for _, _, cells in rule.do for cell in cells]
-        if any(cell >= 70 or cell < 10 or cell % 10 in (0, 9) for cell in everything):
-            raise Problem(name + " has a square in the wall", [cell for cell in everything if cell >= 70 or cell < 10 or cell % 10 in (0, 9)])
+        if any(cell in drawing.border for cell in everything):
+            raise Problem(name + " has a square in the wall", [cell for cell in everything if cell in drawing.border])
         if len(rule.cells) > MANY.get(rule.when, MOST_CELLS) or any(len(cells) > MOST_CELLS * 2 for _, _, cells in rule.do):
             raise Problem(name + " has too many squares")
         if rule.when == "N":
@@ -117,6 +118,8 @@ def check(drawing):
                 raise Problem("%s needs %s there" % (name, what), wrong)
             if rule.when in "SA" and len(rule.cells) > 1:
                 raise Problem("%s can have one %s" % (name, "statue" if rule.when == "S" else "stone"), rule.cells)
+            if rule.when in "PWIV" and len({drawing.screen[cell] for cell in rule.cells}) > 1:
+                raise Problem(name + " needs all its squares on one screen", [cell for cell in rule.cells if drawing.screen[cell] != drawing.screen[rule.cells[0]]])
             if rule.when in "OPHWI" and len(rule.cells) < 2:
                 raise Problem("%s needs two squares or more" % name, rule.cells)
             for cell in rule.cells:
@@ -127,7 +130,7 @@ def check(drawing):
         enemies = enemies or any(ENEMIES[enemy][1] for enemy, _ in rule.enemies if enemy in ENEMIES)
         if any(text >= len(drawing.texts) for text in rule.texts):
             raise Problem(name + " needs its text")
-        if rule.path and (len(rule.path) < 3 or any(abs(a - b) not in (1, 10) for a, b in zip(rule.path, rule.path[1:])) or len(set(rule.path)) < len(rule.path)):
+        if rule.path and (len(rule.path) < 3 or any(b not in drawing.around(a) for a, b in zip(rule.path, rule.path[1:])) or len(set(rule.path)) < len(rule.path)):
             raise Problem(name + ": the moving floor needs three squares or more, one beside the other", rule.path)
         if any(drawing.tiles[cell] not in (*PITS, LAVA) for cell in rule.path):
             raise Problem(name + ": the moving floor goes over pits or lava", [cell for cell in rule.path if drawing.tiles[cell] not in (*PITS, LAVA)])
@@ -140,8 +143,10 @@ def check(drawing):
             if tile not in RULE_TILES:
                 raise Problem("This is not a room")
     dice = sum(tile in DICE for tile in drawing.tiles)
-    if dice > 4:
-        raise Problem("A room can have 4 rolling blocks", [cell for cell, tile in enumerate(drawing.tiles) if tile in DICE])
+    for screen in range(len(drawing.screens)):
+        there = [cell for cell, tile in enumerate(drawing.tiles) if tile in DICE and drawing.screen[cell] == screen]
+        if len(there) > 4:
+            raise Problem("A room can have 4 rolling blocks", there[4:])
     for n, rule in enumerate(rules):
         if rule.when == "Q" and len(rule.cells) > dice:
             raise Problem("Rule %d needs %d rolling block%s" % (n + 1, len(rule.cells), "s" * (len(rule.cells) > 1)), rule.cells)
@@ -173,7 +178,7 @@ def check(drawing):
 
 def leastTime(drawing, rule, before):
     """About how many seconds this rule takes after that one, for somebody who knows what to do"""
-    far = lambda a, b: abs(a // 10 - b // 10) + abs(a % 10 - b % 10)
+    far = lambda a, b: abs(a // drawing.wide - b // drawing.wide) + abs(a % drawing.wide - b % drawing.wide)
     here, left, squares = before.cells[-1] if before.cells and before.when not in "VT" else None, list(rule.cells), 0
     if rule.when in "BHQ":
         blocks = [cell for cell, tile in enumerate(drawing.tiles) if isBlock(tile)]
@@ -199,19 +204,19 @@ def rolled(tile, step):
     if tile not in DICE:
         return tile
     top, front = DICE[tile]
-    now = (front, top) if step in (10, -10) else (3 - top - front, front)
+    now = (front, top) if abs(step) != 1 else (3 - top - front, front)
     return next(number for number, sides in DICE.items() if sides == now)
 
 
 MOST_TRIES = 4000                       # steps to look for a way over all of some squares
 
 
-def _joined(wanted, open_, start):
+def _joined(wanted, open_, start, steps):
     """Are these all on one piece with the start?"""
     seen, todo = {start}, [start]
     while todo:
         cell = todo.pop()
-        for step in (1, -1, 10, -10):
+        for step in steps:
             if cell + step in open_ and cell + step not in seen:
                 seen.add(cell + step)
                 todo.append(cell + step)
@@ -222,11 +227,10 @@ class Player:
     """Plays a room. A way it can be: (its tiles, the rules that are done, squares where something was done, who is still there, do the doors
     let Link out, the squares he can get to)"""
     def __init__(self, drawing):
-        from roomdraw import openings
         self.drawing, self.rules = drawing, drawing.rules
         self.fillers = [cell for enemy, cell in drawing.enemies if enemy == 0xB1]
         self.locked = bool(drawing.only_in) or any(rule.doors for rule in self.rules) and not any(rule.locks for rule in self.rules)
-        self.openings = {side: openings(side, at) for side, at in drawing.exits.items()}
+        self.openings = drawing.openings
         self.left = MOST_IN_ALL
         self.done, self.lost = set(), False  # rules that some way does; were there too many ways to look at?
 
@@ -273,7 +277,7 @@ class Player:
                 if side not in self.drawing.only_in and (free or not self.drawing.shuts) and not region.isdisjoint(cells):
                     found.add(side)
             chest = self.drawing.chest
-            if chest is not None and chest + 10 in region and (not self.drawing.appears or any(done >> n & 1 and rule.chest for n, rule in enumerate(self.rules))):
+            if chest is not None and chest + self.drawing.wide in region and (not self.drawing.appears or any(done >> n & 1 and rule.chest for n, rule in enumerate(self.rules))):
                 found.add("chest")
             if self._hopeless(state):
                 continue
@@ -309,15 +313,15 @@ class Player:
         from roomdraw import DICE
         tiles, done, marks, *_ = state
         far = 0
-        blocks = [divmod(cell, 10) for cell, tile in enumerate(tiles) if isBlock(tile)]
-        dice = [divmod(cell, 10) for cell, tile in enumerate(tiles) if tile in DICE]
+        wide, found = self.drawing.wide, self._blocks(tiles)
+        blocks, dice = [divmod(cell, wide) for cell in found], [divmod(cell, wide) for cell in found if tiles[cell] in DICE]
         for n, rule in enumerate(self.rules):
             if done >> n & 1:
                 continue
             far += 20
             if rule.when in "BHQ":
                 left = list(dice if rule.when == "Q" else blocks)
-                for y, x in (divmod(cell, 10) for cell in rule.cells):
+                for y, x in (divmod(cell, wide) for cell in rule.cells):
                     near = min(left, key=lambda block: abs(block[0] - y) + abs(block[1] - x), default=None)
                     far += abs(near[0] - y) + abs(near[1] - x) if near else 20
                     if near:
@@ -331,7 +335,7 @@ class Player:
         tiles, done, *_ = state
         if any(rule.changes() for n, rule in enumerate(self.rules) if not done >> n & 1):
             return False
-        blocks = [cell for cell, tile in enumerate(tiles) if isBlock(tile)]
+        blocks = self._blocks(tiles)
         for n, rule in enumerate(self.rules):
             if rule.when not in "BQ" or done >> n & 1:
                 continue
@@ -346,18 +350,23 @@ class Player:
         from roomdraw import FREE
         tiles = self.drawing.tiles
         changed = {cell for rule in self.rules for _, cells in rule.changes() for cell in cells} | {cell for rule in self.rules if rule.when == "G" for cell in rule.cells}
-        inside = lambda cell: 10 <= cell < 70 and cell % 10 not in (0, 9)
+        near, inside = self.drawing.near, lambda cell: cell is not None and cell not in self.drawing.border
         goes = lambda cell: inside(cell) and (tiles[cell] in FREE or isBlock(tiles[cell]) or cell in changed)
-        doors = {cell for cells in self.openings.values() for cell in cells}
+        doors = self.drawing.doors
         stands = lambda cell: cell in doors or goes(cell) or inside(cell) and self.drawing.stands(tiles, cell, items) or inside(cell) and self.drawing.opens(tiles[cell], items)
         found, todo = {target}, [target]
         while todo:
             cell = todo.pop()
-            for step in (1, -1, 10, -10):
-                if cell - step not in found and goes(cell - step) and stands(cell - step * 2):
+            for step in self.drawing.steps:
+                if cell - step not in found and goes(near(cell, -step)) and stands(near(cell - step, -step)):
                     found.add(cell - step)
                     todo.append(cell - step)
         return found
+
+    @staticmethod
+    @functools.lru_cache(5000)
+    def _blocks(tiles):
+        return [cell for cell, tile in enumerate(tiles) if isBlock(tile)]
 
     @functools.lru_cache(None)
     def _region(self, tiles, cells):
@@ -376,17 +385,17 @@ class Player:
                 for cell in cells:
                     tiles[cell] = tile
         region = self.drawing.reach(tiles, self.openings[start], items)
-        return {side for side, cells in self.openings.items() if not region.isdisjoint(cells)} | ({"chest"} if self.drawing.chest is not None and self.drawing.chest + 10 in region else set())
+        return {side for side, cells in self.openings.items() if not region.isdisjoint(cells)} | ({"chest"} if self.drawing.chest is not None and self.drawing.chest + self.drawing.wide in region else set())
 
     def _next(self, state, pushes=True):
         from roomdraw import FLOOR, FREE
         tiles, done, marks, alive, free, region = state
+        near, border = self.drawing.near, self.drawing.border
         result = []
-        for cell, tile in enumerate(tiles):
-            if not pushes or not isBlock(tile):
-                continue
-            for step in (1, -1, 10, -10):
-                if cell - step in region and tiles[cell + step] in FREE and 10 <= cell + step < 70 and (cell + step) % 10 not in (0, 9):
+        for cell in self._blocks(tiles) if pushes else ():
+            tile = tiles[cell]
+            for step in self.drawing.steps:
+                if near(cell, -step) in region and near(cell, step) is not None and tiles[cell + step] in FREE and cell + step not in border:
                     now = list(tiles)
                     now[cell], now[cell + step] = FLOOR, rolled(tile, step)
                     pressed = {cell + step} if any(rule.when == "U" and cell + step in rule.cells for rule in self.rules) else set()
@@ -437,10 +446,10 @@ class Player:
         if when == "N" and PULL not in self.items:
             return []
         if when in "ANS":
-            return [cell + 10] if cell + 10 in region and (when != "S" or BOW in self.items) else []
+            return [cell + self.drawing.wide] if self.drawing.near(cell, self.drawing.wide) in region and (when != "S" or BOW in self.items) else []
         if when == "T" and FIRE not in self.items or when == "X" and SWORD not in self.items or when == "G" and not self.drawing.opens(tiles[cell], self.items):
             return []
-        return [cell + step for step in (1, -1, 10, -10) if cell + step in region]
+        return [there for there in self.drawing.around(cell) if there in region]
 
     def _whole(self, state, n, rule):
         """Those that he does in one go: what comes after it"""
@@ -452,13 +461,13 @@ class Player:
         if rule.when == "V":
             result = []
             for filler in self.fillers:
-                if filler + 100 in marks:
+                if -filler in marks:
                     continue
-                found = self._fill(tiles, filler, frozenset(filler - step for step in (1, -1, 10, -10) if filler - step in region), frozenset(rule.cells))
+                found = self._fill(tiles, filler, frozenset(there for there in self.drawing.around(filler) if there in region), frozenset(rule.cells))
                 if found:
                     spot, filled = found
                     now = tuple(FLOOR if cell in filled or cell == filler else tile for cell, tile in enumerate(tiles))
-                    result += self._settle((now, done, marks | {filler + 100, *rule.cells}, alive, free, None), (spot,))
+                    result += self._settle((now, done, marks | {-filler, *rule.cells}, alive, free, None), (spot,))
             return result
         last = (self._stepAll if rule.when == "W" else self._lightAll)(tiles, region, tuple(rule.cells))
         return self._settle((tiles, done, marks | set(rule.cells), alive, free, None), (last,)) if last is not None else []
@@ -467,7 +476,7 @@ class Player:
     def _fill(self, tiles, filler, spots, wanted):
         """Where Link pushes the floor filler from, and which pits it fills, if it can get to all that are wanted"""
         from roomdraw import LAVA, PITS
-        gaps = {cell for cell, tile in enumerate(tiles) if tile in PITS or tile == LAVA}
+        gaps, steps = {cell for cell, tile in enumerate(tiles) if (tile in PITS or tile == LAVA) and self.drawing.screen[cell] == self.drawing.screen[filler]}, self.drawing.steps
         self.tries = MOST_TRIES
 
         def go(cell, path, left):
@@ -475,10 +484,10 @@ class Player:
             left = left - {cell}
             if not left:
                 return path
-            if self.tries < 0 or not _joined(left, gaps - set(path), cell):
+            if self.tries < 0 or not _joined(left, gaps - set(path), cell, steps):
                 return None
-            ways = [cell + step for step in (1, -1, 10, -10) if cell + step in gaps and cell + step not in path]
-            for there in sorted(ways, key=lambda there: sum(there + step in gaps and there + step not in path for step in (1, -1, 10, -10))):
+            ways = [cell + step for step in steps if cell + step in gaps and cell + step not in path]
+            for there in sorted(ways, key=lambda there: sum(there + step in gaps and there + step not in path for step in steps)):
                 found = go(there, path + (there,), left)
                 if found:
                     return found
@@ -495,11 +504,11 @@ class Player:
         """The last tile, if he can step on each once. Between them he can go over other floor"""
         from roomdraw import OUTSIDE
         bare = tuple(OUTSIDE if cell in cells else tile for cell, tile in enumerate(tiles))
-        around = {cell: [cell + step for step in (1, -1, 10, -10) if cell + step not in cells and self.drawing.stands(bare, cell + step, self.items)] for cell in cells}
+        around = {cell: [cell + step for step in self.drawing.steps if cell + step not in cells and self.drawing.stands(bare, cell + step, self.items)] for cell in cells}
         ways = {}
         for cell in cells:
             floor = set().union(*(self._region(bare, (beside,)) for beside in around[cell])) if around[cell] else set()
-            ways[cell] = {other for other in cells if other != cell and (abs(other - cell) in (1, 10) or any(beside in floor for beside in around[other]))}
+            ways[cell] = {other for other in cells if other != cell and (other in self.drawing.around(cell) or any(beside in floor for beside in around[other]))}
         self.tries = MOST_TRIES
 
         def go(cell, left):
@@ -525,10 +534,10 @@ class Player:
         """The last lamp, if he can get all of them lit. (Walking over one switches it, too)"""
         from roomdraw import OUTSIDE
         bare = tuple(OUTSIDE if cell in cells else tile for cell, tile in enumerate(tiles))
-        press = {cell: sum(1 << n for n, other in enumerate(cells) if other == cell or abs(other - cell) in (1, 10)) for cell in cells}
-        around = {cell: [cell + step for step in (1, -1, 10, -10) if cell + step not in cells and self.drawing.stands(bare, cell + step, self.items)] for cell in cells}
+        press = {cell: sum(1 << n for n, other in enumerate(cells) if other == cell or other in self.drawing.around(cell)) for cell in cells}
+        around = {cell: [cell + step for step in self.drawing.steps if cell + step not in cells and self.drawing.stands(bare, cell + step, self.items)] for cell in cells}
         floors = {cell: set().union(*(self._region(bare, (beside,)) for beside in around[cell])) if around[cell] else set() for cell in cells}
-        ways = {cell: [other for other in cells if other != cell and abs(other - cell) in (1, 10) or any(beside in floors[cell] for beside in around[other])] for cell in cells}
+        ways = {cell: [other for other in cells if other in self.drawing.around(cell) or any(beside in floors[cell] for beside in around[other])] for cell in cells}
         todo = [(press[cell], cell) for cell in cells if any(beside in region for beside in around[cell])]
         seen = set(todo)
         for lit, cell in todo:
@@ -568,7 +577,9 @@ class Player:
             now, result = tuple(now), []
             stands = [cell for cell in spots if self.drawing.stands(now, cell, self.items)]
             falls = [cell for cell in spots if cell not in stands and self.drawing.falls(now[cell])]
-            for some in [(cell,) for cell in stands] + ([self.entry] if falls else []):
+            # (who falls is back where he came onto this screen. In a big room that is only known on the first one)
+            back = [self.entry] if any(self.drawing.screen[cell] == self.drawing.screen[self.entry[0]] for cell in falls) else []
+            for some in [(cell,) for cell in stands] + back:
                 result += self._settle((now, done, marks, alive, free, None), some)
             return result
         # (where he can get to from each: those within another's reach add nothing)

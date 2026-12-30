@@ -21,7 +21,7 @@ function bossPicture(data) {
 let changes = 0;
 function change(next, then) {
     if (W.busy) return;
-    if (next.drawings) for (const id of Object.keys(next.drawings)) if (!Object.values(next.rooms || {}).some((room) => like(room) === id)) delete next.drawings[id];  // (in no dungeon any more)
+    if (next.drawings) for (const id of Object.keys(next.drawings)) if (!Object.values(next.rooms || {}).some((room) => drawnAs(room) === id)) delete next.drawings[id];  // (in no dungeon any more)
     for (const name of Object.keys(next)) if (!Object.keys(next[name]).length) delete next[name];
     W.busy = true; W.refused = ""; W.next = next; W.then = then; changes++;
     draw();

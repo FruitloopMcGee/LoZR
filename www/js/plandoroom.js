@@ -1,9 +1,10 @@
 "use strict";
 // The room builder of the plando maker (js/plandoworld.js, World > Your rooms, and the rooms of js/plandobuild.js): rooms that somebody draws.
 // They are kept in the browser, for every plan. roomdraw.py says what a room can have, and what Link needs in it. In a plan they are text (codeOf).
+// A big room has more than one of screens ({x, y}). A cell is a number: 100 for each screen before it, and its place there. The board shows one (R.at).
 
 const R = {kit: null, asked: false, sheet: null, pictures: null, col: {}, enemy: {}, room: null, pick: null, tool: "0D", group: "floor", back: "rooms", check: null, askedOf: "", timer: null,
-    history: [], stroke: null, thumbs: {}, copied: false};
+    history: [], stroke: null, thumbs: {}, copied: false, at: 0, grow: false};
 const GEM = 0xD5, ICE_GEM = 0xD6, ICE = 0xF1, VEIL = 0x66, TRAPDOOR = 0xD8, HANDLE = "69";  // (roomdraw.py. VEIL: floor that looks like a pit, TRAPDOOR: the other way round)
 const WIDE = 10, HIGH = 8, WALL = 0x03, PIT = 0x01, FLOOR = 0x0D, CHEST = 0xA0, LEVER = 0xC3, LEDGE = {0x21: [0, 1], 0x22: [0, -1], 0x23: [1, 0], 0x24: [-1, 0]};
 const SOLID = new Set([WALL, 0x21, 0x22, 0x23, 0x24, CHEST, LEVER]);  // no enemy there
@@ -38,7 +39,7 @@ const hex = (n) => n.toString(16).toUpperCase().padStart(2, "0"), title = (name)
 function library() { try { return JSON.parse(localStorage.getItem("lozrRooms")) || []; } catch (e) { return []; } }
 function keep(list) { try { localStorage.setItem("lozrRooms", JSON.stringify(list)); } catch (e) { W.refused = "There is no space left to keep more rooms."; } }
 function keepRoom() {
-    const list = library(), r = R.room, n = list.findIndex((x) => x.id === r.id), entry = Object.assign({}, list[n], {id: r.id, raw: r.cells.map(hex).join(""), code: codeOf(r)});
+    const list = library(), r = R.room, n = list.findIndex((x) => x.id === r.id), entry = Object.assign({}, list[n], {id: r.id, raw: rawOf(r), code: codeOf(r)});
     if (n < 0) list.unshift(entry); else list[n] = entry;
     keep(list);
 }
@@ -46,21 +47,39 @@ function keepRoom() {
 const placedOf = (id) => (library().find((x) => x.id === id) || {}).placed;
 function setPlaced(id, code) { const list = library(); list.find((x) => x.id === id).placed = code; keep(list); }
 
-// ---- A room as text (roomdraw.py), and back. cells: what was painted. The text has the walls' corners and the pits' edges as well (tilesOf)
-function tilesOf(cells) {
-    const at = (x, y) => cells[x + y * WIDE], floor = (x, y) => x >= 0 && y >= 0 && x < WIDE && y < HIGH && at(x, y) !== WALL && at(x, y) !== LEVER && !LEDGE[at(x, y)];
-    const pit = (x, y) => at(x, y) === PIT || at(x, y) === VEIL;
-    return cells.map((tile, n) => {
-        const x = n % WIDE, y = Math.floor(n / WIDE);
+// ---- Screens
+const on = (cell) => Math.floor(cell / 100), xOf = (cell) => cell % 100 % WIDE, yOf = (cell) => Math.floor(cell % 100 / WIDE);
+const screenAt = (r, x, y) => r.screens.findIndex((s) => s.x === x && s.y === y);
+const beyond = (r, n, side) => screenAt(r, r.screens[n].x + SIDES[side][0], r.screens[n].y + SIDES[side][1]);  // (-1: none)
+const cellsOn = (n) => Array.from({length: WIDE * HIGH}, (_, k) => n * 100 + k);
+const allCells = (r) => r.screens.flatMap((_, n) => cellsOn(n));
+const rawOf = (r) => allCells(r).map((cell) => hex(r.cells[cell])).join("");
+// The sides of this cell where the room ends
+const edgesOf = (r, cell) => { const x = xOf(cell), y = yOf(cell); return [["N", y === 0], ["S", y === HIGH - 1], ["W", x === 0], ["E", x === WIDE - 1]].filter(([side, there]) => there && beyond(r, on(cell), side) < 0).map(([side]) => side); };
+const isEdge = (r, cell) => edgesOf(r, cell).length > 0;
+const exitKey = (n, side) => (n || "") + side, exitOf = (key) => [parseInt(key, 10) || 0, key.slice(-1)];
+// (x, y) of the whole room -> what is there, undefined: nothing
+function looker(r) {
+    const where = new Map(r.screens.map((s, n) => [s.x + "," + s.y, n]));
+    return (x, y) => { const n = where.get(Math.floor(x / WIDE) + "," + Math.floor(y / HIGH)); return n === undefined ? undefined : r.cells[n * 100 + (x % WIDE + WIDE) % WIDE + (y % HIGH + HIGH) % HIGH * WIDE]; };
+}
+
+// ---- A room as text (roomdraw.py), and back. r.cells: what was painted. The text has the walls' corners and the pits' edges as well (tilesOf)
+function tilesOf(r) {
+    const at = looker(r), floor = (x, y) => at(x, y) !== undefined && at(x, y) !== WALL && at(x, y) !== LEVER && !LEDGE[at(x, y)];
+    const pit = (x, y) => at(x, y) === PIT || at(x, y) === VEIL, found = [];
+    for (const cell of allCells(r)) found[cell] = ((tile) => {
+        const x = r.screens[on(cell)].x * WIDE + xOf(cell), y = r.screens[on(cell)].y * HIGH + yOf(cell);
         if (tile === PIT) {
-            const up = y > 0 && pit(x, y - 1), down = y < HIGH - 1 && pit(x, y + 1);
+            const up = pit(x, y - 1), down = pit(x, y + 1);
             return up && down ? 0x01 : down ? 0xAF : up ? 0xB0 : 0xAE;
         }
         if (tile !== WALL) return tile;
         const [n_, s, w, e] = [floor(x, y - 1), floor(x, y + 1), floor(x - 1, y), floor(x + 1, y)], key = (n_ ? "n" : "") + (s ? "s" : "") + (w ? "w" : "") + (e ? "e" : "");
-        if (key) return {s: 0x21, n: 0x22, e: 0x23, w: 0x24, se: 0x29, sw: 0x2A, ne: 0x2B, nw: 0x2C}[key] || (x % 9 && y % 7 ? 0xA6 : WALL);  // (too thin for a wall: a block)
+        if (key) return {s: 0x21, n: 0x22, e: 0x23, w: 0x24, se: 0x29, sw: 0x2A, ne: 0x2B, nw: 0x2C}[key] || (isEdge(r, cell) ? WALL : 0xA6);  // (too thin for a wall: a block)
         return floor(x + 1, y + 1) ? 0x25 : floor(x - 1, y + 1) ? 0x26 : floor(x + 1, y - 1) ? 0x27 : floor(x - 1, y - 1) ? 0x28 : WALL;
-    });
+    })(r.cells[cell]);
+    return found;
 }
 const squares = (cells) => cells.map((cell) => String(cell).padStart(2, "0")).join(".");
 function rulesText(rules) {
@@ -83,22 +102,29 @@ function rulesFrom(text, texts) {
 }
 function codeOf(r) {
     const event = r.trigger === "R" ? "R" : r.trigger && (r.shuts || r.appears && r.cells.includes(CHEST)) ? r.trigger + (r.shuts ? "D" : "") + (r.appears && r.cells.includes(CHEST) ? "C" : "") : "-";
-    return [r.look, event, [..."NESW"].filter((s) => r.exits[s]).map((s) => s + r.exits[s].at + (r.exits[s].only ? "!" : "")).join(), tilesOf(r.cells).map(hex).join(""),
-        r.enemies.map(([id, cell]) => `${id}.${cell}`).join(), r.name.trim() || "ROOM"].join("/") + (event === "R" && r.rules.length ? "/" + rulesText(r.rules) + (textsOf(r.rules).length ? "/" + textsOf(r.rules).join("|") : "") : "");
+    const tiles = tilesOf(r), exits = r.screens.flatMap((_, n) => [..."NESW"].map((s) => exitKey(n, s))).filter((key) => r.exits[key]), own = event === "R" && r.rules.length;
+    const left = Math.min(...r.screens.map((s) => s.x)), top = Math.min(...r.screens.map((s) => s.y));
+    return [r.look, event, exits.map((key) => key + r.exits[key].at + (r.exits[key].only ? "!" : "")).join(), allCells(r).map((cell) => hex(tiles[cell])).join(""),
+        r.enemies.map(([id, cell]) => `${id}.${cell}`).join(), r.name.trim() || "ROOM", own ? rulesText(r.rules) : "", own ? textsOf(r.rules).join("|") : "",
+        r.screens.length > 1 ? r.screens.map((s) => `${s.x - left}${s.y - top}`).join(".") + (r.camera ? "C" : "") : ""].join("/").replace(/\/{1,3}$/, "");
 }
 function roomFrom(code, raw) {
-    const p = code.trim().split("/").map((part, n) => n < 7 ? part.toUpperCase() : part);
-    if (p.length < 6 || p.length > 8 || !/^[1-8]$/.test(p[0]) || !/^[0-9A-F]{160}$/.test(p[3])) return null;
-    const read = (text) => text.match(/../g).map((x) => parseInt(x, 16)), tiles = read(p[3]);
-    let cells = tiles.map((t) => t >= 0x25 && t <= 0x2C ? WALL : [0xAE, 0xAF, 0xB0].includes(t) ? PIT : t);
-    const solid = (n) => cells[n] === WALL || LEDGE[cells[n]];
-    cells = cells.map((t, n) => LEDGE[t] ? n < WIDE || n >= 70 || n % WIDE === 0 || n % WIDE === 9 || solid(n - LEDGE[t][0] - LEDGE[t][1] * WIDE) ? WALL : t : t);
+    const p = code.trim().split("/").map((part, n) => n !== 7 ? part.toUpperCase() : part);
+    if (p.length < 6 || p.length > 9 || !/^[1-8]$/.test(p[0]) || p[8] && !/^[0-7]{2}(\.[0-7]{2})+C?$/.test(p[8])) return null;
+    const screens = p[8] ? p[8].replace("C", "").split(".").map((s) => ({x: +s[0], y: +s[1]})) : [{x: 0, y: 0}];
+    if (!new RegExp(`^[0-9A-F]{${screens.length * 160}}$`).test(p[3])) return null;
+    const read = (text) => { const list = []; text.match(/../g).forEach((x, n) => { list[Math.floor(n / 80) * 100 + n % 80] = parseInt(x, 16); }); return list; }, tiles = read(p[3]);
+    const cells = tiles.map((t) => t >= 0x25 && t <= 0x2C ? WALL : [0xAE, 0xAF, 0xB0].includes(t) ? PIT : t), whole = {screens: screens, cells: cells}, look = looker({screens: screens, cells: cells.slice()});
+    for (const cell of allCells(whole)) {  // (a ledge, or a wall's edge?)
+        const way = LEDGE[cells[cell]], s = screens[on(cell)], behind = way && look(s.x * WIDE + xOf(cell) - way[0], s.y * HIGH + yOf(cell) - way[1]);
+        if (way && (isEdge(whole, cell) || behind === WALL || LEDGE[behind])) cells[cell] = WALL;
+    }
     const exits = {};
     let rules;
     try { rules = rulesFrom(p[6] || "", (p[7] || "").split("|")); } catch (e) { return null; }
-    for (const e of p[2] ? p[2].split(",") : []) exits[e[0]] = {at: +e[1], only: e.endsWith("!")};
+    for (const e of p[2] ? p[2].split(",") : []) exits[e.replace(/\d!?$/, "")] = {at: +e.replace("!", "").slice(-1), only: e.endsWith("!")};
     return {id: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), look: +p[0], trigger: p[1] === "-" ? null : p[1][0], shuts: p[1].slice(1).includes("D"), appears: p[1].slice(1).includes("C"), exits: exits,
-        cells: raw ? read(raw) : cells, enemies: p[4] ? p[4].split(",").map((e) => [e.slice(0, 2), +e.slice(3)]) : [], name: p[5], rules: rules};
+        screens: screens, camera: !!p[8] && p[8].endsWith("C"), cells: raw ? read(raw) : cells, enemies: p[4] ? p[4].split(",").map((e) => [e.slice(0, 2), +e.slice(3)]) : [], name: p[5], rules: rules};
 }
 const blankRoom = () => roomFrom(`3/-/N4,S4/${Array.from({length: 80}, (_, n) => n < 10 || n >= 70 || n % 10 === 0 || n % 10 === 9 ? "03" : "0D").join("")}//`);
 
@@ -116,19 +142,29 @@ async function roomKitCame(d) {
     root.setProperty("--foes", `url(${R.pictures.src})`); root.setProperty("--foesize", `${R.kit.enemies.length * 80}px 80px`);
     draw();
 }
-function paintRoom(canvas, r) {
-    const g = canvas.getContext("2d"), put = (tile, x, y) => g.drawImage(R.sheet, R.col[tile] * 16, (r.look - 1) * 16, 16, 16, x * 16, y * 16, 16, 16);
+// One screen, from this place on
+function paintScreen(g, r, n, left, top) {
+    const put = (tile, x, y) => g.drawImage(R.sheet, R.col[tile] * 16, (r.look - 1) * 16, 16, 16, left + x * 16, top + y * 16, 16, 16), tiles = tilesOf(r);
     g.imageSmoothingEnabled = false;
     const dark = r.cells.includes(VEIL);  // (then no pit shows where it begins)
-    tilesOf(r.cells).map((tile) => dark && [0xAE, 0xAF, 0xB0].includes(tile) ? PIT : tile).forEach((tile, n) => { if (hex(tile) in R.col) put(hex(tile), n % WIDE, Math.floor(n / WIDE)); });
-    for (const [side, exit] of Object.entries(r.exits)) for (const [tile, dx, dy] of (exit.only ? SHUTTERS : DOORS)[side]) put(tile, ("NS".includes(side) ? exit.at : side === "E" ? 9 : 0) + dx, ("EW".includes(side) ? exit.at : side === "S" ? 7 : 0) + dy);
+    for (const cell of cellsOn(n)) { const tile = hex(dark && [0xAE, 0xAF, 0xB0].includes(tiles[cell]) ? PIT : tiles[cell]); if (tile in R.col) put(tile, xOf(cell), yOf(cell)); }
+    for (const [key, exit] of Object.entries(r.exits)) {
+        const [there, side] = exitOf(key);
+        if (there === n) for (const [tile, dx, dy] of (exit.only ? SHUTTERS : DOORS)[side]) put(tile, ("NS".includes(side) ? exit.at : side === "E" ? 9 : 0) + dx, ("EW".includes(side) ? exit.at : side === "S" ? 7 : 0) + dy);
+    }
     const box = R.kit.box;
-    for (const [id, cell] of r.enemies) if (R.enemy[id]) g.drawImage(R.pictures, R.enemy[id].n * box, 0, box, box, cell % WIDE * 16 - 12, Math.floor(cell / WIDE) * 16 - 12, box, box);
+    for (const [id, cell] of r.enemies) if (R.enemy[id] && on(cell) === n) g.drawImage(R.pictures, R.enemy[id].n * box, 0, box, box, left + xOf(cell) * 16 - 12, top + yOf(cell) * 16 - 12, box, box);
+}
+const sizeOf = (r) => { const xs = r.screens.map((s) => s.x), ys = r.screens.map((s) => s.y), left = Math.min(...xs), top = Math.min(...ys); return {left: left, top: top, wide: Math.max(...xs) - left + 1, high: Math.max(...ys) - top + 1}; };
+function paintRoom(canvas, r) {
+    const g = canvas.getContext("2d"), size = sizeOf(r);
+    canvas.width = size.wide * 160; canvas.height = size.high * 128;
+    g.imageSmoothingEnabled = false;
+    r.screens.forEach((s, n) => paintScreen(g, r, n, (s.x - size.left) * 160, (s.y - size.top) * 128));
 }
 function thumb(code) {
     if (!R.thumbs[code]) {
         const canvas = document.createElement("canvas"), r = roomFrom(code);
-        canvas.width = 160; canvas.height = 128;
         paintRoom(canvas, r);
         R.thumbs[code] = canvas.toDataURL();
     }
@@ -137,17 +173,21 @@ function thumb(code) {
 function drawBoard() {  // (after each draw: js/plando.js)
     const canvas = $("#board");
     if (!canvas || !R.kit) return;
-    paintRoom(canvas, R.room);
     const g = canvas.getContext("2d"), bad = R.check && R.check.cells || [], frame = (cell, color, text) => {
-        const x = cell % WIDE * 16, y = Math.floor(cell / WIDE) * 16;
+        if (on(cell) !== R.at) return;
+        const x = xOf(cell) * 16, y = yOf(cell) * 16;
         g.strokeStyle = color; g.lineWidth = 2;
         g.strokeRect(x + 1, y + 1, 14, 14);
         if (text) { g.fillStyle = color; g.fillRect(x, y, 7, 9); g.fillStyle = "#000"; g.font = "bold 9px sans-serif"; g.fillText(text, x + 1, y + 8); }
     };
-    R.room.cells.forEach((tile, n) => {  // (only here: what the game does not show)
-        if (tile !== VEIL && tile !== TRAPDOOR) return;
+    g.imageSmoothingEnabled = false;
+    paintScreen(g, R.room, R.at, 0, 0);
+    const small = $("#whole");
+    if (small) paintRoom(small, R.room);
+    R.room.cells.forEach((tile, cell) => {  // (only here: what the game does not show)
+        if (on(cell) !== R.at || tile !== VEIL && tile !== TRAPDOOR) return;
         g.strokeStyle = tile === VEIL ? "#81c784" : "#ff7043"; g.lineWidth = 1; g.setLineDash([2, 2]);
-        g.strokeRect(n % WIDE * 16 + 2.5, Math.floor(n / WIDE) * 16 + 2.5, 11, 11);
+        g.strokeRect(xOf(cell) * 16 + 2.5, yOf(cell) * 16 + 2.5, 11, 11);
         g.setLineDash([]);
     });
     const picked = R.pick && partOf(R.pick);
@@ -156,8 +196,13 @@ function drawBoard() {  // (after each draw: js/plando.js)
 }
 
 // ---- The pages
-const ownCard = (attribute, code) => `<button ${attribute} class="kitroom" style="aspect-ratio:10/8" aria-label="${esc(title(roomFrom(code).name))}"><i class="kitpic" style="inset:0;${thumbStyle(code)}"></i><small>${esc(title(roomFrom(code).name))}</small></button>`;
-const thumbStyle = (code) => `background-image:url(${thumb(code)});background-size:100% 100%;`;
+const ownCard = (attribute, code) => { const r = roomFrom(code), size = sizeOf(r); return `<button ${attribute} class="kitroom" style="aspect-ratio:${size.wide * 10}/${size.high * 8}" aria-label="${esc(title(r.name))}"><i class="kitpic" style="inset:0;${thumbStyle(code)}"></i><small>${esc(title(r.name))}</small></button>`; };
+// (part: one screen of it)
+function thumbStyle(code, part) {
+    if (part === undefined) return `background-image:url(${thumb(code)});background-size:100% 100%;`;
+    const r = roomFrom(code), size = sizeOf(r), s = r.screens[part], at = (n, of) => of > 1 ? n / (of - 1) * 100 : 0;
+    return `background-image:url(${thumb(code)});background-size:${size.wide * 100}% ${size.high * 100}%;background-position:${at(s.x - size.left, size.wide)}% ${at(s.y - size.top, size.high)}%;`;
+}
 const waitKit = () => { askRoomKit(); return `<div class="wait"><p>Getting the pieces</p><progress></progress></div>`; };
 
 function roomsPage() {
@@ -176,14 +221,15 @@ function toolButton(id, name, kind) {
 // Is there space for this enemy's pictures beside those of the others?
 function canJoin(id) {
     const slots = {};
-    for (const other of new Set([...R.room.enemies.map((e) => e[0]), id])) for (const [slot, sheets] of Object.entries(R.enemy[other].sheets)) slots[slot] = slots[slot] ? slots[slot].filter((s) => sheets.includes(s)) : sheets;
+    const there = [...R.room.enemies, ...R.room.rules.flatMap((rule) => rule.does.filter((d) => d.kind === "E").flatMap((d) => d.cells.map((cell) => [d.number, cell])))];
+    for (const other of new Set([...there.filter((e) => R.room.camera || on(e[1]) === R.at).map((e) => e[0]), id])) for (const [slot, sheets] of Object.entries(R.enemy[other].sheets)) slots[slot] = slots[slot] ? slots[slot].filter((s) => sheets.includes(s)) : sheets;
     return Object.values(slots).every((s) => s.length);
 }
 function drawPage() {
     if (!R.kit) return `<div class="wait">${waitKit()}</div>`;
     const r = R.room, chest = r.cells.includes(CHEST), needs = r.shuts || chest && r.appears, chip = (attribute, on, text) => `<button ${attribute} class="${on ? "on" : ""}">${text}</button>`;
     let html = `<button class="back" data-room8="done">&lsaquo; ${R.back === "kit" ? "Rooms" : "Your rooms"}</button><div class="roomname"><input id="roomname" maxlength="24" placeholder="Name of the room" value="${esc(title(r.name))}" autocomplete="off"></div>
-        <div class="boardbox"><canvas id="board" width="160" height="128" aria-label="The room"></canvas>${R.pick ? `<div class="picking"><span>${esc(pickText())}</span><button class="go" data-pickdone="1">Done</button></div>` : ""}</div>` + verdict();
+        <div class="boardbox">${r.screens.length > 1 && !R.grow ? wholeMap() : ""}<canvas id="board" width="160" height="128" aria-label="The room"></canvas>${R.pick ? `<div class="picking"><span>${esc(pickText())}</span><button class="go" data-pickdone="1">Done</button></div>` : ""}</div>` + verdict() + sizeCard();
     html += `<div class="chips"><span>Looks like</span>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => chip(`data-look="${n}"`, r.look === n, "D" + n)).join("")}</div>`;
     html += `<div class="switch tools">${GROUPS.map(([id, name]) => chip(`data-group="${id}"`, R.group === id, name)).join("")}</div>`;
     const usable = (id) => { const looks = R.kit.looks[R.kit.groups[id]]; return !looks || looks.includes(r.look); };
@@ -201,6 +247,68 @@ function drawPage() {
     if (inPlan()) html += `<div class="note todo">This room is in your plan as it was before.<div class="mix flushmix"><button data-room8="update">Use the new one there</button></div></div>`;
     return html;
 }
+// The whole room, small: tap a screen to go there. While it grows, a + where another one can be
+function wholeMap() {
+    const r = R.room, size = sizeOf(r), rim = R.grow ? 1 : 0, wide = size.wide + 2 * rim, high = size.high + 2 * rim, bad = new Set((R.check && R.check.cells || []).map(on));
+    const place = (x, y) => `left:${(x - size.left + rim) / wide * 100}%;top:${(y - size.top + rim) / high * 100}%;width:${100 / wide}%;height:${100 / high}%`;
+    let html = `<div class="whole${rim ? " grows" : ""}" style="aspect-ratio:${wide * 10}/${high * 8};--share:${Math.min(1, wide * 10 / (high * 8) * (rim ? .7 : .24))}"><canvas id="whole" style="left:${rim / wide * 100}%;top:${rim / high * 100}%;width:${size.wide / wide * 100}%;height:${size.high / high * 100}%"></canvas>`;
+    r.screens.forEach((s, n) => { html += `<button data-screen8="${n}" class="${n === R.at ? "on" : ""}${bad.has(n) ? " bad" : ""}" style="${place(s.x, s.y)}" aria-label="Screen ${n + 1}"></button>`; });
+    if (rim) for (const [x, y] of freePlaces(r)) html += `<button data-more9="${x},${y}" class="plus" style="${place(x, y)}" aria-label="Another screen here">+</button>`;
+    return html + "</div>";
+}
+// Where another screen can be: beside one, and the whole still fits on a dungeon's map
+function freePlaces(r) {
+    const found = new Map(), size = sizeOf(r);
+    if (r.screens.length < R.kit.screens) for (const s of r.screens) for (const [dx, dy] of Object.values(SIDES)) {
+        const x = s.x + dx, y = s.y + dy;
+        if (screenAt(r, x, y) < 0 && Math.max(x, size.left + size.wide - 1) - Math.min(x, size.left) < 8 && Math.max(y, size.top + size.high - 1) - Math.min(y, size.top) < 8) found.set(x + "," + y, [x, y]);
+    }
+    return [...found.values()];
+}
+function sizeCard() {
+    const r = R.room, big = r.screens.length > 1;
+    if (!R.grow) return big ? `<div class="mix"><button data-grow8="1">Change its size</button></div>` + cameraCheck() : `<div class="mix"><button data-grow8="1">Make it a big room</button></div>`;
+    return `<div class="rule8"><div class="rulehead"><b>${big ? r.screens.length + " screens, locked together" : "Lock more screens to it"}</b><button data-grow8="0">Done</button></div>${wholeMap()}
+        <p class="hint8">Tap a + to add a screen. They always stay together, and the rules go for all of them.</p>${big ? `<div class="line8"><button data-less9="1"${canLose(r, R.at) ? "" : " disabled"}>Take screen ${R.at + 1} away</button></div>` : ""}</div>` + (big ? cameraCheck() : "");
+}
+const cameraCheck = () => !R.kit.camera ? "" : `<div class="rule8"><label class="check8"><input type="checkbox" data-camera8="1"${R.room.camera ? " checked" : ""}> Free camera: the view follows Link through all of it</label></div>`;
+// Do the others still touch without it?
+function canLose(r, gone) {
+    const left = r.screens.map((_, n) => n).filter((n) => n !== gone), seen = new Set(left.slice(0, 1)), todo = [...seen];
+    while (todo.length) { const n = todo.pop(); for (const side of "NESW") { const m = beyond(r, n, side); if (m >= 0 && m !== gone && !seen.has(m)) { seen.add(m); todo.push(m); } } }
+    return left.length > 0 && seen.size === left.length;
+}
+function addScreen(x, y) {
+    const r = R.room, n = r.screens.length;
+    r.screens.push({x: x, y: y});
+    for (const cell of cellsOn(n)) r.cells[cell] = isEdge(r, cell) ? WALL : FLOOR;
+    for (const side of "NESW") {  // (the walls between them go)
+        const m = beyond(r, n, side);
+        if (m < 0) continue;
+        delete r.exits[exitKey(m, BACK[side])];
+        for (const cell of cellsOn(m)) if ({N: yOf(cell) === 0, S: yOf(cell) === HIGH - 1, W: xOf(cell) === 0, E: xOf(cell) === WIDE - 1}[BACK[side]] && !isEdge(r, cell)) {
+            if ([WALL, LEVER].includes(r.cells[cell])) r.cells[cell] = FLOOR;
+            r.enemies = r.enemies.filter((e) => e[0] !== HANDLE || e[1] !== cell);
+        }
+    }
+    dropLost();
+    R.at = n;
+}
+function loseScreen(gone) {
+    const r = R.room, now = (cell) => on(cell) > gone ? cell - 100 : cell, stays = (cell) => on(cell) !== gone;
+    r.cells.splice(gone * 100, 100);
+    r.screens.splice(gone, 1);
+    r.exits = Object.fromEntries(Object.entries(r.exits).filter(([key]) => exitOf(key)[0] !== gone).map(([key, exit]) => { const [n, side] = exitOf(key); return [exitKey(n > gone ? n - 1 : n, side), exit]; }));
+    r.enemies = r.enemies.filter((e) => stays(e[1])).map(([id, cell]) => [id, now(cell)]);
+    for (const rule of r.rules) for (const part of [rule, ...rule.does.filter((d) => d.cells)]) part.cells = part.cells.filter(stays).map(now);
+    for (const cell of allCells(r)) if (isEdge(r, cell) && r.cells[cell] !== LEVER) { r.cells[cell] = WALL; r.enemies = r.enemies.filter((e) => e[1] !== cell || e[0] === HANDLE); }
+    if (r.screens.length < 2) r.camera = false;
+    dropLost();
+    R.at = Math.min(R.at, r.screens.length - 1);
+}
+// Squares of rules that are in a wall now
+function dropLost() { const r = R.room; for (const rule of r.rules) for (const part of [rule, ...rule.does.filter((d) => d.cells)]) part.cells = part.cells.filter((cell) => !isEdge(r, cell) || rule === part && rule.when === "N" && r.enemies.some((e) => e[0] === HANDLE && e[1] === cell)); }
+
 // ---- Rules
 const partOf = ([n, part]) => { const rule = R.room && R.room.rules[n]; return rule && (part === "when" ? rule : rule.does[part]); };
 function pickText() {
@@ -211,7 +319,8 @@ const RULE_HINTS = {N: "Link needs the Power Bracelet, and pulls down.", J: "Lin
     V: "Put a Floor filler (Enemies) beside the pits. Link pushes it, then steers it with the arrows.", Q: "A rolling block has to show the square's symbol on top.", H: "With blocks on them, or Link on one.", A: "He can read it again and again.", Z: "As Link comes in."};
 function ruleCard(rule, n) {
     const choose = (what, list, now) => `<select data-choose="${what}">${list.map(([id, text]) => `<option value="${id}"${String(id) === String(now) ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>`;
-    const pick = (part, cells) => { const on = R.pick && R.pick[0] === n && String(R.pick[1]) === String(part); return `<button data-pick8="${n},${part}" class="${on ? "on" : ""}${cells.length ? "" : " todo8"}">${cells.length ? cells.length + (cells.length === 1 ? " square" : " squares") : "Pick squares"}</button>`; };
+    const pick = (part, cells) => { const on = R.pick && R.pick[0] === n && String(R.pick[1]) === String(part); return `<button data-pick8="${n},${part}" class="${on ? "on" : ""}${cells.length ? "" : " todo8"}">${cells.length ? cells.length + (cells.length === 1 ? " square" : " squares") + where(cells) : "Pick squares"}</button>`; };
+    const where = (cells) => { const list = [...new Set(cells.map(on))].sort((a, b) => a - b).map((k) => k + 1); return R.room.screens.length < 2 ? "" : ` (screen ${list.join(", ")})`; };
     const usable = ([id]) => { const looks = R.kit.looks[R.kit.groups[id]]; return !looks || looks.includes(R.room.look); };
     let html = `<div class="rule8"><div class="rulehead"><b>Rule ${n + 1}</b><button data-rule8="drop" data-n="${n}" aria-label="Delete rule ${n + 1}">Delete</button></div>
         <label>When</label><div class="line8">${choose(n + ",when", WHENS, rule.when)}${PLAIN.includes(rule.when) ? "" : pick("when", rule.cells)}</div>${RULE_HINTS[rule.when] ? `<p class="hint8">${RULE_HINTS[rule.when]}</p>` : ""}`;
@@ -222,9 +331,10 @@ function ruleCard(rule, n) {
         <label class="check8"><input type="checkbox" data-trap8="${n}"${rule.trap ? " checked" : ""}> A trap: the room is solved without it</label></div>`;
 }
 document.addEventListener("change", (e) => {
-    if (e.target.dataset && e.target.dataset.trap8 && W.page === "draw" && R.room) {
+    if (e.target.dataset && (e.target.dataset.trap8 || e.target.dataset.camera8) && W.page === "draw" && R.room) {
         const before = snapshot();
-        R.room.rules[+e.target.dataset.trap8].trap = e.target.checked;
+        if (e.target.dataset.camera8) R.room.camera = e.target.checked;
+        else R.room.rules[+e.target.dataset.trap8].trap = e.target.checked;
         roomChanged(before);
         return draw();
     }
@@ -245,7 +355,7 @@ document.addEventListener("change", (e) => {
 });
 // A square of the rule that is being worked on. What the rule needs there comes by itself
 function pickSquare(x, y) {
-    const part = partOf(R.pick), cell = x + y * WIDE, r = R.room, rule = r.rules[R.pick[0]], n = part.cells.indexOf(cell), when = R.pick[1] === "when";
+    const part = partOf(R.pick), cell = R.at * 100 + x + y * WIDE, r = R.room, rule = r.rules[R.pick[0]], n = part.cells.indexOf(cell), when = R.pick[1] === "when";
     if (when && rule.when === "N") {
         const there = r.enemies.some((e) => e[0] === HANDLE && e[1] === cell);
         if (n >= 0) part.cells.splice(n, 1);
@@ -275,18 +385,20 @@ function toRules() {
     r.trigger = "R";
 }
 
-const SIDE_NAMES = {N: "the top", E: "the right", S: "the bottom", W: "the left", chest: "the chest"};
+const SIDE_NAMES = {N: "the top", E: "the right", S: "the bottom", W: "the left"};
+const sideName = (key) => key === "chest" ? "the chest" : SIDE_NAMES[exitOf(key)[1]] + (R.room.screens.length > 1 ? ` of screen ${exitOf(key)[0] + 1}` : "");
 function verdict() {
     const c = R.check;
     if (!c) return `<p class="note">Checking the room</p>`;
-    if (c.problem) return `<div class="note todo"><b>${esc(c.problem)}.</b></div>`;
+    const at = [...new Set((c.cells || []).map(on))].sort((a, b) => a - b);
+    if (c.problem) return `<div class="note todo"><b>${esc(c.problem)}.</b>${R.room.screens.length > 1 && at.length ? ` (Screen ${at.map((n) => n + 1).join(", ")})` : ""}</div>`;
     const list = (sets) => sets.map((some) => some.length ? some.join(" and ") : "").join(" or "), lines = [];
     for (const [from, to, sets] of c.ways) {
-        const way = `${SIDE_NAMES[from]} to ${SIDE_NAMES[to]}`;
+        const way = `${sideName(from)} to ${sideName(to)}`;
         if (sets === null) lines.push(`From ${way} there is no way`);
         else if (sets.every((some) => some.length)) lines.push(`From ${way}: ${list(sets)}`);
     }
-    for (const [side, exit] of Object.entries(R.room.exits)) if (exit.only) lines.push(`There is no way back out at ${SIDE_NAMES[side]}${R.room.shuts || R.room.trigger === "R" || R.room.appears && R.room.trigger ? " until he did what the room asks for" : ""}`);
+    for (const [side, exit] of Object.entries(R.room.exits)) if (exit.only) lines.push(`There is no way back out at ${sideName(side)}${R.room.shuts || R.room.trigger === "R" || R.room.appears && R.room.trigger ? " until he did what the room asks for" : ""}`);
     if (R.room.trigger && R.room.trigger !== "R" && c.solving.length && c.solving.length < 5) lines.push(`${{T: "The torches", S: "The statue", K: "The enemies"}[R.room.trigger]}: ${c.solving.join(" or ")}`);
     return `<div class="note good"><b>This room works.</b>${c.ways.some(([, , sets]) => !sets || sets.every((some) => some.length)) ? "" : " Link needs nothing to get through."}${lines.length ? `<ul>${lines.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : ""}</div>`;
 }
@@ -297,7 +409,7 @@ function roomState() {
 }
 
 // ---- Changes
-function openRoom(r, back) { R.room = r; R.pick = null; R.back = back; R.check = null; R.history = []; R.askedOf = ""; W.page = "draw"; window.scrollTo(0, 0); askRoom(); }
+function openRoom(r, back) { R.room = r; R.pick = null; R.back = back; R.check = null; R.history = []; R.askedOf = ""; R.at = 0; R.grow = false; W.page = "draw"; window.scrollTo(0, 0); askRoom(); }
 function roomChanged(before) {
     if (before) { R.history.push(before); if (R.history.length > 100) R.history.shift(); }
     keepRoom();
@@ -320,36 +432,38 @@ function squareAt(e) {
     return x >= 0 && y >= 0 && x < WIDE && y < HIGH ? [x, y] : null;
 }
 function tapEdge(x, y) {
-    const side = y === 0 ? "N" : y === HIGH - 1 ? "S" : x === 0 ? "W" : "E", flat = "NS".includes(side), n = flat ? x : y, r = R.room, exit = r.exits[side];
-    if (flat ? x === 0 || x === 9 : false) return;
-    if (flat && r.cells[x + y * WIDE] === LEVER) { r.cells[x + y * WIDE] = WALL; return; }
-    if (exit && (n === exit.at || n === exit.at + 1)) { if (exit.only) delete r.exits[side]; else exit.only = true; return; }
+    const r = R.room, here = R.at * 100 + x + y * WIDE, sides = edgesOf(r, here), side = sides[0], key = exitKey(R.at, side), flat = "NS".includes(side), n = flat ? x : y, exit = r.exits[key];
+    if (sides.length > 1 || flat && (x === 0 || x === 9)) return;
+    if (flat && r.cells[here] === LEVER) { r.cells[here] = WALL; return; }
+    if (exit && (n === exit.at || n === exit.at + 1)) { if (exit.only) delete r.exits[key]; else exit.only = true; return; }
     const most = flat ? 7 : 5, at = Math.abs(n - USUAL[side] - .5) < 2 ? USUAL[side] : Math.max(1, Math.min(most, n));
-    r.exits[side] = {at: at, only: exit ? exit.only : false};
-    if (side === "N") for (const cell of [at, at + 1]) {
+    r.exits[key] = {at: at, only: exit ? exit.only : false};
+    if (side === "N") for (const cell of [R.at * 100 + at, R.at * 100 + at + 1]) {
         if (r.cells[cell] === LEVER) r.cells[cell] = WALL;
         r.enemies = r.enemies.filter((e) => e[0] !== HANDLE || e[1] !== cell);
     }
 }
 // A handle in the upper wall, or none there any more
 function putHandle(x) {
-    const r = R.room, n = r.enemies.findIndex((e) => e[0] === HANDLE && e[1] === x);
+    const r = R.room, cell = R.at * 100 + x, n = r.enemies.findIndex((e) => e[0] === HANDLE && e[1] === cell);
     if (n >= 0) { r.enemies.splice(n, 1); return false; }
-    if (r.exits.N && (x === r.exits.N.at || x === r.exits.N.at + 1)) { W.refused = "An exit is there"; return false; }
-    if (r.enemies.length >= R.kit.most) { W.refused = `A room can have ${R.kit.most} enemies and handles.`; return false; }
-    if (r.cells[x] === LEVER) r.cells[x] = WALL;
-    r.enemies.push([HANDLE, x]);
+    if (atExit(x)) { W.refused = "An exit is there"; return false; }
+    if (hereCount() >= R.kit.most) { W.refused = `A ${r.screens.length > 1 ? "screen" : "room"} can have ${R.kit.most} enemies and handles.`; return false; }
+    if (r.cells[cell] === LEVER) r.cells[cell] = WALL;
+    r.enemies.push([HANDLE, cell]);
     return true;
 }
+const atExit = (x) => { const exit = R.room.exits[exitKey(R.at, "N")]; return !!exit && (x === exit.at || x === exit.at + 1); };
+const hereCount = () => R.room.enemies.filter((e) => on(e[1]) === R.at).length;
 function paint(x, y, first) {
-    const r = R.room, cell = x + y * WIDE, s = R.stroke;
+    const r = R.room, cell = R.at * 100 + x + y * WIDE, s = R.stroke;
     if (R.tool === "e" + HANDLE) { if (first) W.refused = "A handle goes in the upper wall"; return; }
     if (R.tool[0] === "e") {
         if (!first) return;
         const id = R.tool.slice(1), n = r.enemies.findIndex((e) => e[1] === cell);
         if (n >= 0) { const same = r.enemies[n][0] === id; r.enemies.splice(n, 1); if (same) return; }
         if (SOLID.has(r.cells[cell])) r.cells[cell] = FLOOR;
-        if (r.enemies.length < R.kit.most) r.enemies.push([id, cell]); else W.refused = `A room can have ${R.kit.most} enemies.`;
+        if (hereCount() < R.kit.most) r.enemies.push([id, cell]); else W.refused = `A ${r.screens.length > 1 ? "screen" : "room"} can have ${R.kit.most} enemies.`;
         return;
     }
     const tile = parseInt(R.tool, 16);
@@ -364,7 +478,7 @@ function paint(x, y, first) {
     if (tile === LEVER) {  // (one, on a wall)
         if (!first) return;
         const was = r.cells[cell] === LEVER, wall = was || r.cells[cell] === WALL;
-        if (!wall || y === 0 && r.exits.N && (x === r.exits.N.at || x === r.exits.N.at + 1)) { W.refused = "The lever goes on a wall with floor below it"; return; }
+        if (!wall || isUpper(x, y) && atExit(x)) { W.refused = "The lever goes on a wall with floor below it"; return; }
         r.cells = r.cells.map((t) => t === LEVER ? WALL : t);
         if (!was) r.cells[cell] = LEVER;
         return;
@@ -372,6 +486,7 @@ function paint(x, y, first) {
     r.cells[cell] = s.tile === GEM && r.cells[cell] === ICE ? ICE_GEM : s.tile;
     if (SOLID.has(s.tile)) r.enemies = r.enemies.filter((e) => e[1] !== cell);
 }
+const isUpper = (x, y) => y === 0 && x > 0 && x < WIDE - 1 && beyond(R.room, R.at, "N") < 0;
 document.addEventListener("pointerdown", (e) => {
     if (e.target.id !== "board" || W.busy || !R.kit) return;
     const at = squareAt(e);
@@ -379,12 +494,12 @@ document.addEventListener("pointerdown", (e) => {
     e.preventDefault();
     if (document.activeElement) document.activeElement.blur();
     W.refused = "";
-    const [x, y] = at, edge = x === 0 || y === 0 || x === WIDE - 1 || y === HIGH - 1;
+    const [x, y] = at, edge = isEdge(R.room, R.at * 100 + x + y * WIDE);
     R.stroke = {before: snapshot(), edge: edge || !!R.pick, last: at};
-    const upper = y === 0 && x > 0 && x < WIDE - 1, pulls = R.pick && R.pick[1] === "when" && R.room.rules[R.pick[0]].when === "N";
+    const upper = isUpper(x, y), pulls = R.pick && R.pick[1] === "when" && R.room.rules[R.pick[0]].when === "N";
     if (R.pick) { if (pulls ? upper : !edge) pickSquare(x, y); }
     else if (upper && R.tool === "e" + HANDLE) putHandle(x);
-    else if (edge && !(R.tool === "C3" && y === 0 && x > 0 && x < WIDE - 1)) tapEdge(x, y);
+    else if (edge && !(R.tool === "C3" && upper)) tapEdge(x, y);
     else paint(x, y, true);
     try { e.target.setPointerCapture(e.pointerId); } catch (error) {}
     drawBoard();
@@ -396,7 +511,7 @@ document.addEventListener("pointermove", (e) => {
     const steps = Math.max(Math.abs(at[0] - x0), Math.abs(at[1] - y0));  // (a quick finger skips squares)
     for (let n = 1; n <= steps; n++) {
         const x = Math.round(x0 + (at[0] - x0) * n / steps), y = Math.round(y0 + (at[1] - y0) * n / steps);
-        if (x > 0 && y > 0 && x < WIDE - 1 && y < HIGH - 1) paint(x, y, false);
+        if (!isEdge(R.room, R.at * 100 + x + y * WIDE)) paint(x, y, false);
     }
     R.stroke.last = at;
     drawBoard();
@@ -437,6 +552,10 @@ function roomTap(d) {
     if (W.page !== "draw" || !r) return false;
     if (d.room8 === "done") { W.page = R.back; R.room = null; window.scrollTo(0, 0); return true; }
     if (d.pickdone) { R.pick = null; return true; }
+    if (d.screen8) { R.at = +d.screen8; return true; }
+    if (d.grow8) { R.grow = d.grow8 === "1"; R.pick = null; return true; }
+    if (d.more9) { const [x, y] = d.more9.split(",").map(Number); addScreen(x, y); roomChanged(before); return true; }
+    if (d.less9) { if (canLose(r, R.at)) loseScreen(R.at); R.pick = null; roomChanged(before); return true; }
     if (d.pick8) { const [n, part] = d.pick8.split(","), now = [+n, part === "when" ? part : +part]; R.pick = R.pick && R.pick.join() === now.join() ? null : now; return true; }
     if (d.rule8) {
         R.pick = null;
@@ -453,7 +572,7 @@ function roomTap(d) {
     if (d.room8 === "share") { R.copied = false; W.pick = ["share"]; return true; }
     if (d.room8 === "delete") { W.pick = ["drop"]; return true; }
     if (d.room8 === "drop") { W.pick = null; keep(library().filter((x) => x.id !== r.id)); W.page = R.back; R.room = null; return true; }
-    if (d.room8 === "twin") { const twin = roomFrom(codeOf(r), r.cells.map(hex).join("")); twin.name = (r.name + " 2").slice(0, 24); openRoom(twin, R.back); keepRoom(); return true; }
+    if (d.room8 === "twin") { const twin = roomFrom(codeOf(r), rawOf(r)); twin.name = (r.name + " 2").slice(0, 24); openRoom(twin, R.back); keepRoom(); return true; }
     if (d.room8 === "update") {
         const next = JSON.parse(JSON.stringify(world())), now = codeOf(r), old = placedOf(r.id);
         for (const id of Object.keys(next.drawings)) if (next.drawings[id] === old) { next.drawings[id] = now; delete ofRoom[id]; }
@@ -475,6 +594,7 @@ function roomUndo() {
     if (W.page !== "draw" || !R.history.length) return false;
     R.room = JSON.parse(R.history.pop());
     R.pick = null;
+    R.at = Math.min(R.at, R.room.screens.length - 1);
     roomChanged();
     draw();
     return true;

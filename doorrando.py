@@ -63,7 +63,7 @@ def layoutOf(dungeon):
     module = DUNGEONS[dungeon]
     if dungeon == OWN:
         import ownrooms
-        return {ownrooms.numberOf(name): (0, 0) for name in ownrooms.names}
+        return {ownrooms.numberOf(name): ownrooms.placeOf(ownrooms.numberOf(name)) for name in ownrooms.names}
     return {module.DOORWAYS[0][0] & 0xF00 | int(low, 16): (n % 8, n // 8) for n, low in enumerate(module.LAYOUT.split()) if low != ".."}
 
 
