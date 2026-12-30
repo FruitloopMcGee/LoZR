@@ -152,10 +152,12 @@ def _draw(rom, room, drawing):
     re = RoomEditor(rom, room)
     re.animation_id, re.floor_object = drawing.animation(), roomdraw.FLOOR  # (four walls around it)
     walls = re.getTileArray()
-    tiles = [roomdraw.HIDDEN_CHEST if tile == roomdraw.CHEST and drawing.appears else roomdraw.LATER.get(tile, tile) for tile in drawing.tiles]
+    tiles = drawing.inRom()
     re.objects = [Object(n % 10, n // 10, tile) for n, tile in enumerate(tiles) if tile != walls[n]]
     doors_patch._shorten(re)
     re.entities = [(cell % 10, cell // 10, enemy) for enemy, cell in drawing.enemies]
+    if any(tile in (roomdraw.GEM, roomdraw.ICE_GEM) for tile in drawing.tiles):
+        re.entities.append((0, 0, roomdraw.GEM_DRAWER))
     re.store(rom)
     for side, at in drawing.exits.items():
         doors_patch._setDoor(rom, room, "NSWE".index(side), at, doors_patch.OPEN)

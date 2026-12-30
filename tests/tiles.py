@@ -258,8 +258,8 @@ class Graph:
         room, tile = place
         own = self.rooms.rom.own_rooms.get(room)
         drawing = self.drawn.setdefault(room, roomdraw.Drawing(own.drawing) if own and own.drawing else None)
-        side = next((side for side, at in drawing.exits.items() if tile in roomdraw.openings(side, at)), None) if drawing and drawing.rules else None
-        name = lambda token: "MAGIC_POWDER" if token == roomrules.FIRE else "SWORD" if token.startswith(roomrules.FIGHT) else token
+        side = next((side for side, at in drawing.exits.items() if tile in roomdraw.openings(side, at)), None) if drawing and (drawing.rules or roomdraw.HIDDEN_FLOOR in drawing.tiles) else None
+        name = lambda token: "MAGIC_POWDER" if token == roomrules.FIRE else "POWER_BRACELET" if token == roomrules.PULL else "SWORD" if token.startswith(roomrules.FIGHT) else token
         for end in drawing.exits if side else ():
             ways = drawing.takes(side, end) if end not in drawing.only_in and end != side else None
             if ways:

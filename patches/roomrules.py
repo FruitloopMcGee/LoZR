@@ -9,13 +9,14 @@ from assembler import ASM, Assembler
 from patches import banks, ownrooms
 
 BANK = banks.ROOM_RULES
-CODE, TILES, SOLID, DIRECTORY, DATA, PICTURES = 0x4000, 0x5400, 0x5800, 0x5C00, 0x6000, 0x7F00  # in it: the code, the 4 tiles of each object,
-# how solid each is, where each room's rules are (0: none), the rules, the pictures
+# In it: the code, the 4 tiles of each object, how solid each is, which bank each room's rules are in (0: none), where there, the rules, the pictures.
+# With more rules than fit, the next banks have all of that again, but for the rooms' banks and the pictures
+CODE, TILES, SOLID, ROOM_BANKS, DIRECTORY, DATA, PICTURES = 0x4000, 0x5400, 0x5800, 0x5A00, 0x5C00, 0x6000, 0x7F00
 STATE = 0xBF00                                   # save memory: nothing else uses it. How it stands in the room Link is in
 STUB, TILE_STUB = 0x7E94, 0x0D36                 # free: bank 2, bank 0 (where patches/ownrooms.py made space)
 FOR_METATILES, PHYSICS = (0x08, 0x03B0), 0x0BD4  # by object: its 4 tiles, how solid it is
 OBJECTS_THERE = 0xEC                             # the game's list of tiles has that many. What comes next is the Color Dungeon's list
-NEW_LIST = 0x7A90                                # bank 8, free: so this is a longer one
+NEW_LIST = 0x7C00                                # so a copy of bank 8 (banks.OBJECT_TILES) has a longer one
 SOLVED = 0x20                                    # the room's status: all rules are done
 # What the four look like: a quarter (8x8), the rest is its mirror image, or a left half (8x16). 0-3 are the colors
 PRESSED_ART = """
@@ -74,6 +75,10 @@ OBJECTS = {
     roomdraw.SWITCH: ((0x0B,) * 4, QUARTER, 0xA7, 0x01),
     roomdraw.SWITCHED: ((0x0B,) * 4, QUARTER, 0xAA, 0x01),
     roomdraw.STONE: ((0x0C, 0x0C, 0x0D, 0x0D), (0, FLIP_X, 0, FLIP_X), 0xA7, 0x01),
+    roomdraw.GEM: ((0x10, 0x11, 0x12, 0x13), (0,) * 4, 0x0D, 0x00),
+    roomdraw.ICE_GEM: ((0x0A,) * 4, QUARTER, 0xA7, 0x00),
+    roomdraw.HIDDEN_FLOOR: ((0x7E,) * 4, (0,) * 4, 0x01, 0x00),
+    roomdraw.HIDDEN_PIT: ((0x10, 0x11, 0x12, 0x13), (0,) * 4, 0x0D, 0x50),
     roomdraw.RAFT: ((0x04,) * 4, QUARTER, 0xA7, 0x00),
     **{number: ((DICE_TILES[top],) * 2 + (DICE_TILES[front + 3],) * 2, (0, FLIP_X) * 2, (DICE_LIKE[top],) * 2 + (DICE_LIKE[front],) * 2, 0x01)
        for number, (top, front) in roomdraw.DICE.items()},
@@ -83,6 +88,7 @@ OBJECTS = {
 CODE_ASM = """
 BANK_SELF   := $%02X
 TILES       := $%04X
+ROOM_BANKS  := $%04X
 DIRECTORY   := $%04X
 OWN_MAP     := $%04X            ; hOwnMap, hOwnRoom (patches/ownrooms.py)
 OWN_ROOM    := $%04X
@@ -121,6 +127,7 @@ R_WAY       := R_ON + $4B
 R_WAIT      := R_ON + $4C
 R_ICE       := R_ON + $4D       ; Link slides: hLinkDirection + 1
 R_DICE      := R_ON + $50       ; the rolling blocks: the cell of each ($FF: none), and which of DICE it is
+R_BANK      := $%04X            ; the bank of this room's rules, 0: none
 DICE        := $F6
 TARGETS     := $FC
 SOLID       := $%04X
@@ -135,6 +142,12 @@ SWITCH      := $%02X
 SWITCHED    := $%02X
 STONE       := $%02X
 RAFT        := $%02X
+GEM         := $%02X
+ICE_GEM     := $%02X
+HIDDEN_FLOOR := $%02X
+HIDDEN_PIT  := $%02X
+HANDLE      := $%02X            ; (an entity)
+PIT         := $01
 BLOCK       := $%02X
 PUSH_BLOCK  := $%02X
 LIT         := $%02X
@@ -149,11 +162,14 @@ OBJECTS     := $D711            ; wRoomObjects: rows are 16 apart
 ; A rule: 0 its length, 1 WHEN, 2 the bits of the rules it waits for, 3 where in it is what it does, 4 within how many seconds, 5 how many cells,
 ; 6 the cells (y, x: a digit each), for G also what is there at first. Then what it does: 1 D, 2 C, 3 L, 4 F (tile, how many, cells), 5 E,
 ; 6 Y (how many, each cell and what is under it), 7 M (the text's address), 8 R, 0: the end
-""" % (BANK, TILES, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
+""" % (BANK, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
        roomdraw.PAD, roomdraw.PAD_LIT, roomdraw.ICE, roomdraw.SWITCH, roomdraw.SWITCHED, roomdraw.STONE, roomdraw.RAFT,
+       roomdraw.GEM, roomdraw.ICE_GEM, roomdraw.HIDDEN_FLOOR, roomdraw.HIDDEN_PIT, roomdraw.HANDLE,
        roomdraw.BLOCK, roomdraw.PUSH_BLOCK, roomdraw.LIT, roomdraw.FLOOR, roomdraw.CHEST, roomdraw.BUTTON, roomdraw.PRESSED, roomdraw.PULLED) + """
     jp   Frame                  ; +0
     jp   Load                   ; +3
+    jp   Gems                   ; +6
+    jp   LoadHere               ; +9
 
 ; -> [hMultiPurpose0]: 1: the doors here are not for patches/doors.py
 Frame:
@@ -183,6 +199,7 @@ Run:
     ld   [R_Y], a
 .started:
     call Lever
+    call Underfoot
     call Ice
     ld   a, [R_FLAGS]
     rra
@@ -216,6 +233,7 @@ Run:
     and  a
     jp   nz, Back
     call Switches
+    call Handles
     call Buttons
     call Pads
     jp   Rules
@@ -325,19 +343,36 @@ Load:
     ld   [hl+], a
     dec  b
     jr   nz, .clear
+    call .room
+    ld   de, ROOM_BANKS
+    add  hl, de
+    ld   a, [hl]
+    ld   [R_BANK], a
+    and  a
+    ret  z
+    cp   BANK_SELF
+    jr   z, LoadHere
+    ld   b, a
+    ld   a, BANK_SELF
+    push af
+    ld   hl, $4009              ; LoadHere, there
+    ld   a, b
+    jp   $3FF5
+.room:
     ldh  a, [OWN_MAP]
     and  $01
     ld   h, a
     ldh  a, [OWN_ROOM]
     ld   l, a
+    ret
+LoadHere:
+    call Load.room
     add  hl, hl
     ld   de, DIRECTORY
     add  hl, de
     ld   a, [hl+]
     ld   h, [hl]
     ld   l, a
-    or   h
-    ret  z
     ld   de, R_ON
     ld   a, $5A
     ld   [de], a
@@ -463,7 +498,17 @@ Load:
     ld   e, a
     push hl
     call Object
-    ld   [hl], d
+    ld   a, d
+    inc  a                      ; ($FF: a gem, on floor or ice)
+    ld   a, d
+    jr   nz, .plain
+    ld   a, [hl]
+    cp   ICE_GEM
+    ld   a, FLOOR
+    jr   nz, .plain
+    ld   a, ICE
+.plain:
+    ld   [hl], a
     pop  hl
     dec  b
     jr   nz, .button
@@ -513,7 +558,7 @@ Load:
     call StartRaft
     jr   .do
 .looks:
-    db   0, 0, PRESSED, PRESSED, 0, 0, 0, 0, 0, PAD_LIT, STEPPED, LAMP_LIT, FLOOR, SWITCHED, 0
+    db   0, 0, PRESSED, PRESSED, 0, 0, 0, 0, 0, PAD_LIT, STEPPED, LAMP_LIT, FLOOR, SWITCHED, 0, 0, $FF, 0
 .chest:
     ldh  a, [$FFF8]
     and  $10                    ; (he has what was in it: the game shows it open)
@@ -762,6 +807,117 @@ Hurry:
     ldh  [$FFF2], a
     pop  hl                     ; (nothing else in this frame)
     jp   Restart
+
+; ---- What he takes, or finds out, by going there
+Underfoot:
+    call LinkCell
+    ld   e, a
+    call Object
+    ld   a, [hl]
+    ld   d, FLOOR
+    cp   GEM
+    jr   z, .take
+    ld   d, ICE
+    cp   ICE_GEM
+    jr   z, .take
+    ld   b, a
+    ldh  a, [$FFA2]             ; hLinkPositionZ
+    and  a
+    ret  nz
+    ld   a, b
+    ld   d, FLOOR
+    cp   HIDDEN_FLOOR
+    jr   z, .show
+    ld   d, PIT
+    cp   HIDDEN_PIT
+    ret  nz
+.show:
+    ld   a, d
+    jp   Put
+.take:
+    ld   a, $05                 ; WAVE_SFX_RUPEE
+    ldh  [$FFF3], a
+    jr   .show
+
+; An entity of ours, in the room's corner: it draws a rupee on each square with a gem, in silver. (It moves as the room comes in)
+Gems:
+    push bc
+    xor  a
+    ldh  [$FFF1], a             ; hActiveEntitySpriteVariant
+    ldh  [$FFED], a             ; hActiveEntityFlipAttribute
+    ldh  a, [$FFEE]             ; hActiveEntityPosX, hActiveEntityVisualPosY
+    ld   b, a
+    ldh  a, [$FFEC]
+    ld   c, a
+    ld   hl, OBJECTS
+.next:
+    ld   a, [hl]
+    cp   GEM
+    jr   z, .gem
+    cp   ICE_GEM
+    jr   nz, .no
+.gem:
+    push hl
+    push bc
+    ld   a, l
+    sub  LOW(OBJECTS)
+    ld   e, a
+    swap a
+    and  $F0
+    add  a, b
+    ldh  [$FFEE], a
+    ld   a, e
+    and  $F0
+    add  a, c
+    ldh  [$FFEC], a
+    ld   de, .rupee
+    call $3C77                  ; RenderActiveEntitySprite
+    pop  bc
+    pop  hl
+.no:
+    inc  l
+    ld   a, l
+    cp   LOW(OBJECTS) + $7A
+    jr   nz, .next
+    pop  bc
+    ret
+.rupee:
+    db   $A6, $07
+
+; ---- Handles in the wall (the game's own): pulled far enough?
+Handles:
+    ld   bc, $000F
+.next:
+    ld   hl, $C280              ; wEntitiesStatusTable
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jr   z, .no
+    ld   hl, $C3A0              ; wEntitiesTypeTable
+    add  hl, bc
+    ld   a, [hl]
+    cp   HANDLE
+    jr   nz, .no
+    ld   hl, $C210              ; wEntitiesPosYTable
+    add  hl, bc
+    ld   a, [hl]
+    cp   $2A
+    jr   c, .no
+    ld   hl, $C200              ; wEntitiesPosXTable
+    add  hl, bc
+    ld   a, [hl]
+    swap a
+    and  $0F
+    ld   e, a
+    ld   d, $11                 ; N
+    push bc
+    call Mark
+    pop  bc
+.no:
+    dec  c
+    bit  7, c
+    jr   z, .next
+    ret
 
 ; ---- Switches for the sword
 Switches:
@@ -1764,7 +1920,7 @@ Test:
     scf
     ret  z                      ; Z
     dec  a
-    jr   z, .held
+    jp   z, .held
     dec  a
     jp   z, .pressed            ; P
     ld   d, STEPPED
@@ -1778,6 +1934,21 @@ Test:
     jr   z, .same               ; V
     cp   $03
     jp   c, .pressed            ; X, A
+    jr   z, .symbol
+    dec  a
+    cp   $03
+    jp   nz, .pressed           ; N
+; J: no gem is left
+.gem:
+    call .there
+    cp   GEM
+    jp   z, .no
+    cp   ICE_GEM
+    jp   z, .no
+    dec  c
+    jr   nz, .gem
+    scf
+    ret
 ; Q: a rolling block with this on top
 .symbol:
     ld   b, c
@@ -2327,8 +2498,10 @@ def compiled(drawing, at):
         does = b""
         for kind, number, some in rule.do:
             does += bytes((roomrules.DO.index(kind) + 1,))
+            if kind == "F" and number == roomdraw.PITS[1] and roomdraw.HIDDEN_FLOOR in drawing.tiles:
+                number = roomdraw.PITS[0]
             if kind == "Y":
-                does += bytes((len(some), *(byte for cell in some for byte in (cellOf(cell), drawing.tiles[cell]))))
+                does += bytes((len(some), *(byte for cell in some for byte in (cellOf(cell), drawing.inRom()[cell]))))
             elif kind == "M":
                 does += starts[number].to_bytes(2, "little")
             elif number is not None:
@@ -2371,6 +2544,13 @@ def addObjects(rom):
             attributes[start + number * 4:start + number * 4 + 4] = bytes(attributes[start + one * 4 + n] & 0x07 | flip for n, (one, flip) in enumerate(zip(likes, flips)))
 
 
+def _setDrawer(rom):
+    """What draws the gems: nobody touches it, and it does not count as an enemy"""
+    rom.banks[0x20][roomdraw.GEM_DRAWER * 3:roomdraw.GEM_DRAWER * 3 + 3] = bytes((0x06, 0x40, BANK))
+    rom.banks[3][roomdraw.GEM_DRAWER] = 0x82          # physics: harmless, 2 sprites
+    rom.banks[3][0x02F1 + roomdraw.GEM_DRAWER] = 0x02  # not one of "all enemies"
+
+
 def tileList(rom):
     """The 4 tiles of each object inside, with ours"""
     data = bytearray(rom.banks[FOR_METATILES[0]][FOR_METATILES[1]:FOR_METATILES[1] + OBJECTS_THERE * 4].ljust(0x400, b"\0"))
@@ -2383,10 +2563,13 @@ def finish(rom):
     """Once no other patch changes what objects look like"""
     if not wanted():
         return
-    tiles, bank, at = tileList(rom), rom.banks[FOR_METATILES[0]], NEW_LIST - 0x4000
-    rom.banks[BANK][TILES - 0x4000:TILES - 0x4000 + 0x400] = tiles
-    assert not any(bank[at:at + 0x400]), "bank 8 in use"
+    tiles, bank, at = tileList(rom), rom.banks[banks.OBJECT_TILES], NEW_LIST - 0x4000
+    for number in range(banks.ROOM_RULES, banks.ROOM_RULES_END):
+        if any(rom.banks[number][:0x10]):
+            rom.banks[number][TILES - 0x4000:TILES - 0x4000 + 0x400] = tiles
+    bank[:] = rom.banks[FOR_METATILES[0]]
     bank[at:at + 0x400] = tiles
+    rom.patch(0x00, 0x390F, ASM("ld a, $08"), ASM("ld a, $%02X" % banks.OBJECT_TILES))  # (SwitchToObjectsTilemapBank)
     for address in (0x2278, 0x3034):
         rom.patch(0x00, address, ASM("ld hl, $43B0"), ASM("ld hl, $%04X" % NEW_LIST))
 
@@ -2397,39 +2580,54 @@ def wanted():
     return any(own.drawingOf(name) and own.drawingOf(name).engine() for name in own.names)
 
 
+def _setEngine(rom, number):
+    """The code in this bank"""
+    asm = Assembler()
+    asm.process(CODE_ASM.replace("BANK_SELF   := $%02X" % BANK, "BANK_SELF   := $%02X" % number), base_address=CODE, bank=number)
+    asm.link()
+    code, bank = list(asm.getSections())[0].data, rom.banks[number]
+    assert not any(bank[:TILES - 0x4000]) and CODE + len(code) <= TILES, len(code)
+    bank[0:len(code)] = code
+    bank[SOLID - 0x4000:SOLID - 0x4000 + 0x100] = rom.banks[8][PHYSICS:PHYSICS + 0x100]
+
+
 def addRules(rom):
     """Once patches/crossed.py put the rooms there"""
     if not wanted():
         return
     from patches.crossed import _stub
     from patches.doors import STUB_ADDR
-    asm = Assembler()
-    asm.process(CODE_ASM, base_address=CODE, bank=BANK)
-    asm.link()
-    code = list(asm.getSections())[0].data
-    bank = rom.banks[BANK]
     addObjects(rom)
-    assert not any(bank[:TILES - 0x4000]) and CODE + len(code) <= TILES, len(code)
-    bank[0:len(code)] = code
-    bank[SOLID - 0x4000:SOLID - 0x4000 + 0x100] = rom.banks[8][PHYSICS:PHYSICS + 0x100]
-    at, there = DATA, {}
+    _setDrawer(rom)
+    first, number, at, there = rom.banks[BANK], BANK - 1, PICTURES, {}
     for room, own in rom.own_rooms.items():
         if not own.drawing or not roomdraw.Drawing(own.drawing).engine():
             continue
         if own.drawing not in there:
             texts, data = compiled(roomdraw.Drawing(own.drawing), at)
-            assert at + len(texts) + len(data) <= PICTURES - 0x100, "too many rules"
-            bank[at - 0x4000:at - 0x4000 + len(texts)] = texts
-            at += len(texts)
-            bank[at - 0x4000:at - 0x4000 + len(data)] = data
-            there[own.drawing] = at
-            at += len(data)
-        bank[DIRECTORY - 0x4000 + (room - ownrooms.FIRST) * 2:DIRECTORY - 0x4000 + (room - ownrooms.FIRST) * 2 + 2] = there[own.drawing].to_bytes(2, "little")
+            if at + len(texts) + len(data) > PICTURES - 0x100:
+                number, at = number + 1, DATA
+                assert number < banks.ROOM_RULES_END, "too many rules"
+                _setEngine(rom, number)
+                texts, data = compiled(roomdraw.Drawing(own.drawing), at)
+            bank = rom.banks[number]
+            bank[at - 0x4000:at - 0x4000 + len(texts) + len(data)] = texts + data
+            there[own.drawing] = number, at + len(texts)
+            at += len(texts) + len(data)
+        where, start = there[own.drawing]
+        first[ROOM_BANKS - 0x4000 + room - ownrooms.FIRST] = where
+        place = DIRECTORY - 0x4000 + (room - ownrooms.FIRST) * 2
+        rom.banks[where][place:place + 2] = start.to_bytes(2, "little")
     # In each frame, before the doors (patches/doors.py has a stub there)
     _stub(rom, 0x02, STUB, """
         ldh  a, [$%04X]         ; hOwnMap
         and  a
         jp   z, $%04X
+        call $27D0              ; EnableSRAM
+        ld   a, [$%04X]         ; R_BANK: is it one?
+        sub  $%02X
+        cp   $%02X
+        jp   nc, $%04X
         call far
         ldh  a, [$FFD7]
         and  a
@@ -2440,9 +2638,9 @@ def addRules(rom):
         ld   a, $02
         push af
         ld   hl, $4000
-        ld   a, $%02X
+        ld   a, [$%04X]
         jp   $3FF5
-    """ % (ownrooms.HRAM, STUB_ADDR, STUB_ADDR, BANK))
+    """ % (ownrooms.HRAM, STUB_ADDR, STATE + 0x5F, BANK, banks.ROOM_RULES_END - BANK, STUB_ADDR, STUB_ADDR, STATE + 0x5F))
     rom.patch(0x02, 0x1D4F, ASM("call $%04X" % STUB_ADDR), ASM("call $%04X" % STUB))
     # The pictures: tileset $2F is in this bank (00:062F, 00:2F60)
     assert not any(rom.banks[0][TILE_STUB:TILE_STUB + 15]), "bank 0 in use"

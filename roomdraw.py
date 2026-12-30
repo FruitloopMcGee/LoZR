@@ -32,15 +32,23 @@ MARK, BUTTON, PRESSED, LEVER, PULLED = 0x02, 0x55, 0xD7, 0xC3, 0xC4  # (objects 
 # Tiles to step on once, lamps that turn each other on and off, pads that flash in an order (each dark, then lit), ice, a switch for the sword
 # (and hit), a stone with a text, a floor that comes and goes
 STEP, STEPPED, LAMP, LAMP_LIT, PAD, PAD_LIT, ICE, SWITCH, SWITCHED, STONE, RAFT = range(0xEB, 0xF6)
+# A gem to take, one that lies on ice, floor that looks like a pit and a pit that looks like floor
+GEM, ICE_GEM, HIDDEN_FLOOR, HIDDEN_PIT = 0xD5, 0xD6, 0x66, 0xD8
+MOST_GEMS, GEM_DRAWER = 12, 0x8C                 # (an entity of ours: it draws them all, patches/roomrules.py)
+GEM_PICTURE = """
+    ........ ...33... ..3003.. .300113. .300113. .301113. .301113. .301123.
+    .301123. .301123. .301123. .301123. .311223. ..3223.. ...33... ........
+""".split()                                      # (for the maker. The game has the same)
+HANDLE = 0x69                                    # the game's handle to pull with the Power Bracelet: as an enemy, in the upper wall
 # A block that rolls as it is pushed, with a symbol on each two sides across from each other. Number: which one is on top (0-2), and which of the
 # two others faces us. And the squares that want a symbol on top
 DICE = {0xF6 + n: sides for n, sides in enumerate(((0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)))}
 TARGETS = (0xFC, 0xFD, 0xFE)
-LATER = {STEP: FLOOR, LAMP: FLOOR, PAD: FLOOR, ICE: FLOOR, SWITCH: BLOCK, STONE: BLOCK, **dict.fromkeys(DICE, BLOCK), **dict.fromkeys(TARGETS, FLOOR)}  # {what a room can have of them: what it is in the ROM}
+LATER = {STEP: FLOOR, LAMP: FLOOR, PAD: FLOOR, ICE: FLOOR, SWITCH: BLOCK, STONE: BLOCK, **dict.fromkeys(DICE, BLOCK), **dict.fromkeys(TARGETS, FLOOR), GEM: FLOOR, ICE_GEM: FLOOR, HIDDEN_FLOOR: PITS[0], HIDDEN_PIT: FLOOR}  # {what a room can have of them: what it is in the ROM}
 FILLER = 0xB1                                    # Turtle Rock's thing that turns pits and lava into floor. As an enemy, but it is none
-WALK = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, MARK, BUTTON, STEP, STEPPED, LAMP, PAD, RAFT, *TARGETS}
+WALK = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, MARK, BUTTON, STEP, STEPPED, LAMP, PAD, RAFT, *TARGETS, GEM, HIDDEN_FLOOR}
 FREE = (FLOOR, FLOOR_2, MARK, BUTTON, 0xFC, 0xFD, 0xFE)  # a block can go there (the last: TARGETS)
-GAPS = {*PITS, LAVA, SPIKES}      # (spikes can be walked on, but not for free)
+GAPS = {*PITS, LAVA, SPIKES, HIDDEN_PIT}      # (spikes can be walked on, but not for free)
 TILES = {OUTSIDE, *WALLS, *WALK, *GAPS, DEEP, POT, BLOCK, PUSH_BLOCK, CRACKED_BLOCK, CRYSTAL, STATUE, UNLIT, LIT, CHEST, LEVER, *LATER} - {STEPPED, RAFT}
 RULE_TILES = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, PITS[1], DEEP, LAVA, SPIKES, BLOCK, PUSH_BLOCK, POT, ICE}  # what a rule can put somewhere
 # Some tiles share a place in the video memory: a room can have those of one group. {group: its animated tiles}
@@ -100,6 +108,7 @@ ENEMIES = {
     0x17: ("Spark, turning right", None, ((0, 0, 0x5C, 0x00), (8, 0, 0x5C, 0x20),)),
     0x27: ("Spike Trap", None, ((0, 0, 0x50, 0x02), (8, 0, 0x50, 0x22),)),
     0x2A: ("Beamos", None, ((0, 0, 0x70, 0x03), (8, 0, 0x70, 0x23),)),
+    0x69: ("Pull handle", None, ((0, 0, 0x44, 0x01), (8, 0, 0x44, 0x21),)),
     0xB1: ("Floor filler", None, ((0, 0, 0x40, 0x02), (8, 0, 0x40, 0x22),)),
 }
 
@@ -167,6 +176,9 @@ class Drawing:
             raise Problem("The lever goes on a wall with floor below it", levers)
         if not self.exits:
             raise Problem("It needs an exit")
+        handles = [cell for enemy, cell in self.enemies if enemy == HANDLE and (cell > 9 or not {self.tiles[cell + 10], self.tiles[cell + 20]} <= WALK or cell in openings("N", self.exits.get("N", 20)))]
+        if handles:
+            raise Problem("A handle goes in the upper wall, with two squares of floor below it", handles)
         for side, at in self.exits.items():
             if at > (7 if side in "NS" else 5):
                 raise Problem("This is not a room")
@@ -185,6 +197,11 @@ class Drawing:
         for group, cells in groups.items():
             if self.look not in LOOKS.get(group, (self.look,)):
                 raise Problem("There is no %s with this look" % group, cells)
+        gems = [cell for cell, tile in enumerate(self.tiles) if tile in (GEM, ICE_GEM)]
+        if len(gems) > MOST_GEMS:
+            raise Problem("A room can have %d gems" % MOST_GEMS, gems[MOST_GEMS:])
+        if gems and len(self.enemies) >= MOST_ENEMIES:
+            raise Problem("With gems a room can have %d enemies" % (MOST_ENEMIES - 1), gems)
         rolling = [cell for cell, tile in enumerate(self.tiles) if tile in DICE or tile in TARGETS]
         if rolling and (CRYSTAL in self.tiles or "conveyor belts" in groups):
             raise Problem("A room can't have both rolling blocks and %s" % ("crystals" if CRYSTAL in self.tiles else "conveyor belts"), rolling)
@@ -214,8 +231,7 @@ class Drawing:
             if never is not None:
                 raise Problem("Rule %d can never happen" % (never + 1), self.rules[never].cells)
         for side in self.exits:
-            ways = [other for other in self.exits if other != side and other not in self.only_in and self.takes(side, other)]
-            if side in self.only_in and not ways:
+            if not any(self.takes(side, other) for other in self.exits if other not in self.only_in):
                 raise Problem("Who comes in there can't get out any more", openings(side, self.exits[side]))
         if len(self.exits) > 1 and not any(self.takes(one, other) for one in self.exits for other in self.exits if one != other and other not in self.only_in):
             raise Problem("There is no way from one exit to another")
@@ -230,6 +246,11 @@ class Drawing:
         """Is there floor behind the first square of this exit? (A bomb wall opens only that one)"""
         dx, dy = STEPS[side]
         return self.tiles[openings(side, self.exits[side])[0] - dx - dy * 10] in (*WALK, ICE)
+
+    def inRom(self):
+        """Its tiles as the ROM has them. (With hidden floor, no pit shows where it begins)"""
+        dark = HIDDEN_FLOOR in self.tiles
+        return [HIDDEN_CHEST if tile == CHEST and self.appears else PITS[0] if dark and tile in PITS else LATER.get(tile, tile) for tile in self.tiles]
 
     def allEnemies(self):
         """(enemy, cell), with those that rules bring"""
@@ -247,7 +268,7 @@ class Drawing:
         for enemy, cell in self.enemies:
             if enemy not in ENEMIES or cell >= 80:
                 raise Problem("This is not a room")
-            if self.tiles[cell] in WALLS or self.tiles[cell] in (OUTSIDE, CHEST, LEVER):
+            if (self.tiles[cell] in WALLS or self.tiles[cell] in (OUTSIDE, CHEST, LEVER)) != (enemy == HANDLE):
                 raise Problem("An enemy is in a wall", [cell])
         sheets(self.allEnemies())
         if self.trigger != "R" and any(enemy == FILLER for enemy, _ in self.enemies):
@@ -277,13 +298,18 @@ class Drawing:
             self.__ways[start] = self._flood(start)
         return self.__ways[start].get(end)
 
-    def _flood(self, start):
+    def _flood(self, start, everything=False):
         if self.trigger == "R":
             return self._play(start)
-        found = {}
-        for items in SETS:
+        found, tiles = {}, set(self.tiles)
+        gaps = bool(tiles & GAPS) or DEEP in tiles
+        matters = {item for item, there in ((FEATHER, gaps), (POWER_BRACELET, POT in tiles), (BOMB, CRACKED_BLOCK in tiles), (HOOKSHOT, gaps or bool(tiles & {ICE, ICE_GEM, *LEDGES})),
+                                            (FLIPPERS, DEEP in tiles), (PEGASUS_BOOTS, gaps or CRYSTAL in tiles)) if there}
+        for items in SETS if everything else [items for items in SETS if items <= matters]:
             seen = self._reach(start, items)
-            for end, there in (*((side, set(openings(side, at)) & seen) for side, at in self.exits.items()), ("chest", self.chest is not None and self.chest + 10 in seen),
+            after = self._after(seen, items) if self.shuts or self.appears else seen
+            out, chest = after if self.shuts else seen, after if self.appears else seen
+            for end, there in (*((side, set(openings(side, at)) & out) for side, at in self.exits.items()), ("chest", self.chest is not None and self.chest + 10 in chest),
                                ("solve", self.trigger and self._solves(seen))):
                 if there and not any(less <= items for less in found.get(end, ())):
                     found.setdefault(end, []).append(items)
@@ -319,6 +345,28 @@ class Drawing:
             found[end] = ways
         return found
 
+    def _after(self, seen, items):
+        """Where Link can get to once he did what the room asks for: not everywhere, if a ledge or ice took him there"""
+        beside = lambda cell, there: [cell + step for step in (1, -1, 10, -10) if cell + step in there]
+        find = lambda tile: [cell for cell, there in enumerate(self.tiles) if there == tile]
+        go, regions = lambda spot, tiles=self.tiles: self.reach(tiles, (spot,), items), []
+        if self.trigger == "S":
+            regions = [go(cell + 10) for cell in find(STATUE) if cell + 10 in seen]
+        elif self.trigger == "P":
+            for cell in find(PUSH_BLOCK):
+                for step in (1, -1, 10, -10):
+                    if cell - step in seen and self.tiles[cell + step] in WALK:
+                        now = list(self.tiles)
+                        now[cell], now[cell + step] = FLOOR, BLOCK
+                        regions.append(go(cell - step, now))
+        elif self.trigger == "T":
+            for one in find(UNLIT):
+                for there in {frozenset(go(spot)) for spot in beside(one, seen)}:
+                    regions += [go(spot) for two in find(UNLIT) if two != one for spot in beside(two, there)]
+        else:
+            return seen
+        return set().union(*regions)
+
     def _solves(self, seen):
         beside = lambda tile: [cell for cell, there in enumerate(self.tiles) if there == tile and any(cell + step in seen for step in (1, -1, 10, -10))]
         if self.trigger == "P":
@@ -347,8 +395,8 @@ class Drawing:
 
     def reach(self, tiles, cells, items):
         """The same from these cells, with these tiles. (Sets of cells are numbers here, with a bit for each: BITS. That is a lot faster)"""
-        if ICE in tiles:
-            return self._slide(tiles, cells, items)
+        if ICE in tiles or ICE_GEM in tiles:
+            return self._slide(tuple(ICE if tile == ICE_GEM else tile for tile in tiles), cells, items)
         doors = {cell for side, at in self.exits.items() for cell in openings(side, at)}
         opened = {tile for tile in (POT, CRACKED_BLOCK, CRYSTAL, DEEP) if self.opens(tile, items)}
         stands = gaps = 0
@@ -404,10 +452,24 @@ class Drawing:
             todo -= seen
         return seen
 
+    def passes(self, tiles, region, gem):
+        """Where Link can end up if he slides over this square, from any of these"""
+        tiles, ends = tuple(ICE if tile == ICE_GEM else tile for tile in tiles), set()
+        for cell in region:
+            for dx, dy in STEPS.values():
+                x, y, way = cell % 10 + dx, cell // 10 + dy, []
+                while 0 <= x < 10 and 0 <= y < 8 and tiles[x + y * 10] == ICE:
+                    way.append(x + y * 10)
+                    x, y = x + dx, y + dy
+                if gem in way:
+                    there = x + y * 10 if 0 <= x < 10 and 0 <= y < 8 else None
+                    ends.add(there if there in region and tiles[there] != ICE else way[-1] if way[-1] in region else None)
+        return sorted(ends - {None})
+
     @staticmethod
     def _pulls(tiles, doors, stands):
         """What the hookshot does: [(the cells he can shoot from, the one where that takes him)]"""
-        stops = {*WALLS, OUTSIDE, STATUE, UNLIT, LIT, LEVER, *HOOKED}
+        stops = {*WALLS, OUTSIDE, STATUE, UNLIT, LIT, LEVER, STONE, SWITCH, SWITCHED, *HOOKED}
         blocked = [cell not in doors and tile in stops for cell, tile in enumerate(tiles)]
         found = []
         for cell, tile in enumerate(tiles):
@@ -487,7 +549,7 @@ def requirement(sets, r, drawing=None):
         return False
     if frozenset() in sets:
         return None
-    names = {POWER_BRACELET: r.pot, roomrules.FIRE: r.fire}
+    names = {POWER_BRACELET: r.pot, roomrules.FIRE: r.fire, roomrules.PULL: POWER_BRACELET}  # (pots can go another way)
     if drawing and drawing.rules:
         for n, there in enumerate((drawing.enemies, *([(enemy, None) for enemy, _ in rule.enemies] for rule in drawing.rules))):
             names[roomrules.FIGHT + str(n)] = beating(there, r)

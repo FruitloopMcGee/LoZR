@@ -21,7 +21,7 @@ def drawRoom(r):
     while True:
         look, group = r.randint(1, 8), r.choice(("", "", "water", "lava", "conveyor belts", "spikes"))
         tiles = [roomdraw.OUTSIDE if n < 10 or n >= 70 or n % 10 in (0, 9) else roomdraw.FLOOR for n in range(80)]
-        pieces = [roomdraw.POT, roomdraw.BLOCK, roomdraw.PUSH_BLOCK, roomdraw.CRACKED_BLOCK, roomdraw.CRYSTAL, roomdraw.STATUE, roomdraw.UNLIT, roomdraw.LIT, roomdraw.FLOOR_2, roomdraw.CRUMBLES, roomdraw.ICE]
+        pieces = [roomdraw.POT, roomdraw.BLOCK, roomdraw.PUSH_BLOCK, roomdraw.CRACKED_BLOCK, roomdraw.CRYSTAL, roomdraw.STATUE, roomdraw.UNLIT, roomdraw.LIT, roomdraw.FLOOR_2, roomdraw.CRUMBLES, roomdraw.ICE, roomdraw.HIDDEN_FLOOR, roomdraw.HIDDEN_PIT]
         pieces += [tile for tile, of in roomdraw.GROUPS.items() if of == group]
         inside = [n for n in range(80) if tiles[n] == roomdraw.FLOOR]
         for _ in range(r.choice((0, 1, 2))):  # a row of something, from side to side
@@ -33,7 +33,7 @@ def drawRoom(r):
             tiles[r.choice(inside)] = roomdraw.CHEST
         rules, event = "", r.choice(("-", "R", "R", "R", "KD", "KC", "KDC", "PD", "PC", "TD", "TDC", "SD", "SC"))
         exits = ",".join(side + str(r.choice((4, 4, 4, 1, 6)) if side in "NS" else r.choice((3, 3, 3, 4))) + ("!" if r.random() < .15 else "") for side in r.sample("NESW", r.randint(1, 4)))
-        enemies = ",".join("%02X.%d" % (r.choice([enemy for enemy in roomdraw.ENEMIES if enemy != roomdraw.FILLER]), n) for n in r.sample(inside, r.choice((0, 1, 2, 4))))
+        enemies = ",".join("%02X.%d" % (r.choice([enemy for enemy in roomdraw.ENEMIES if enemy not in (roomdraw.FILLER, roomdraw.HANDLE)]), n) for n in r.sample(inside, r.choice((0, 1, 2, 4))))
         if r.random() < .3:
             top = [n for n in range(1, 9) if tiles[n + 10] in roomdraw.WALK]
             tiles[r.choice(top) if top else 0] = roomdraw.LEVER if top else roomdraw.OUTSIDE
@@ -61,11 +61,11 @@ def drawnRooms(rom):
         if own.drawing:
             drawing, there = roomdraw.Drawing(own.drawing), RoomEditor(rom, room)
             tiles = there.getTileArray()
-            for cell, tile in enumerate(drawing.tiles):
+            for cell, tile in enumerate(drawing.inRom()):
                 inside = 10 <= cell < 70 and cell % 10 not in (0, 9)
-                if (inside or tile == roomdraw.LEVER) and tiles[cell] != (roomdraw.HIDDEN_CHEST if tile == roomdraw.CHEST and drawing.appears else roomdraw.LATER.get(tile, tile)):
+                if (inside or tile == roomdraw.LEVER) and tiles[cell] != tile:
                     bad.append("%s: %02X at %d, not %02X" % (own.drawing[-30:], tiles[cell], cell, tile))
-            if len(there.entities) != len(drawing.enemies):
+            if len(there.entities) != len(drawing.enemies) + any(tile in (roomdraw.GEM, roomdraw.ICE_GEM) for tile in drawing.tiles):
                 bad.append("%s: %d enemies" % (own.drawing[-30:], len(there.entities)))
     return bad
 
@@ -75,11 +75,11 @@ def drawRules(r, tiles, inside, enemies):
     import roomdraw
     free, rules, doors, chest, texts, once = r.sample(inside, len(inside)), [], False, False, [], set("PWIVY")
     block = lambda: [(x, y) for x, y in ((r.randint(1, 6), r.randint(1, 4)),)][0]
-    looks = {"B": roomdraw.MARK, "T": roomdraw.UNLIT, "S": roomdraw.STATUE, "P": roomdraw.PAD, "W": roomdraw.STEP, "I": roomdraw.LAMP, "V": roomdraw.PITS[1], "X": roomdraw.SWITCH, "A": roomdraw.STONE}
+    looks = {"B": roomdraw.MARK, "T": roomdraw.UNLIT, "S": roomdraw.STATUE, "P": roomdraw.PAD, "W": roomdraw.STEP, "I": roomdraw.LAMP, "V": roomdraw.PITS[1], "X": roomdraw.SWITCH, "A": roomdraw.STONE, "J": roomdraw.GEM}
     if roomdraw.CRYSTAL in tiles:
         once |= {"Q"}  # (not both)
     for n in range(r.choice((1, 1, 2, 3, 4))):
-        when = r.choice("KBUUOTGSZHPWIVXAQQ" if "Q" not in once else "KBUUOTGSZHPWIVXA")
+        when = r.choice(("KBUUOTGSZHPWIVXANJJ" + "QQ" * ("Q" not in once)))
         if when in "PWIV":
             if when not in once:
                 continue
@@ -98,17 +98,23 @@ def drawRules(r, tiles, inside, enemies):
                 enemies.append("B1.%d" % beside[0])
                 free.remove(beside[0])
                 tiles[beside[0]] = roomdraw.FLOOR
+        elif when == "N":
+            cells = [n for n in r.sample(range(1, 9), 2) if tiles[n + 10] == tiles[n + 20] == roomdraw.FLOOR]
+            if not cells or any(entry.startswith("69.") for entry in enemies):
+                continue
+            enemies += ["69.%d" % cell for cell in cells]
+            free = [cell for cell in free if cell - 10 not in cells and cell - 20 not in cells]
         else:
-            cells = [free.pop() for _ in range({"K": 0, "Z": 0, "S": 1, "A": 1, "O": r.randint(2, 4), "P": r.randint(2, 6), "H": r.randint(2, 3)}.get(when, r.randint(1, 2 if when == "Q" else 3)))]
-        for cell in cells:
-            tiles[cell] = r.choice(roomdraw.TARGETS) if when == "Q" else looks.get(when, r.choice((roomdraw.POT, roomdraw.CRACKED_BLOCK)) if when == "G" else roomdraw.BUTTON)
+            cells = [free.pop() for _ in range({"K": 0, "Z": 0, "S": 1, "A": 1, "O": r.randint(2, 4), "P": r.randint(2, 6), "H": r.randint(2, 3), "J": r.randint(2, 5)}.get(when, r.randint(1, 2 if when == "Q" else 3)))]
+        for cell in cells if when != "N" else ():
+            tiles[cell] = roomdraw.ICE_GEM if when == "J" and tiles[cell] == roomdraw.ICE else r.choice(roomdraw.TARGETS) if when == "Q" else looks.get(when, r.choice((roomdraw.POT, roomdraw.CRACKED_BLOCK)) if when == "G" else roomdraw.BUTTON)
         for _ in cells[when == "H":] if when in "BHQ" else ():
             tiles[free.pop()] = r.choice(list(roomdraw.DICE)) if when == "Q" else roomdraw.PUSH_BLOCK
         does = []
         if r.random() < .3:
             does.append("F%02X.%s" % (r.choice((0x0D, 0x0D, 0xAE, 0xA6, 0xA7, roomdraw.ICE)), ".".join("%02d" % free.pop() for _ in range(r.randint(1, 3)))))
         if r.random() < .2:
-            does.append("E%02X.%02d" % (r.choice([enemy for enemy in roomdraw.ENEMIES if enemy != roomdraw.FILLER]), free.pop()))
+            does.append("E%02X.%02d" % (r.choice([enemy for enemy in roomdraw.ENEMIES if enemy not in (roomdraw.FILLER, roomdraw.HANDLE)]), free.pop()))
         if when == "A" or r.random() < .1:
             texts.append(r.choice(("Hit both, hero!", "Beware.", "It's a secret to everybody. Isn't it?")))
             does.append("M%d" % len(texts))
@@ -126,7 +132,7 @@ def drawRules(r, tiles, inside, enemies):
         if not doors and r.random() < .5 or not does:
             doors = does.append("D") is None
         after = "@%d" % r.randint(1, len(rules)) + ("~%d" % r.choice((5, 10, 30)) if when in "UXO" and r.random() < .3 else "") if rules and r.random() < .5 else ""
-        rules.append("%s%s%s>%s" % (when, ".".join("%02d" % cell for cell in cells), after, "+".join(does)))
+        rules.append("%s%s%s%s>%s" % (when, ".".join("%02d" % cell for cell in cells), "!" * (len(rules) > 0 and r.random() < .2), after, "+".join(does)))
     return ",".join(rules) + ("/" + "|".join(texts) if texts else "")
 
 

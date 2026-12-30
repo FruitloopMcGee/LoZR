@@ -388,7 +388,7 @@ def _kit():
 
 
 TILE_ORDER = (*range(0x21, 0x2D), 0x03, *range(0x35, 0x3D), 0x43, 0x44, 0x8C, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0F, 0xDF, 0x01, 0xAE, 0xAF, 0xB0, 0x0E, 0x1B, 0x06, 0xD4, 0xCF, 0xD0,
-              0xD1, 0xD2, 0x20, 0xA6, 0xA7, 0xA9, 0x4F, 0xC0, 0xAB, 0xAC, 0xA0, 0x02, 0x55, 0xC3, 0xEB, 0xED, 0xEF, 0xF1, 0xF2, 0xF4, *range(0xF6, 0xFF))  # what the room builder shows: roomdraw.TILES, and exits
+              0xD1, 0xD2, 0x20, 0xA6, 0xA7, 0xA9, 0x4F, 0xC0, 0xAB, 0xAC, 0xA0, 0x02, 0x55, 0xC3, 0xEB, 0xED, 0xEF, 0xF1, 0xF2, 0xF4, *range(0xF6, 0xFF), 0xD5, 0xD6, 0x66, 0xD8)  # what the room builder shows: roomdraw.TILES, and exits
 ENEMY_BOX = 40  # its pictures: the enemy's cell starts at 12, 12
 
 
@@ -416,6 +416,8 @@ def roomKit():
             for part in range(4):
                 number = objects[tile * 4 + part]
                 export.drawSubtile(sheet, n * 16 + part % 2 * 8, (look - 1) * 16 + part // 2 * 8, tiles[number], attributes[tile * 4 + part], info.palette_addr)
+            if tile in (roomdraw.GEM, roomdraw.ICE_GEM):
+                _drawGem(sheet, n * 16, (look - 1) * 16)
     enemies, pictures = [], PIL.Image.new("RGBA", (len(roomdraw.ENEMIES) * ENEMY_BOX, ENEMY_BOX))
     for n, (enemy, (name, requirement, sprites)) in enumerate(roomdraw.ENEMIES.items()):
         slots = {slot: max(values) for slot, values in roomdraw.spritesOf(enemy).items()}
@@ -435,6 +437,7 @@ def roomKit():
 
 def _drawnPicture(drawing):
     import doorrando
+    import roomdraw
     import patches.roomrules
     import PIL.Image
     from patches import doors
@@ -455,7 +458,20 @@ def _drawnPicture(drawing):
     for n, tile in enumerate(tiles):
         for part in range(4):
             export.drawSubtile(image, n % 10 * 16 + part % 2 * 8, n // 10 * 16 + part // 2 * 8, parts[objects[tile * 4 + part]], attributes[tile * 4 + part], info.palette_addr)
+        if tile in (roomdraw.GEM, roomdraw.ICE_GEM):
+            _drawGem(image, n % 10 * 16, n // 10 * 16)
     return image
+
+
+GEM_COLORS = {"0": (255, 255, 139), "1": (156, 123, 164), "2": (57, 24, 82), "3": (0, 0, 0)}
+
+
+def _drawGem(image, x, y):
+    import roomdraw
+    for row, line in enumerate(roomdraw.GEM_PICTURE):
+        for column, color in enumerate(line):
+            if color in GEM_COLORS:
+                image.putpixel((x + 4 + column, y + row), GEM_COLORS[color])
 
 
 def _drawingRom():
@@ -503,6 +519,8 @@ def _needName(item):
     import roomrules
     if item == roomrules.FIRE:
         return "%s or %s" % (_NAMES.get("MAGIC_POWDER", "powder"), _NAMES.get("MAGIC_ROD", "the Magic Rod"))
+    if item == roomrules.PULL:
+        return _NAMES.get("POWER_BRACELET", "the Power Bracelet")
     if item == "SWORD":
         return "a sword"
     if item.startswith(roomrules.FIGHT):
