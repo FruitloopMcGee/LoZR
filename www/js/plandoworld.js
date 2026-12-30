@@ -37,6 +37,7 @@ function worldChanged(d) {
     const r = d.result || {error: "Something went wrong: " + d.message};
     if (r.error) {
         W.refused = r.error;
+        B.bad = r.rooms || [];
         if (S.undoing) { S.history.push(S.undoing); S.undoing = null; }
         return draw();
     }
@@ -63,6 +64,8 @@ const line = (attribute, name, small, chosen, now, picture) => `<button class="r
 function worldTab() {
     if (W.page === "entrances") return entrancePage();
     if (W.page === "doors") return doorPage();
+    if (W.page === "build") return buildPage();
+    if (W.page === "kit") return kitPage();
     if (W.page === "bingo") return bingoPage();
     if (W.page === "hints") return hintPage();
     const c = D.choices;
@@ -77,7 +80,7 @@ function worldTab() {
         return line(`data-miniboss="${b.id}"`, b.name, "", chosen && named(c.minibossList, chosen), b.now && named(c.minibossList, b.now));
     }).join("");
     if (c.entrances.length) html += section("entrances", "Entrances", howMany("entrances"), c.entrances.length);
-    if (c.doorDungeons.length) html += section("doors", "Dungeon doors", howMany("doors") + howMany("shut") + howMany("mix") + howMany("vanilla"), "");
+    if (c.doorDungeons.length) html += section("doors", "Dungeon doors", howMany("doors") + howMany("shut") + howMany("mix") + howMany("vanilla") + c.built.length, "");
     if (c.goals.length) html += section("bingo", "Bingo board", howMany("bingo"), 25);
     if (c.hints.length) html += section("hints", "Hint texts", howMany("hints"), c.hints.length);
     if (c.prices.length) html += section("prices", "Prices", howMany("prices"), c.prices.length);
@@ -148,7 +151,9 @@ function doorPage() {
             `<button data-shut="${value}" class="${(now || "") === value ? "on" : ""}">${text}</button>`).join("") + "</div>";
     } else html += `<p class="note">Tap a circle on the map to choose what that doorway is, or a square to choose if that room shuts (!) until you beat the enemies, or stays open (&ndash;).</p>`;
     if (c.keys) html += `<p class="note">${esc(D.dungeons[n])} takes ${map.locks} small key${map.locks === 1 ? "" : "s"} like this${map.blocks ? ` (${map.blocks} for key blocks)` : ""}. The randomizer hides them, or you place them under Places.</p>`;
-    if (mixed) html += `<div class="mix">${c.mixAlone ? `<button data-mix="D${n}">Mix this dungeon again</button>` : ""}<button data-mix="ALL">Mix all again</button></div><p class="hint">Mixing resets all edits and placements made in the dungeons it mixes.</p>`;
+    const own = c.built.includes(n);
+    if (mixed && c.canBuild) html += `<div class="mix"><button data-startbuild="1">${own ? "Change your build" : "Build this dungeon yourself"}</button>${own ? `<button data-takebuild="1">Take it off</button>` : ""}</div>`;
+    if (mixed) html += `<div class="mix">${c.mixAlone && !own ? `<button data-mix="D${n}">Mix this dungeon again</button>` : ""}<button data-mix="ALL">Mix all again</button></div><p class="hint">Mixing resets all edits and placements made in the dungeons it mixes. A dungeon you built stays.</p>`;
     return html;
 }
 
@@ -156,6 +161,7 @@ function doorPage() {
 function worldSheet() {
     const c = D.choices, find = S.find.trim().toLowerCase(), [name, id] = W.pick;
     if (name === "save") return `<button class="any" data-save="open"><b>Plan</b><br>A text file. You can open it here again.</button><button class="any" data-save="secret"${S.state && S.state.refuse ? " disabled" : ""}><b>Secret plan</b><br>For a friend. They can make the seed with it, but the app does not show them what is where.</button>`;
+    if (name === "fill") return `<p class="warning">The maker goes on from the rooms you placed. Undo and try again if you don't like it.</p>` + [[18, "Small", "about 18 rooms"], [32, "Medium", "about 32 rooms"], [50, "Big", "about 50 rooms"]].map(([size, text, about]) => `<button class="any" data-fill="${size}"><b>${text}</b>, ${about}</button>`).join("");
     if (name === "add") {
         const list = D.items.filter((item) => !inSeed(item) && (!find || item.name.toLowerCase().includes(find)));
         return `<div class="grid">` + list.map((item) => `<button data-more="${item.id}">${pic(item.id)}${esc(item.name)}</button>`).join("") + "</div>";
@@ -188,6 +194,7 @@ function worldSheet() {
 function worldTitle() {
     const [name, id] = W.pick, c = D.choices;
     if (name === "save") return ["Save", ""];
+    if (name === "fill") return ["Fill in the rest", ""];
     if (name === "add") return ["Add an item", "It takes the place of some junk"];
     if (name === "bingo") return ["Square " + id, "Row " + Math.ceil(id / 5) + ", column " + ((id - 1) % 5 + 1)];
     if (name === "prices" || name === "caves" || name === "hints") { const x = c[name].find((y) => y.id === id); return [x.name, x.area || ""]; }
@@ -207,6 +214,7 @@ function choose(value) {
 // ---- Taps. true: it was for this tab
 function worldTap(d) {
     W.wrong = "";
+    if (builderTap(d)) return true;
     if (d.answer === "list") W.ask.open = !W.ask.open;
     else if (d.answer) { const go = W.ask.go; W.ask = null; if (d.answer === "yes") go(); }
     else if (d.section) {
@@ -247,6 +255,7 @@ function worldTap(d) {
         if ((d.vanilla === "YES") === !D.choices.changing.includes(W.dungeon)) return true;
         const next = withChoice("vanilla", "D" + W.dungeon, d.vanilla), name = D.dungeons[W.dungeon];
         if (D.choices.crossedOn) next.mix = next.mix && next.mix.ALL ? {ALL: next.mix.ALL} : {};
+        for (const room of Object.keys(next.rooms || {})) if (room[1] === String(W.dungeon)) delete next.rooms[room];
         const mixes = D.choices.crossedOn, title = d.vanilla === "YES" ? `Make ${name} vanilla?` : mixes ? `Mix ${name} too?` : `Random doors in ${name}?`;
         careful(next, mixes ? mixed(W.dungeon) : [W.dungeon], mixes, title, mixes ? "This mixes all dungeons again. It will reset all edits and placements made in the mixed dungeons." :
             "This will reset all doors you chose here.", d.vanilla === "YES" ? "Make it vanilla" : "Change it");
@@ -263,7 +272,7 @@ function worldTap(d) {
 }
 // A change that gives dungeons other rooms or doors: all edits there come off the plan. Asks first, if there are any.
 // dungeons: which. items: what is placed there, too (else only the doors)
-function careful(next, dungeons, withItems, title, text, yes) {
+function careful(next, dungeons, withItems, title, text, yes, then) {
     const lost = {}, add = (n, line) => (lost[n] = lost[n] || []).push(line), chosen = some("doors"), taken = [];
     for (const id of Object.keys(chosen)) {
         const [n, where] = D.choices.ways[id] || [W.dungeon, "doorway"];
@@ -280,11 +289,11 @@ function careful(next, dungeons, withItems, title, text, yes) {
         add(c.dungeon, `${items[plan.items[c.id]].dungeon === c.dungeon ? items[plan.items[c.id]].name : fullName(plan.items[c.id])} at ${c.name}`);
     }
     for (const name of Object.keys(some("mix"))) if (name !== "ALL" && !(next.mix || {})[name]) add(+name[1], "Your own mix of its rooms");
-    const go = () => change(next, () => { W.door = W.room = null; for (const id of taken) delete plan.items[id]; });
+    const go = () => change(next, () => { if (then) then(); W.door = W.room = null; for (const id of taken) delete plan.items[id]; });
     if (!Object.keys(lost).length) return go();
     W.ask = {title: title, text: text, lost: lost, yes: yes, go: go, open: false};
 }
-const mixed = (...more) => [...D.choices.crossed, ...more];
+const mixed = (...more) => [...D.choices.crossed.filter((n) => !D.choices.built.includes(n)), ...more];  // (those that a mix changes)
 function askSheet() {
     const a = W.ask, order = Object.keys(a.lost).map(Number).sort((x, y) => (x || 9) - (y || 9)), n = order.reduce((sum, d) => sum + a.lost[d].length, 0);
     return `<div role="alertdialog" aria-label="${esc(a.title)}"><div class="head"><div><h2>${esc(a.title)}</h2></div></div><div class="pick"><p class="warning">${esc(a.text)}</p>

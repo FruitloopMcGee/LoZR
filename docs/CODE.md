@@ -15,7 +15,7 @@ picked          bosses, pots...     which item    there are       where they fit
 - `generator.py` calls every patch. The order matters, and notes there say where.
 - `main.py` is the command line. The web page, the Android app and the PC app all run the same Python code.
 - `spoilerLog.py` and `trackerData.py` read everything back from the finished ROM.
-- `plandoMaker.py` tells the plando maker (`www/plando.html`) which places and items there are, and whether a plan can be won. `plan.py` reads the plan file. `planworld.py` applies what a plan chooses about the world (bosses, entrances, dungeon doors, prices, hint texts...) while it is rolled.
+- `plandoMaker.py` tells the plando maker (`www/plando.html`) which places and items there are, and whether a plan can be won. `plan.py` reads the plan file. `planworld.py` applies what a plan chooses about the world (bosses, entrances, dungeon doors, built dungeons, prices, hint texts...) while it is rolled.
 
 ## Folders
 

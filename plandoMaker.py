@@ -91,7 +91,7 @@ def openWorld(short, seed, rom_filename, world="{}"):
                 for some in ("doors", "shut"):
                     world[some] = {name: kind for name, kind in world.get(some, {}).items() if name not in e.gone}
                 continue
-            name = next((name for name in ("shut", "doors", "mix", "vanilla", "entrances", "caves", "bingo", "prices", "hints", "pool", "minibosses", "bosses") if world.get(name)), None)
+            name = next((name for name in ("shut", "doors", "rooms", "mix", "vanilla", "entrances", "caves", "bingo", "prices", "hints", "pool", "minibosses", "bosses") if world.get(name)), None)
             if name is None:
                 break
             lost.append(name)
@@ -122,7 +122,7 @@ def changeWorld(world):
             return json.dumps({"error": "%s could not be reached any more" % lost})
         maker = other
     except (Error, RuntimeError, ValueError, AssertionError) as e:
-        return json.dumps({"error": str(e) if isinstance(e, ChoiceError) else "That does not work with these settings"})
+        return json.dumps({"error": str(e) if isinstance(e, ChoiceError) else "That does not work with these settings", "rooms": ["%03X" % room for room in getattr(e, "rooms", ())]})
     return json.dumps(_places(maker))
 
 
@@ -226,6 +226,7 @@ def _choices(maker):
         "crossed": sorted(setup.doors.links) if setup.doors else [],
         "changing": sorted(setup.doors.kinds) if setup.doors else [],
         "doorsRandom": bool(settings.doorrando), "crossedOn": bool(settings.crossdoors), "mixAlone": settings.crossdoors == "contained",
+        "canBuild": settings.crossdoors == "contained" and not settings.dungeonfloors, "built": sorted({int(name[1]) for name in maker.choices.rooms}),
         "shutRooms": _shutRooms(setup.doors, there, bool(settings.doorrando)) if has_doors else {},
         **_moreChoices(settings, setup),
         "keys": settings.dungeon_keys != "removed", "bossDoor": settings.nightmare_keys != "removed",
@@ -330,6 +331,77 @@ def _doorwayPlaces(dungeons):
             for room, (x, y) in here.items():
                 result["D%d-%03X" % (number, room)] = [number, "%s room" % words(x + .5, y + .5, width, height) + end]
     return result
+
+
+def _leads(maker):
+    """(the picker's logic of the mixed dungeons, which they are)"""
+    import logic.doors
+    setup = maker.made.world_setup
+    dungeons = tuple(sorted(setup.doors.links))
+    return logic.doors.keysFit(maker.settings, setup), dungeons
+
+
+def kit():
+    """The dungeon builder's rooms, as JSON: pieces (rooms that stay together) with their doorways ({side: its place there}), how many
+    stairs, places for any item and key blocks they have, and a picture with all rooms, 80x64 each, cols in a row, in this order"""
+    import crossed
+    import mapexport
+    import PIL.Image
+    from checkMetadata import checkMetadataTable
+    fits, dungeons = _leads(maker)
+    leads, p = fits.leads(dungeons), crossed.pieces(dungeons, True)
+    ends, names = [end[1] for end in p.ends], {}
+    for check, metadata in checkMetadataTable.items():
+        if check.startswith("0x") and "-" not in check:
+            names.setdefault(int(check[2:5], 16), []).append(metadata.name)
+    pieces, order = [], []
+    for block, rooms in enumerate(p.blocks):
+        if block in p.dealt:
+            continue
+        part, order = p.part[block], order + list(rooms)
+        pieces.append({
+            "id": "%03X" % next(iter(rooms)), "home": p.home[next(iter(rooms))], "rooms": [["%03X" % room, *place, p.doors[room]] for room, place in rooms.items()],
+            "stairs": sum(ends.count(room) for room in rooms), "spot": p.by_stairs[block], "stays": p.fixed.get(part), "entrance": any(room in p.entrances for room in rooms),
+            "part": part if sum(other not in p.dealt for other in p.parts[part]) > 1 else None, "free": sum(leads.free_in.get(room, 0) for room in rooms),
+            "locks": sum(room in p.lock_rooms for room in rooms), "names": [name for room in rooms for name in names.get(room, ())]})
+    export, cols = mapexport.MapExport(_rom(maker.rom_filename), entities=False), 20
+    sheet = PIL.Image.new("RGB", (cols * 80, -(-len(order) // cols) * 64))
+    for n, room in enumerate(order):
+        sheet.paste(export.buildRoom(room).resize((80, 64), PIL.Image.BOX), (n % cols * 80, n // cols * 64))
+    data = io.BytesIO()
+    sheet.save(data, "PNG")
+    return json.dumps({"pieces": pieces, "order": ["%03X" % room for room in order], "cols": cols, "sheet": base64.b64encode(data.getvalue()).decode(),
+                       "own": leads.others, "keys": "dungeon_keys" in leads.stay})
+
+
+def _cells(cells, number):
+    import crossed
+    p = crossed.pieces(tuple(sorted(maker.made.world_setup.doors.links)), True)
+    return {"D%d-%d%d" % (number, x, y): "%03X" % room for (x, y), room in cells.items() if p.block[room] not in p.dealt}
+
+
+def dungeonRooms(number):
+    """Where a mixed dungeon has its rooms now, as Room lines in a plan: {"D2-37": "136"}"""
+    layout = maker.made.world_setup.doors.layouts[number][:64]
+    return json.dumps({"cells": _cells({(n % 8, n // 8): room for n, room in enumerate(layout) if room}, number)})
+
+
+def fillDungeon(number, rooms, size):
+    """Goes on from these rooms, to about size rooms: {"cells"} as dungeonRooms, or {"error"}"""
+    import doorrando
+    fits, dungeons = _leads(maker)
+    choices = planworld.Choices(maker.seed, {"rooms": {**{name: room for name, room in maker.choices.rooms.items() if name[1] != str(number)}, **json.loads(rooms)}})
+    vanilla = [dungeon for dungeon in range(9) if dungeon not in dungeons]
+    try:
+        builds = {}
+        for name, room in choices.rooms.items():
+            import crossed
+            builds.setdefault(int(name[1]), crossed.Build({}, name[1] != str(number), size if name[1] == str(number) else None)).cells[int(name[3]), int(name[4])] = int(room, 16)
+        doorrando.checkBuilds(builds, dungeons)
+        doors = doorrando.pick(random.Random(), maker.settings, [dungeon for dungeon in dungeons if dungeon not in vanilla], fits, builds)
+    except (Error, RuntimeError, ValueError, AssertionError) as e:
+        return json.dumps({"error": str(e) if isinstance(e, ChoiceError) else "The maker found no way to go on from these rooms", "rooms": ["%03X" % room for room in getattr(e, "rooms", ())]})
+    return json.dumps({"cells": _cells(next(plan for plan in doors.plans if plan.number == number).cells, number)})
 
 
 def dungeonMap(number):

@@ -323,7 +323,8 @@ class WorldSetup:
             # (in a chain only its own: a generated dungeon can be in the rooms of one that is not in the chain)
             dungeons = range(9) if self.dungeon_chain is None else [dungeon for dungeon in self.dungeon_chain if isinstance(dungeon, int)]
             if doors_change:
-                self.doors = doorrando.pick(choices.doorRnd(rnd) if choices else rnd, settings, [dungeon for dungeon in dungeons if dungeon not in vanilla], fits)
+                self.doors = doorrando.pick(choices.doorRnd(rnd) if choices else rnd, settings, [dungeon for dungeon in dungeons if dungeon not in vanilla], fits,
+                                            choices.builds(settings, dungeons, vanilla) if choices else {})
             if choices:
                 choices.changeDoors(self, settings, dungeons, fits)
             if self.doors.rooms:

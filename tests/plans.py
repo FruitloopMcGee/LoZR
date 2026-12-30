@@ -17,10 +17,11 @@ from random_seeds import checksOf, lockedDoors, settingsFor, walkingProblems
 
 def pickWorld(r, world):
     """Random choices, one after the other, as on the World tab: {what the maker accepted}, how many it refused"""
+    import doorrando
     import plandoMaker
     chosen, refused, c = {}, 0, world["choices"]
     for _ in range(r.choice((0, 1, 3, 6, 10))):
-        name = r.choice(("bosses", "minibosses", "entrances", "doors", "doors", "mix", "vanilla", "shut", "prices", "caves", "bingo", "hints", "hints", "pool"))
+        name = r.choice(("bosses", "minibosses", "entrances", "doors", "doors", "mix", "vanilla", "shut", "prices", "caves", "bingo", "hints", "hints", "pool", "rooms"))
         if name == "bosses" and c["bosses"]:
             what, value = r.choice(c["bosses"])["id"], r.choice(c["bossList"])["id"]
         elif name == "minibosses" and c["minibosses"]:
@@ -30,6 +31,24 @@ def pickWorld(r, world):
         elif name == "doors" and c["doorDungeons"]:
             ways = [d["id"] for floor in json.loads(plandoMaker.dungeonMap(r.choice(c["doorDungeons"])))["floors"] for d in floor["doors"]]
             what, value = r.choice(ways), r.choice(("OPEN", "KEY", "BOMB", "NIGHTMARE"))
+        elif name == "rooms" and c["canBuild"] and c["crossed"] and not chosen.get("doors") and not chosen.get("shut") and not chosen.get("mix"):
+            number, now = r.choice(c["crossed"]), {}
+            if number not in c["built"]:
+                cells = json.loads(plandoMaker.dungeonRooms(number))["cells"]
+                entrance = "%03X" % doorrando.DUNGEONS[number].ENTRANCE
+                filled = json.loads(plandoMaker.fillDungeon(number, json.dumps({k: v for k, v in cells.items() if v == entrance}), r.choice((18, 32, 50))))
+                now = filled.get("cells", {})
+            if not now:
+                refused += 1
+                continue
+            answer = json.loads(plandoMaker.changeWorld(json.dumps({**chosen, "rooms": {**chosen.get("rooms", {}), **now}})))
+            if "error" in answer:
+                refused += 1
+                continue
+            chosen["rooms"] = {**chosen.get("rooms", {}), **now}
+            world.update(answer)
+            c = world["choices"]
+            continue
         elif name == "shut" and c["shutRooms"]:
             what, value = r.choice(sorted(c["shutRooms"])), r.choice(("YES", "NO"))
         elif name == "prices" and c["prices"]:
@@ -45,7 +64,7 @@ def pickWorld(r, world):
             what, value = r.choice([item["id"] for item in world["items"] if item["change"]]), r.choice((-2, -1, 1, 2))
         elif name == "mix" and c["crossed"] and not chosen.get("doors") and not chosen.get("shut"):
             what, value = "D%d" % r.choice(c["crossed"]) if c["mixAlone"] and r.random() < .7 else "ALL", r.randint(1, 5)
-        elif name == "vanilla" and (c["crossedOn"] or c["doorsRandom"]) and not chosen.get("doors") and not chosen.get("mix") and not chosen.get("shut"):
+        elif name == "vanilla" and not chosen.get("rooms") and (c["crossedOn"] or c["doorsRandom"]) and not chosen.get("doors") and not chosen.get("mix") and not chosen.get("shut"):
             what, value = "D%d" % r.choice(c["doorDungeons"]), r.choice(("YES", "NO"))
         else:
             continue
@@ -78,6 +97,9 @@ def worldInRom(chosen, there, made):
         bad.append("prices")
     if chosen.get("caves") and set(there.bomb_caves) != set(made.bomb_caves):
         bad.append("bombable caves")
+    for name, room in chosen.get("rooms", {}).items():
+        if there.doors.layouts[int(name[1])][int(name[3]) + int(name[4]) * 8] != int(room, 16):
+            bad.append("room %s" % name)
     if made.doors and (made.doors.layouts, made.doors.kinds) != (there.doors.layouts, there.doors.kinds):
         bad.append("other dungeons than in the maker")
     return bad
@@ -125,7 +147,7 @@ def test(number, args):
         answer = json.loads(plandoMaker.check(plan, len(spots) < 450))
     made = plandoMaker.maker.made.world_setup
     kinds = {"bosses": "Boss", "minibosses": "Miniboss", "vanilla": "Vanilla", "entrances": "Entrance", "mix": "Mix", "doors": "Door",
-             "shut": "Shut", "prices": "Price", "caves": "Cave", "bingo": "Bingo", "hints": "Hint", "pool": "Pool"}
+             "rooms": "Room", "shut": "Shut", "prices": "Price", "caves": "Cave", "bingo": "Bingo", "hints": "Hint", "pool": "Pool"}
     base = "test_plan%d" % number
     with open(base + ".txt", "w", encoding="utf-8") as f:
         f.write("Seed: %s\n" % world["seed"] + "".join("%s:%s: %s\n" % (kinds[name], *choice) for name, some in chosen.items() for choice in some.items()) + "".join("Location:%s: %s\n" % place for place in plan.items()))

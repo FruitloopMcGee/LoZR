@@ -9,6 +9,7 @@ A choice that does not fit raises ChoiceError. Lines in the plan file:
     Door:D2-123-124:KEY         (OPEN, KEY, BOMB, NIGHTMARE: a doorway by its two rooms, doorrando.DOORWAYS, and the dungeon they are in.
                                 With Crossed doors they can be elsewhere in another world. The choice was for that dungeon, so then it is gone)
     Mix:ALL:2, Mix:D3:1         (Crossed doors: other maps than the ones the seed rolled first)
+    Room:D2-37:136              (a dungeon that is built by hand: the room at x 3, y 7 of its map. All its rooms, but for the stairs' passages)
     Shut:D2-120:YES             (a room that shuts until its enemies are beaten: doorrando.KILL_ROOMS)
     Price:2A1-1:300, Price:TRACY:20
     Cave:moblin_cave:WALL       (or OPEN: patches/bombcaves.py)
@@ -76,7 +77,7 @@ class Choices:
             setattr(self, name, dict((data or {}).get(name) or {}))
 
     LINES = {"BOSS": "bosses", "MINIBOSS": "minibosses", "VANILLA": "vanilla", "ENTRANCE": "entrances", "DOOR": "doors", "MIX": "mix",
-             "SHUT": "shut", "PRICE": "prices", "CAVE": "caves", "BINGO": "bingo", "HINT": "hints"}
+             "ROOM": "rooms", "SHUT": "shut", "PRICE": "prices", "CAVE": "caves", "BINGO": "bingo", "HINT": "hints"}
 
     def readLine(self, entry_type, params):
         """A line of a plan file, in capitals. False: it is none of these"""
@@ -293,6 +294,24 @@ class Choices:
         result = set(vanilla)
         for name, value in self.vanilla.items():
             (result.add if value == "YES" else result.discard)(self._dungeon(name))
+        return result
+
+    def builds(self, settings, dungeons, vanilla):
+        """{dungeon: crossed.Build}"""
+        import crossed
+        import doorrando
+        result = {}
+        for name, room in self.rooms.items():
+            place = re.fullmatch(r"D([0-8])-([0-7])([0-7])", name)
+            if not place or not re.fullmatch(r"[0-3][0-9A-F]{2}", room):
+                raise ChoiceError("The plan has no room %s:%s" % (name, room))
+            result.setdefault(int(place[1]), crossed.Build({})).cells[int(place[2]), int(place[3])] = int(room, 16)
+        if result:
+            if settings.crossdoors != "contained" or settings.dungeonfloors:
+                raise ChoiceError("Building dungeons needs Crossed doors on Self-contained, and one floor")
+            if any(dungeon not in dungeons or dungeon in vanilla for dungeon in result):
+                raise ChoiceError("A dungeon that you built is not mixed")
+            doorrando.checkBuilds(result, sorted(dungeon for dungeon in dungeons if dungeon not in vanilla))
         return result
 
     def doorRnd(self, rnd):

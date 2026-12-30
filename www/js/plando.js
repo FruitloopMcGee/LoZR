@@ -31,6 +31,8 @@ function start() {
         else if (d.type === "plandoCheck") checked(d);
         else if (d.type === "plandoChange") worldChanged(d);
         else if (d.type === "plandoDungeon") dungeonMapped(d);
+        else if (d.type === "plandoKit") kitCame(d);
+        else if (d.type === "plandoRooms" || d.type === "plandoFill") roomsCame(d);
     };
     openWorld(bytes);
 }
@@ -97,6 +99,7 @@ function remember() {
     S.now = now; S.undoing = null;
 }
 function undo() {
+    if (builderUndo()) return;
     const last = S.history.pop();
     if (!last) return;
     const [old, world] = JSON.parse(last), back = () => { plan.items = old; plan.areas = {}; };
@@ -227,21 +230,21 @@ function placesFor(item) {
 }
 function draw() {
     if (!D) return;
-    const n = lozrPlan.count(plan), more = lozrPlan.choices(plan), state = $("#state"), r = S.state, entrances = S.tab === "world" && (W.page === "entrances" || W.page === "hints");
+    const n = lozrPlan.count(plan), more = lozrPlan.choices(plan), state = $("#state"), r = S.state, kit = S.tab === "world" && W.page === "kit", building = S.tab === "world" && W.page === "build", entrances = S.tab === "world" && (W.page === "entrances" || W.page === "hints");
     document.body.classList.toggle("wide", S.tab === "map");
     for (const b of document.querySelectorAll(".tabs button")) b.classList.toggle("on", b.dataset.tab === S.tab);
-    $("#searchbar").hidden = S.tab === "map" || S.tab === "world" && !entrances;
-    $("#find").placeholder = entrances ? W.page === "hints" ? "Find a statue or book" : "Find a door" : "Find a place or item";
-    $("#only").hidden = S.tab !== "places" && !entrances; $("#only").classList.toggle("on", entrances ? W.chosenOnly : S.only);
-    $("#only").textContent = entrances ? "Chosen" : "Placed";
+    $("#searchbar").hidden = S.tab === "map" || S.tab === "world" && !entrances && !kit;
+    $("#find").placeholder = kit ? "Find a room or its dungeon" : entrances ? W.page === "hints" ? "Find a statue or book" : "Find a door" : "Find a place or item";
+    $("#only").hidden = S.tab !== "places" && !entrances && !kit; $("#only").classList.toggle("on", entrances ? W.chosenOnly : S.only);
+    $("#only").textContent = kit ? B.byDungeon ? "By dungeon" : "By exits" : entrances ? "Chosen" : "Placed";
     document.body.classList.toggle("busy", W.busy);
     $("#body").innerHTML = S.tab === "places" ? places() : S.tab === "map" ? map() : S.tab === "world" ? worldTab() : itemList();
     const count = `${n} placed${more ? `, ${more} chosen` : `, ${D.checks.length - n} random`}`;
-    const say = W.busy ? ["", "Making the world", "One moment"] : W.refused ? ["warn", "That does not work", W.refused] : !n && !more ? ["", "Nothing placed yet", "Everything is random"] : !r ? ["", "Checking", count] : r.ok ? ["good", r.text || (S.thorough ? "This can be won" : "Looks good so far"), count] : ["warn", "This can't be won yet", r.text];
+    const say = W.busy ? ["", "Making the world", "One moment"] : W.refused ? ["warn", "That does not work", W.refused] : building || kit ? builderState() : !n && !more ? ["", "Nothing placed yet", "Everything is random"] : !r ? ["", "Checking", count] : r.ok ? ["good", r.text || (S.thorough ? "This can be won" : "Looks good so far"), count] : ["warn", "This can't be won yet", r.text];
     state.className = say[0]; state.innerHTML = `<b>${esc(say[1])}</b>${esc(say[2])}`;
     $("#make").disabled = !n && !more || !r || r.refuse || W.busy;
     $("#save").disabled = !n && !more;
-    $("#undo").disabled = !S.history.length || W.busy;
+    $("#undo").disabled = !(building ? B.history.length : S.history.length) || W.busy;
     sheet();
     askMap();
 }
@@ -265,7 +268,7 @@ document.addEventListener("click", (e) => {
     }
     else if (d.put) { plan.items[d.put] = S.item; S.item = null; S.find = ""; return changed(); }
     else if (d.take) { delete plan.items[d.take]; return changed(); }
-    else if (b.id === "only") { if (S.tab === "world") W.chosenOnly = !W.chosenOnly; else S.only = !S.only; }
+    else if (b.id === "only") { if (W.page === "kit") B.byDungeon = !B.byDungeon; else if (S.tab === "world") W.chosenOnly = !W.chosenOnly; else S.only = !S.only; }
     else if (b.id === "clear") { plan.items = {}; S.only = false; return changed(); }
     else if (b.id === "save") W.pick = ["save"];
     else if (b.id === "undo") return undo();
