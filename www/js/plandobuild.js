@@ -218,7 +218,7 @@ function kitPage() {
         `<div class="chips"><span>Must have</span>${[..."NESW"].map((s) => chip(`data-side="${s}"`, B.sides.has(s), ARROWS[s])).join("")}${chip(`data-stairs="1"`, B.stairs, "Stairs")}</div>` +
         (B.at && openExits(B.cells).has(B.at) ? `<div class="chips"><span>Show</span>${chip(`data-joins="1"`, B.joins, "That join")}${chip(`data-joins="0"`, !B.joins, "All that fit")}</div>` : "");
     html += yours();
-    if (copies) html += `<p class="hint kithint">Marked <b>copy</b>: you used this room already, and can have it again. A copy has the same walls and enemies, but nothing to find.</p>`;
+    if (copies) html += `<p class="hint kithint">Marked <b>copy</b>: you used this room already, and can have it again. A copy has the same walls and enemies, but nothing to find. Copies of your own rooms keep their chest.</p>`;
     for (const [name, g] of [...groups].sort((a, b) => a[1].order - b[1].order || a[0].localeCompare(b[0]))) {
         g.list.sort((a, b) => a[1] - b[1]);
         const all = B.open.has(name) || g.list.length <= FIRST_SHOWN, together = name === "Rooms that stay together";

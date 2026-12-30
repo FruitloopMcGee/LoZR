@@ -180,7 +180,7 @@ function roomChanged(before) {
 const snapshot = () => JSON.stringify(R.room);
 function askRoom() {
     clearTimeout(R.timer);
-    R.timer = setTimeout(() => { R.askedOf = codeOf(R.room); worker.postMessage({type: "plandoRoomCheck", room: R.askedOf, id: changes}); }, 200);
+    R.timer = setTimeout(() => { if (!R.room) return; R.askedOf = codeOf(R.room); worker.postMessage({type: "plandoRoomCheck", room: R.askedOf, id: changes}); }, 200);
 }
 function roomChecked(d) {
     if (W.page !== "draw" || !R.room || R.askedOf !== codeOf(R.room)) return;
