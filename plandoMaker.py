@@ -416,8 +416,7 @@ def roomKit():
             for part in range(4):
                 number = objects[tile * 4 + part]
                 export.drawSubtile(sheet, n * 16 + part % 2 * 8, (look - 1) * 16 + part // 2 * 8, tiles[number], attributes[tile * 4 + part], info.palette_addr)
-            if tile in (roomdraw.GEM, roomdraw.ICE_GEM):
-                _drawGem(sheet, n * 16, (look - 1) * 16)
+            _drawOurs(sheet, n * 16, (look - 1) * 16, tile)
     enemies, pictures = [], PIL.Image.new("RGBA", (len(roomdraw.ENEMIES) * ENEMY_BOX, ENEMY_BOX))
     for n, (enemy, (name, requirement, sprites)) in enumerate(roomdraw.ENEMIES.items()):
         slots = {slot: max(values) for slot, values in roomdraw.spritesOf(enemy).items()}
@@ -458,20 +457,22 @@ def _drawnPicture(drawing):
     for n, tile in enumerate(tiles):
         for part in range(4):
             export.drawSubtile(image, n % 10 * 16 + part % 2 * 8, n // 10 * 16 + part // 2 * 8, parts[objects[tile * 4 + part]], attributes[tile * 4 + part], info.palette_addr)
-        if tile in (roomdraw.GEM, roomdraw.ICE_GEM):
-            _drawGem(image, n % 10 * 16, n // 10 * 16)
+        _drawOurs(image, n % 10 * 16, n // 10 * 16, tile)
     return image
 
 
-GEM_COLORS = {"0": (255, 255, 139), "1": (156, 123, 164), "2": (57, 24, 82), "3": (0, 0, 0)}
+GEM_COLORS = (255, 255, 139), (156, 123, 164), (57, 24, 82), (0, 0, 0)
 
 
-def _drawGem(image, x, y):
+def _drawOurs(image, x, y, tile):
+    """What isn't in the game's tiles: ice, and the gem on top"""
     import roomdraw
-    for row, line in enumerate(roomdraw.GEM_PICTURE):
-        for column, color in enumerate(line):
-            if color in GEM_COLORS:
-                image.putpixel((x + 4 + column, y + row), GEM_COLORS[color])
+    for picture, left, colors, tiles in ((roomdraw.ICE_PICTURE, 0, [tuple(c * 8 | c >> 2 for c in color) for color in roomdraw.ICE_COLORS], (roomdraw.ICE, roomdraw.ICE_GEM)),
+                                         (roomdraw.GEM_PICTURE, 4, GEM_COLORS, (roomdraw.GEM, roomdraw.ICE_GEM))):
+        for row, line in enumerate(picture if tile in tiles else ()):
+            for column, color in enumerate(line):
+                if color != ".":
+                    image.putpixel((x + left + column, y + row), colors[int(color)])
 
 
 def _drawingRom():

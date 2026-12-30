@@ -175,7 +175,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     assembler.const("MONKEY_BANK", patches.monkey.MONKEY_BANK)
     spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor, settings.treecolor))
     assembler.const("SPOT_COLORS", 1 if logic.world_setup.pots and spot_colored else 0)  # patches/spotcolors.py
-    tile_colors = bool(settings.chestcolors or logic.world_setup.pots and spot_colored or settings.bosssouls)
+    tile_colors = bool(settings.chestcolors or logic.world_setup.pots and spot_colored or settings.bosssouls or patches.roomrules.wanted())
     patches.tilecolors.setConstants(tile_colors)
     assembler.const("GOAL_MIX", 1 if mix else 0)  # patches/bank3e.asm/goalmix.asm
     assembler.const("GOAL_MIX_INSTRUMENTS", int(settings.mix_instruments or 0) if mix else 0)
@@ -536,7 +536,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if logic.world_setup.pots and spot_colors:  # (after the chest colors: their palettes are taken)
         spot_plan = patches.spotcolors.spotColors(rom, spots, spot_colors, chest_entries)
     if tile_colors:
-        patches.tilecolors.addTileColors(rom, spots, spot_colors, chest_entries, patches.bossdoors.tileColors(world_setup.boss_mapping) if settings.bosssouls else {})
+        patches.tilecolors.addTileColors(rom, spots, spot_colors, chest_entries, *([patches.bossdoors.tileColors(world_setup.boss_mapping)] if settings.bosssouls else []), *([patches.roomrules.tileColors()] if patches.roomrules.wanted() else []))
     patches.trees.addTrees(rom, spots, bool(settings.freecamera))
     if settings.traps:
         patches.traps.addTraps(rom, settings)

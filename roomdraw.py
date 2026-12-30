@@ -39,6 +39,14 @@ GEM_PICTURE = """
     ........ ...33... ..3003.. .300113. .300113. .301113. .301113. .301123.
     .301123. .301123. .301123. .301123. .311223. ..3223.. ...33... ........
 """.split()                                      # (for the maker. The game has the same)
+# Ice: four tiles that go on in the next square, on every side. (patches/roomrules.py puts them where the game has space)
+ICE_PICTURE = """
+    1001221122223222 1012211222222222 0022122222222221 0122222222222210
+    1222222322221100 2222223222211111 2122222222111122 1222232221001221
+    2222322210012211 2222222210122112 2222222100221222 2222221001222222
+    2222110012222223 2221111122222232 2211112221222222 2100122112222322
+""".split()
+ICE_COLORS = (31, 31, 31), (23, 28, 31), (17, 24, 30), (11, 19, 28)
 HANDLE = 0x69                                    # the game's handle to pull with the Power Bracelet: as an enemy, in the upper wall
 # A block that rolls as it is pushed, with a symbol on each two sides across from each other. Number: which one is on top (0-2), and which of the
 # two others faces us. And the squares that want a symbol on top

@@ -11,7 +11,8 @@ from patches import banks, ownrooms
 BANK = banks.ROOM_RULES
 # In it: the code, the 4 tiles of each object, how solid each is, which bank each room's rules are in (0: none), where there, the rules, the pictures.
 # With more rules than fit, the next banks have all of that again, but for the rooms' banks and the pictures
-CODE, TILES, SOLID, ROOM_BANKS, DIRECTORY, DATA, PICTURES = 0x4000, 0x5400, 0x5800, 0x5A00, 0x5C00, 0x6000, 0x7F00
+CODE, TILES, SOLID, ROOM_BANKS, DIRECTORY, DATA, PICTURES = 0x4000, 0x5400, 0x5800, 0x5A00, 0x5C00, 0x6080, 0x7F00
+ICE_ITEMS = 0x6000                               # and the items' tiles, then the ice's (128 bytes, in the first bank)
 STATE = 0xBF00                                   # save memory: nothing else uses it. How it stands in the room Link is in
 STUB, TILE_STUB = 0x7E94, 0x0D36                 # free: bank 2, bank 0 (where patches/ownrooms.py made space)
 FOR_METATILES, PHYSICS = (0x08, 0x03B0), 0x0BD4  # by object: its 4 tiles, how solid it is
@@ -30,9 +31,6 @@ STEP_ART = """
 """
 LIT_ART = """
     33333333 32222222 32000000 32011111 32010000 32010000 32010000 32010000
-"""
-ICE_ART = """
-    00000001 00100000 01000010 00000100 00001000 10000000 00000100 00001000
 """
 SWITCH_ART = """
     11111333 11133222 11322211 13221110 13221100 32211100 32211111 32221111
@@ -56,6 +54,10 @@ DICE_ART = """
 """
 DICE_LIKE = 0xA7, 0xAA, 0x20            # the colors of each: as these objects
 FLIP_X, FLIP_Y = 0x20, 0x40
+# The ice is in the video memory's bank 1, behind what patches/bossdoors.py has there. The LoZR core gives it its colors
+# (patches/tilecolors.py). For others: the palette that comes next to it, by map
+ICE_TILES, ICE_PALETTES = (0x7C, 0x7D, 0x7E, 0x7F), (5, 4, 7, 7, 7, 7, 1, 7)
+ITEM_TILES = (0x2C, 0x07C0)                      # what 00:2C9A copies
 DICE_TILES = 0x00, 0x01, 0x02, 0x03, 0x0E, 0x0F
 QUARTER = (0, FLIP_X, FLIP_Y, FLIP_X | FLIP_Y)
 # {object: (its tiles, their flips, the object with the same colors, is it solid?)}
@@ -71,12 +73,12 @@ OBJECTS = {
     roomdraw.LAMP_LIT: ((0x09,) * 4, QUARTER, 0xAA, 0x00),
     roomdraw.PAD: ((0x08,) * 4, QUARTER, 0x0D, 0x00),
     roomdraw.PAD_LIT: ((0x09,) * 4, QUARTER, 0xAA, 0x00),
-    roomdraw.ICE: ((0x0A,) * 4, QUARTER, 0xA7, 0x00),
+    roomdraw.ICE: (ICE_TILES, (0,) * 4, 0xA7, 0x00),
     roomdraw.SWITCH: ((0x0B,) * 4, QUARTER, 0xA7, 0x01),
     roomdraw.SWITCHED: ((0x0B,) * 4, QUARTER, 0xAA, 0x01),
     roomdraw.STONE: ((0x0C, 0x0C, 0x0D, 0x0D), (0, FLIP_X, 0, FLIP_X), 0xA7, 0x01),
     roomdraw.GEM: ((0x10, 0x11, 0x12, 0x13), (0,) * 4, 0x0D, 0x00),
-    roomdraw.ICE_GEM: ((0x0A,) * 4, QUARTER, 0xA7, 0x00),
+    roomdraw.ICE_GEM: (ICE_TILES, (0,) * 4, 0xA7, 0x00),
     roomdraw.HIDDEN_FLOOR: ((0x7E,) * 4, (0,) * 4, 0x01, 0x00),
     roomdraw.HIDDEN_PIT: ((0x10, 0x11, 0x12, 0x13), (0,) * 4, 0x0D, 0x50),
     roomdraw.RAFT: ((0x04,) * 4, QUARTER, 0xA7, 0x00),
@@ -87,6 +89,7 @@ OBJECTS = {
 
 CODE_ASM = """
 BANK_SELF   := $%02X
+ICE_ITEMS   := $%04X
 TILES       := $%04X
 ROOM_BANKS  := $%04X
 DIRECTORY   := $%04X
@@ -162,7 +165,7 @@ OBJECTS     := $D711            ; wRoomObjects: rows are 16 apart
 ; A rule: 0 its length, 1 WHEN, 2 the bits of the rules it waits for, 3 where in it is what it does, 4 within how many seconds, 5 how many cells,
 ; 6 the cells (y, x: a digit each), for G also what is there at first. Then what it does: 1 D, 2 C, 3 L, 4 F (tile, how many, cells), 5 E,
 ; 6 Y (how many, each cell and what is under it), 7 M (the text's address), 8 R, 0: the end
-""" % (BANK, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
+""" % (BANK, ICE_ITEMS, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
        roomdraw.PAD, roomdraw.PAD_LIT, roomdraw.ICE, roomdraw.SWITCH, roomdraw.SWITCHED, roomdraw.STONE, roomdraw.RAFT,
        roomdraw.GEM, roomdraw.ICE_GEM, roomdraw.HIDDEN_FLOOR, roomdraw.HIDDEN_PIT, roomdraw.HANDLE,
        roomdraw.BLOCK, roomdraw.PUSH_BLOCK, roomdraw.LIT, roomdraw.FLOOR, roomdraw.CHEST, roomdraw.BUTTON, roomdraw.PRESSED, roomdraw.PULLED) + """
@@ -170,6 +173,7 @@ OBJECTS     := $D711            ; wRoomObjects: rows are 16 apart
     jp   Load                   ; +3
     jp   Gems                   ; +6
     jp   LoadHere               ; +9
+    jp   LoadIce                ; +12
 
 ; -> [hMultiPurpose0]: 1: the doors here are not for patches/doors.py
 Frame:
@@ -838,6 +842,22 @@ Underfoot:
     ld   a, $05                 ; WAVE_SFX_RUPEE
     ldh  [$FFF3], a
     jr   .show
+
+; A map's tiles load while the screen is off: the usual ones (00:2C9A), and the ice
+LoadIce:
+    ld   hl, ICE_ITEMS
+    ld   de, $DCC0              ; wAnimatedScrollingTilesStorage
+    ld   bc, $0040
+    call $2914                  ; CopyData
+    ld   a, $01
+    ldh  [$FF4F], a             ; rVBK
+    ld   hl, ICE_ITEMS + $40
+    ld   de, $97C0
+    ld   bc, $0040
+    call $2914
+    xor  a
+    ldh  [$FF4F], a
+    ret
 
 ; An entity of ours, in the room's corner: it draws a rupee on each square with a gem, in silver. (It moves as the room comes in)
 Gems:
@@ -2524,7 +2544,7 @@ def addObjects(rom):
     doors = {number for pair in bossdoors.NIGHTMARE_DOORS for number in pair}
     bank = rom.banks[BANK]
     pictures = bytes(rom.banks[0x2D][0x1000 + roomdraw.CRYSTAL_TILESET * 0x100:][:0x100])
-    ours = _picture(PRESSED_ART) + _picture(MARK_ART) + _picture(LEVER_ART) + _picture(STEP_ART) + _picture(LIT_ART) + _picture(ICE_ART) + _picture(SWITCH_ART) + _picture(STONE_ART)
+    ours = _picture(PRESSED_ART) + _picture(MARK_ART) + _picture(LEVER_ART) + _picture(STEP_ART) + _picture(LIT_ART) + bytes(16) + _picture(SWITCH_ART) + _picture(STONE_ART)
     bank[PICTURES - 0x4000:PICTURES - 0x4000 + 0x100] = pictures[:0x40] + ours + pictures[0x40 + len(ours):]
     dice, at = _picture(DICE_ART), PICTURES - 0x4000 - 0x100  # (tileset $2E: these in place of the crystal)
     bank[at:at + 0x100] = bank[PICTURES - 0x4000:PICTURES - 0x4000 + 0x100]
@@ -2541,7 +2561,33 @@ def addObjects(rom):
             info = RoomInfo(rom, ownrooms.SLOTS[2 if map_nr >= 6 else 1][0], map_nr, False)
             attributes, start = rom.banks[info.attribute_bank], info.attribute_addr & 0x3FFF
             likes = like if isinstance(like, tuple) else (like,) * 4
-            attributes[start + number * 4:start + number * 4 + 4] = bytes(attributes[start + one * 4 + n] & 0x07 | flip for n, (one, flip) in enumerate(zip(likes, flips)))
+            attributes[start + number * 4:start + number * 4 + 4] = bytes([ICE_PALETTES[map_nr] | bossdoors.MARK | bossdoors.VRAM1]) * 4 if tiles == ICE_TILES else \
+                bytes(attributes[start + one * 4 + n] & 0x07 | flip for n, (one, flip) in enumerate(zip(likes, flips)))
+
+
+def icePicture():
+    """Its four tiles"""
+    return b"".join(_picture(" ".join(row[x:x + 8] for row in roomdraw.ICE_PICTURE[y:y + 8])) for y in (0, 8) for x in (0, 8))
+
+
+def tileColors():
+    """For patches/tilecolors.py addTileColors: {map: {(tile, attributes): its colors}}"""
+    from patches import bossdoors
+    colors = tuple(r | g << 5 | b << 10 for r, g, b in roomdraw.ICE_COLORS)
+    return {number: {(tile, 0x80 | bossdoors.VRAM1): colors for tile in ICE_TILES} for number in range(8)}
+
+
+def _loadIce(rom):
+    """At 00:2C9A, or after what patches/bossdoors.py has there"""
+    bank, at = ITEM_TILES
+    data = rom.banks[bank][at:at + 0x40] + icePicture()
+    assert not any(rom.banks[BANK][ICE_ITEMS - 0x4000:ICE_ITEMS - 0x4000 + len(data)])
+    rom.banks[BANK][ICE_ITEMS - 0x4000:ICE_ITEMS - 0x4000 + len(data)] = data
+    call = ASM("ld a, $%02X\ncall $080C\ncall $%04X" % (BANK, CODE + 12))
+    if rom.banks[0][0x2C9A + 8:0x2C9A + 20] == bytes(12):
+        rom.patch(0x00, 0x2C9A + 8, "00" * 8, call)
+    else:
+        rom.patch(0x00, 0x2C9A, "3E0CCD0B0BEA002121C04711C0DC014000CD1429", call, fill_nop=True)
 
 
 def _setDrawer(rom):
@@ -2563,6 +2609,7 @@ def finish(rom):
     """Once no other patch changes what objects look like"""
     if not wanted():
         return
+    _loadIce(rom)
     tiles, bank, at = tileList(rom), rom.banks[banks.OBJECT_TILES], NEW_LIST - 0x4000
     for number in range(banks.ROOM_RULES, banks.ROOM_RULES_END):
         if any(rom.banks[number][:0x10]):
