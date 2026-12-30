@@ -994,6 +994,11 @@ NewTiles:
     ldh  a, [$FF94]         ; hWorldTileset (as 00:05EE)
     add  a, $50
     ld   h, a
+#IF ROOM_RULES
+    cp   $7F                ; (patches/roomrules.py PICTURES)
+    jr   nz, .copy
+    ld   b, $%(rules_bank)02X
+#ENDIF
     jr   .copy
 .color:
     ldh  a, [$FFF6]         ; (as 20:4616)
@@ -1237,7 +1242,7 @@ def addSlides(rom, maps, joints):
     pointers = lambda first, table: ", ".join("$%02X" % byte for byte in (first, *rom.banks[table[0]][table[1]:table[1] + 8]))
     color_rooms = rom.banks[COLOR_ROOMS[0]][COLOR_ROOMS[1]:COLOR_ROOMS[1] + 22 * 2]
     dungeons, ours = sorted(set(maps.values())), any(room >= ownrooms.FIRST for room in maps)
-    sources = {"dma": DMA_ADDR, "classes": CLASSES, "joints": JOINTS, "bank": BANK, "code": CODE,
+    sources = {"rules_bank": banks.ROOM_RULES, "dma": DMA_ADDR, "classes": CLASSES, "joints": JOINTS, "bank": BANK, "code": CODE,
                "own": OWN, "colors": COLORS, "color_rooms": ", ".join("$%02X" % byte for byte in color_rooms),
                "floors": pointers(COLOR_FLOOR, FLOORS), "walls": pointers(rom.banks[COLOR_WALLS[0]][COLOR_WALLS[1]], WALLS), "items": pointers(COLOR_ITEMS, ITEMS),
                **(OWN_JOINTS if ours else dict.fromkeys(OWN_JOINTS, "")),

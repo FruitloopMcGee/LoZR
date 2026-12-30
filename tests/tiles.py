@@ -127,6 +127,7 @@ class Graph:
         self.shutters = {(room, obj.x + step + obj.y * 10) if side in (patches.doors.TOP, patches.doors.BOTTOM) else (room, obj.x + (obj.y + step) * 10)
                          for room in self.fights for obj in RoomEditor(rom, room).objects for side in range(4) for step in (0, 1)
                          if obj.type_id == patches.doors.OBJECTS["shutter"] + side}  # their tiles
+        self.drawn = {}
         self.unshut = set()  # tiles of open doorways that don't shut, in rooms with a fight
         self._ways()
         self._simplify(self._switches())
@@ -233,6 +234,7 @@ class Graph:
             yield (room, HOOKSHOT[place]), Need(_items(("HOOKSHOT",)))
         if place in FEATHER:
             yield (room, FEATHER[place]), Need(_items(("FEATHER",)))
+        yield from self._rules(place)
         around = self._walk(place)
         if self.careful and room == CROSSROADS:
             if place in STRAIGHT:
@@ -248,6 +250,21 @@ class Graph:
             elif other[0] not in rooms.side:
                 yield other, need or self._toStepOn(other)
         yield from self._overGaps(place, around)
+
+    def _rules(self, place):
+        """Ways that the rules of a drawn room make (roomrules.py), from one exit to another"""
+        import roomdraw
+        import roomrules
+        room, tile = place
+        own = self.rooms.rom.own_rooms.get(room)
+        drawing = self.drawn.setdefault(room, roomdraw.Drawing(own.drawing) if own and own.drawing else None)
+        side = next((side for side, at in drawing.exits.items() if tile in roomdraw.openings(side, at)), None) if drawing and drawing.rules else None
+        name = lambda token: "MAGIC_POWDER" if token == roomrules.FIRE else "SWORD" if token.startswith(roomrules.FIGHT) else token
+        for end in drawing.exits if side else ():
+            ways = drawing.takes(side, end) if end not in drawing.only_in and end != side else None
+            if ways:
+                need = None if frozenset() in ways else Need(_items(*(tuple(map(name, way)) for way in ways)))
+                yield (room, roomdraw.openings(end, drawing.exits[end])[0]), need
 
     def _moldormsPit(self, place):
         room, tile = place

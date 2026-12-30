@@ -49,7 +49,7 @@ def _setDoor(rom, room, side, at, kind, other_opening=False, floor=()):
     here = [_edge(side, n) for n in range(length)]
     # what of the opening is not the door becomes wall
     solid = lambda n: tiles[here[n][0] + here[n][1] * 10] in WALL
-    beside = lambda n: tiles[here[n][0] + here[n][1] * 10] in BESIDE
+    beside = lambda n: tiles[here[n][0] + here[n][1] * 10] in BESIDE or tiles[here[n][0] + here[n][1] * 10] == 0xC3  # (roomdraw.py LEVER)
     corner = lambda n, which: other_opening and tiles[here[n][0] + here[n][1] * 10] == ENDS[side][which]
     first = last = at
     while first > 1 and not beside(first - 1) and not corner(first - 1, 1):

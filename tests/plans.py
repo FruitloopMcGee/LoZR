@@ -31,15 +31,63 @@ def drawRoom(r):
             tiles[n] = r.choice(pieces)
         if r.random() < .6:
             tiles[r.choice(inside)] = roomdraw.CHEST
-        event = r.choice(("-", "KD", "KC", "KDC", "PD", "PC", "TD", "TDC", "SD", "SC"))
+        rules, event = "", r.choice(("-", "R", "R", "R", "KD", "KC", "KDC", "PD", "PC", "TD", "TDC", "SD", "SC"))
         exits = ",".join(side + str(r.choice((4, 4, 4, 1, 6)) if side in "NS" else r.choice((3, 3, 3, 4))) + ("!" if r.random() < .15 else "") for side in r.sample("NESW", r.randint(1, 4)))
         enemies = ",".join("%02X.%d" % (r.choice(list(roomdraw.ENEMIES)), n) for n in r.sample(inside, r.choice((0, 1, 2, 4))))
-        text = "/".join((str(look), event, exits, bytes(tiles).hex().upper(), enemies, "ROOM %d" % r.randint(1, 999)))
+        if r.random() < .3:
+            top = [n for n in range(1, 9) if tiles[n + 10] in roomdraw.WALK]
+            tiles[r.choice(top) if top else 0] = roomdraw.LEVER if top else roomdraw.OUTSIDE
+        if event == "R":
+            rules = drawRules(r, tiles, inside)
+        text = "/".join((str(look), event, exits, bytes(tiles).hex().upper(), enemies, "ROOM %d" % r.randint(1, 999))) + ("/" + rules if rules else "")
         try:
             roomdraw.Drawing(text).check()
             return text
         except roomdraw.Problem:
             continue
+
+
+def drawnRooms(rom):
+    """Is everything in the rooms that somebody drew where they drew it?"""
+    import roomdraw
+    from roomEditor import RoomEditor
+    bad = []
+    for room, own in rom.own_rooms.items():
+        if own.drawing:
+            drawing, there = roomdraw.Drawing(own.drawing), RoomEditor(rom, room)
+            tiles = there.getTileArray()
+            for cell, tile in enumerate(drawing.tiles):
+                inside = 10 <= cell < 70 and cell % 10 not in (0, 9)
+                if (inside or tile == roomdraw.LEVER) and tiles[cell] != (roomdraw.HIDDEN_CHEST if tile == roomdraw.CHEST and drawing.appears else tile):
+                    bad.append("%s: %02X at %d, not %02X" % (own.drawing[-30:], tiles[cell], cell, tile))
+            if len(there.entities) != len(drawing.enemies):
+                bad.append("%s: %d enemies" % (own.drawing[-30:], len(there.entities)))
+    return bad
+
+
+def drawRules(r, tiles, inside):
+    """Random rules for these tiles, which get what the rules are about"""
+    import roomdraw
+    free, rules, doors, chest = r.sample(inside, len(inside)), [], False, False
+    for n in range(r.choice((1, 1, 2, 3, 4))):
+        when = r.choice("KBUUOTGS")
+        cells = [free.pop() for _ in range({"K": 0, "S": 1, "O": r.randint(2, 4)}.get(when, r.randint(1, 3)))]
+        for cell in cells:
+            tiles[cell] = {"B": roomdraw.MARK, "T": roomdraw.UNLIT, "G": r.choice((roomdraw.POT, roomdraw.CRACKED_BLOCK, roomdraw.CRYSTAL)), "S": roomdraw.STATUE}.get(when, roomdraw.BUTTON)
+        if when == "B":
+            for _ in cells:
+                tiles[free.pop()] = roomdraw.PUSH_BLOCK
+        does = []
+        if r.random() < .4:
+            does.append("F%02X.%s" % (r.choice((0x0D, 0x0D, 0xAE, 0xA6, 0xA7)), ".".join(map(str, (free.pop() for _ in range(r.randint(1, 3)))))))
+        if r.random() < .25:
+            does.append("E%02X.%d" % (r.choice(list(roomdraw.ENEMIES)), free.pop()))
+        if roomdraw.CHEST in tiles and not chest and r.random() < .5:
+            chest = does.append("C") is None
+        if not doors and r.random() < .5 or not does:
+            doors = does.append("D") is None
+        rules.append("%s%s%s>%s" % (when, ".".join("%02d" % cell for cell in cells), "@%d" % r.randint(1, n) if n and r.random() < .5 else "", "+".join(does)))
+    return ",".join(rules)
 
 
 def withCopies(r, cells, number):
@@ -226,6 +274,7 @@ def test(number, args):
             with open(base + ".gbc", "rb") as f:
                 rom = ROMWithTables(f)
             bad += lockedDoors(rom, log.logic.world_setup.doors, options)
+            bad += drawnRooms(rom)
             if made.doors.links:
                 bad += walkingProblems(checksOf(log.logic), log.logic.world_setup.doors, rom, options)
         if "no such location" in quiet.getvalue():

@@ -179,7 +179,9 @@ def follow(rom):
 
 def setConstants(doors):
     import assembler
+    import patches.roomrules
     assembler.const("OWN_ROOMS", 1 if any(room >= FIRST for layout in (doors.layouts.values() if doors else ()) for room in layout) else 0)
+    assembler.const("ROOM_RULES", 1 if patches.roomrules.wanted() else 0)
 
 
 CONSTANTS = """
@@ -205,8 +207,9 @@ REC_BANK    := $%04X
 REC_OBJECTS := $%04X            ; the address where its page has the address of the objects
 REC_LIST    := $%04X            ; the address of
 REC_ENTITIES := $%04X
+ROOM_RULES_BANK := $%02X
 """ % (OWN_MAPS, HRAM, HRAM + 1, HRAM + 2, HRAM + 3, DIRECTORY, OWNERS, STATUS, STATUS_SAVED, SIGN, KEPT, CLEARED,
-       RECORD, RECORD + 1, RECORD + 2, RECORD + 3, RECORD + 4, RECORD + CHEST, RECORD + 11, RECORD + 12, RECORD + 14, RECORD + 16)
+       RECORD, RECORD + 1, RECORD + 2, RECORD + 3, RECORD + 4, RECORD + CHEST, RECORD + 11, RECORD + 12, RECORD + 14, RECORD + 16, banks.ROOM_RULES)
 
 # At the start of each page. de: a room's record -> RECORD, de: where the address of its objects is
 FETCH = """
@@ -571,6 +574,15 @@ Entities:
     ld   h, $44
     ret
 .own:
+#IF ROOM_RULES
+    push bc
+    ld   a, [$DBAF]             ; wCurrentBank
+    push af
+    call .rules
+    pop  af
+    ld   [$DBAF], a
+    pop  bc
+#ENDIF
     call $27D0
     ld   a, LOW(REC_LIST)
     sub  c
@@ -579,6 +591,14 @@ Entities:
     sbc  b
     ld   h, a
     ret
+#IF ROOM_RULES
+.rules:
+    ld   a, BANK_SELF
+    push af
+    ld   hl, $4003              ; patches/roomrules.py Load
+    ld   a, ROOM_RULES_BANK
+    jp   $3FF5
+#ENDIF
 
 ; -> hl + de: the room's tileset (bank $20)
 Tileset:

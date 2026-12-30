@@ -166,6 +166,10 @@ class Doors:
         """What this doorway of the room, one of the two, is"""
         return self.kind(dungeon, *self.joint(dungeon, room, b if room == a else a))
 
+    def canBomb(self, a, b):
+        """Can this one of DOORWAYS be a bomb wall? (Crossed doors: it is half of it and half of its partner)"""
+        return HOME[a] not in self.links or not any(map(noBombWall, ((a, b), self.__to.get((a, b), (a, b)))))
+
     def shut(self, dungeon, room, a, b):
         """Does this open doorway shut behind Link until the room is cleared?"""
         dungeon = HOME[room]
@@ -371,6 +375,10 @@ def mixAgain(rnd, settings, doors, dungeon, fits):
     raise ChoiceError("No other map of %s was found" % DUNGEON_NAMES[dungeon])
 
 
+def noBombWall(doorway):
+    return doorway in getattr(DUNGEONS[HOME[doorway[0]]], "NO_BOMB_WALL", ())
+
+
 def chooseDoors(rnd, settings, doors, wanted, shut, dungeons, fits):
     """wanted: {(home dungeon, number in DOORWAYS): kind}. shut: {room: does it shut?}, of KILL_ROOMS. The doorways around these change until the keys add up, but only where
     door rando picks them. rnd(...): a random.Random for that. dungeons: those of the seed"""
@@ -380,7 +388,7 @@ def chooseDoors(rnd, settings, doors, wanted, shut, dungeons, fits):
         a, b = DOORWAYS[home][n][:2]
         if home not in homes(dungeons) or not doors.isThere(home, n):
             raise ChoiceError("A doorway you chose is not on the map now")
-        if kind == BOMBABLE and (a, b) in getattr(DUNGEONS[home], "NO_BOMB_WALL", ()) and home in doors.links:
+        if kind == BOMBABLE and not doors.canBomb(a, b):
             raise ChoiceError("One of the doorways can't be a bomb wall")
         if kind == KEY and settings.dungeon_keys == "removed":
             raise ChoiceError("There are no small keys with these settings")
@@ -536,7 +544,8 @@ def _pickPlan(rnd, settings, plan, most):
         odds, shut = _odds(rnd)
         plan.kinds = {where: rnd.choices(KINDS, odds)[0] for where in plan.doorways}
         for home, n in plan.doorways:
-            if plan.kinds[home, n] == BOMBABLE and DOORWAYS[home][n][:2] in getattr(DUNGEONS[home], "NO_BOMB_WALL", ()):
+            half = DOORWAYS[home][n][:2]
+            if plan.kinds[home, n] == BOMBABLE and any(map(noBombWall, (half, plan.across[half][::-1] if half in plan.across else half))):
                 plan.kinds[home, n] = OPEN
     else:
         plan.kinds = {(home, n): DOORWAYS[home][n][5] for home, n in plan.doorways}

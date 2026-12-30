@@ -174,7 +174,19 @@ html.dark .go { color: #0b1b2a; }
 @media (min-width: 700px) { .kit { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); } .slate { max-width: 760px; } }
 
 /* The room builder (js/plandoroom.js) */
-#board { display: block; width: calc(100% - 32px); margin: 8px 16px 10px; aspect-ratio: 10/8; image-rendering: pixelated; border-radius: 4px; background: #000; touch-action: none; cursor: crosshair; position: sticky; top: 8px; z-index: 2; box-shadow: 0 0 0 8px var(--lozr-card-back); }
+.boardbox { position: sticky; top: 0; z-index: 2; padding: 8px 16px; margin-bottom: 2px; background: var(--lozr-card-back); }
+#board { display: block; width: 100%; aspect-ratio: 10/8; image-rendering: pixelated; border-radius: 4px; background: #000; touch-action: none; cursor: crosshair; }
+.picking { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0 0; }
+.picking button { flex: none; min-height: 40px; padding: 0 20px; }
+.rule8 { margin: 0 16px 12px; padding: 10px 12px 12px; border: 1px solid var(--lozr-select-border); border-radius: 6px; }
+.rulehead { display: flex; align-items: center; justify-content: space-between; }
+.rule8 label { display: block; margin: 6px 0 4px; font-size: 13px; opacity: .75; }
+.line8 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.line8 select { flex: 1 1 150px; min-width: 0; min-height: 44px; margin: 0; font: inherit; color: inherit; background: var(--lozr-field-back); border: 1px solid var(--lozr-select-border); border-radius: 4px; padding: 0 8px; }
+.line8 span { flex: 1 1 auto; }
+.line8 button, .rulehead button { min-height: 40px; min-width: 40px; margin: 0; padding: 0 12px; font: inherit; font-size: 14px; color: inherit; background: none; border: 1px solid var(--lozr-select-border); border-radius: 4px; }
+.line8 button.on { border-color: #4fc3f7; background: rgba(79, 195, 247, .18); }
+.line8 button.todo8 { border-color: var(--plan-warn, #ffb74d); }
 .roomname { padding: 10px 16px 0; }
 .roomname input { width: 100%; font: inherit; font-size: 18px; font-weight: 600; color: inherit; background: var(--lozr-field-back); border: 1px solid var(--lozr-select-border); border-radius: 4px; padding: 9px 12px; }
 .tl, .foe { display: block; width: 34px; height: 34px; image-rendering: pixelated; background-image: var(--tiles); background-size: var(--tilesize); }
@@ -188,4 +200,4 @@ html.dark .go { color: #0b1b2a; }
 .flushmix { margin: 8px 0 0; }
 .newroom { aspect-ratio: 10/8; border: 2px dashed var(--lozr-select-border); background: none; color: var(--a-link-color, #0277bd); text-align: center; font-size: 14px; }
 .kit.big3 { grid-template-columns: repeat(3, 1fr); }
-@media (min-width: 700px) { #board { max-width: 760px; } .kit.big3 { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+@media (min-width: 700px) { .boardbox { max-width: 760px; } .kit.big3 { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }

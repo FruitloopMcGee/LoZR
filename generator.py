@@ -21,6 +21,7 @@ import patches.nothing
 import patches.runstats
 import patches.doors
 import patches.crossed
+import patches.roomrules
 import patches.ownrooms
 import patches.slide
 import patches.stairs
@@ -564,6 +565,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.music.writeMusicPackTable(rom)
     if crossed_layouts:
         patches.crossed.addCrossed(rom, crossed_layouts)
+        patches.roomrules.addRules(rom)
     if logic.world_setup.doors and logic.world_setup.doors.links:
         patches.stairs.addStairs(rom, logic.world_setup.doors.new_stairs, patches.sidefights.sideStairs(side_fights, side_spots))
     patches.bossdoors.addBossDoors(rom, world_setup.boss_mapping, settings.bosssouls, world_setup.doors, settings.nightmare_keys != 'removed')

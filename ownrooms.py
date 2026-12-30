@@ -205,12 +205,14 @@ def needed(r):
             for end in (*drawing.exits, "chest", "solve"):
                 sets = drawing.takes(start, end)
                 if sets:
-                    found.update(dict.fromkeys(item for item in roomdraw.ITEMS if item in sets[0]))
-        task = roomdraw.solving(drawing, r) if drawing.trigger else None
-        for item in (SWORD, BOMB, BOW, MAGIC_POWDER, SHIELD):
-            if task is None or (task in found if isinstance(task, str) else task.test(dict.fromkeys(found, 1))):
-                break
-            found[item] = True
+                    found.update(dict.fromkeys(item for item in (*roomdraw.ITEMS, BOW) if item in sets[0]))
+                task = roomdraw.requirement(sets, r, drawing) if sets else roomdraw.solving(drawing, r) if end == "solve" and drawing.trigger else None
+                if sets and end == "solve":
+                    task = roomdraw.solving(drawing, r)
+                for item in (SWORD, BOMB, BOW, MAGIC_POWDER, SHIELD):
+                    if task is None or (task in found if isinstance(task, str) else task.test(dict.fromkeys(found, 1))):
+                        break
+                    found[item] = True
     return list(found)
 
 
@@ -232,7 +234,7 @@ def _module():
             module.MOVES.append(doorway)
             if floor:
                 module.FLOOR[doorway] = tuple((room, *tile) for tile in floor)
-            if (room, ghost) in doorrando.OWN_ONLY_IN or where and \
+            if (room, ghost) in doorrando.OWN_ONLY_IN or drawing and not drawing.isWide(side) or where and \
                     doorrando.DOORWAYS[where[0]][where[1]][:2] in getattr(doorrando.DUNGEONS[where[0]], "NO_BOMB_WALL", ()):
                 module.NO_BOMB_WALL.append(doorway)
     return module
@@ -271,19 +273,21 @@ def _cutDrawn(c, r, room, name, drawing):
     chest = Location(dungeon=OWN).add(DrawnChest(room, name)) if drawing.chest is not None else None
     if chest:
         c.places[name + "-Chest"] = chest
+    ways_out = set()  # (an exit can be one that nobody gets to from inside)
     for start in drawing.exits:
         # (once he did what the room asks for)
-        done = need(roomdraw.requirement(drawing.takes(start, "solve"), r), roomdraw.solving(drawing, r)) if drawing.trigger else None
+        done = need(roomdraw.requirement(drawing.takes(start, "solve"), r), roomdraw.solving(drawing, r)) if drawing.trigger and not drawing.rules else None
         for end in drawing.exits:
-            way = roomdraw.requirement(drawing.takes(start, end), r)
+            way = roomdraw.requirement(drawing.takes(start, end), r, drawing)
             if end not in drawing.only_in and way is not False:
+                ways_out.add(end)
                 come[start].connect(go[end], need(way, done if drawing.shuts and c.isOpen(room, ghosts[end]) else None), back=False)
         if chest:
-            way = roomdraw.requirement(drawing.takes(start, "chest"), r)
+            way = roomdraw.requirement(drawing.takes(start, "chest"), r, drawing)
             if way is not False:
                 come[start].connect(chest, need(way, done if drawing.appears else None), back=False)
     for side in drawing.exits:
-        c.exit(room, ghosts[side], come[side], None if side in drawing.only_in else go[side])
+        c.exit(room, ghosts[side], come[side], go[side] if side in ways_out else None)
 
 
 class Rooms:
