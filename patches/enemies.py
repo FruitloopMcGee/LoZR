@@ -544,7 +544,7 @@ def readMiniBossMapping(rom):
 
 
 def doubleTrouble(rom):
-    for n in range(0x316):
+    for n in [*range(0x316), *rom.own_rooms]:
         if n == 0x2FF:
             continue
         re = RoomEditor(rom, n)

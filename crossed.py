@@ -52,10 +52,11 @@ class Pieces:
     """The blocks, parts and doorways of these dungeons, once for all seeds"""
     def __init__(self, dungeons, contained):
         self.dungeons, self.contained = dungeons, contained
-        modules = {dungeon: doorrando.DUNGEONS[dungeon] for dungeon in dungeons}
-        self.moves = doorrando.linked(dungeons)
+        self.homes = homes = doorrando.homes(dungeons)
+        modules = {home: doorrando.DUNGEONS[home] for home in homes}
+        self.moves = doorrando.linked(homes)
         cells, self.home = {}, {}  # {room: its place on the game's map}, {room: the dungeon it is from}
-        for dungeon in dungeons:
+        for dungeon in homes:
             cells.update(doorrando.layoutOf(dungeon))
             self.home.update(dict.fromkeys(doorrando.roomsOf(dungeon), dungeon))
         self.shadows = {}  # {room: the others that take its place later on}
@@ -72,6 +73,8 @@ class Pieces:
                 if (a, b) in module.WALLS:
                     continue
                 for room, other, side, at in zip((a, b), (b, a), "EW" if way == "h" else "SN", places):
+                    if room not in self.home:
+                        continue  # (behind a doorway of a room of our own)
                     self.halves.setdefault(room, []).append(((dungeon, n), other, room == a, (a, b) in moves))
                     if (a, b) in moves:
                         assert side not in self.doors[room], "%03X: two doorways in one side" % room
@@ -87,7 +90,7 @@ class Pieces:
             self.blocks.append({room: tuple(cells[room][i] - cells[block[0]][i] for i in (0, 1)) for room in block})
             self.block.update((room, n) for room in block)
         self.places = []   # [where on the map the block's first room can be]
-        self.entrances = {module.ENTRANCE: dungeon for dungeon, module in modules.items()}
+        self.entrances = {module.ENTRANCE: dungeon for dungeon, module in modules.items() if module.ENTRANCE}
         for block in self.blocks:
             xs, ys = zip(*block.values())
             rows = {7 - block[room][1] for room in self.entrances if room in block}  # (an entrance is on the last row)
@@ -158,9 +161,13 @@ _PIECES = {}
 
 
 def pieces(dungeons, contained):
-    if (dungeons, contained) not in _PIECES:
-        _PIECES[dungeons, contained] = Pieces(dungeons, contained)
-    return _PIECES[dungeons, contained]
+    import ownrooms
+    key = dungeons, contained, ownrooms.names
+    if key not in _PIECES:
+        for old in [old for old in _PIECES if old[2]]:
+            del _PIECES[old]
+        _PIECES[key] = Pieces(dungeons, contained)
+    return _PIECES[key]
 
 
 class Plan:
@@ -210,11 +217,11 @@ def parts(plans, dungeons):
     """links, layouts, stairs and new stairs of doorrando.Doors"""
     p = plans[0].p
     across = {joint: there for plan in plans for joint, there in plan.across.items()}
-    links = {dungeon: [p.numbers[across[move][::-1]] if move in across else -1 for move in doorrando.MOVES[dungeon]] for dungeon in dungeons}
+    links = {home: [p.numbers[across[move][::-1]] if move in across else -1 for move in doorrando.MOVES[home]] for home in p.homes}
     layouts = {plan.number: [plan.cells.get((n % 8, n // 8), 0) for n in range(CELLS * floorsOf(plan.cells))] for plan in plans}
     ends, at = {end: n for n, end in enumerate(p.ends)}, {n: two for plan in plans for n, *two in plan.stairs}
     numbers, stairs = iter([ends[end] for n in range(len(p.stairs)) for end in at[n]]), {}
-    for dungeon in dungeons:
+    for dungeon in p.homes:
         stairs[dungeon] = [next(numbers) for _ in range(2 * len(doorrando.DUNGEONS[dungeon].STAIRS))]
     return links, {dungeon: layouts[dungeon] for dungeon in dungeons}, stairs, [pair for plan in plans for pair in plan.new]
 
@@ -250,6 +257,17 @@ class Build:
             self.problem = "keys"
             return None
         return plan
+
+
+def tooFull(p, builds):
+    """The dungeon that a plan builds and whose stairs have the least space for their passages, if it can be too little. Or None"""
+    lacks = {}
+    for dungeon, build in builds.items():
+        if build.exact:
+            rooms = set(build.cells.values())
+            lacks[dungeon] = sum(end[1] in rooms for end in p.ends) // 2 - len(_rows(build.cells, 1))
+    worst = max(lacks, key=lacks.get, default=None)
+    return worst if worst is not None and lacks[worst] > 0 else None
 
 
 BUILD_TRIES = 24      # ways to deal the stairs of a dungeon that a plan builds

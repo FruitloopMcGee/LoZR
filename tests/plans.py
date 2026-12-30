@@ -15,13 +15,32 @@ import common
 from random_seeds import checksOf, lockedDoors, settingsFor, walkingProblems
 
 
+def withCopies(r, cells, number):
+    """Some more rooms for a dungeon that a plan builds ({"D2-37": "136"}): copies (ownrooms.py) beside open doorways"""
+    import crossed
+    import ownrooms
+    cells = {(int(name[3]), int(name[4])): room for name, room in cells.items()}
+    doors = lambda room: {side: at for side, at, *_ in ownrooms.doorwaysOf(int(room.split("+")[0], 16))}
+    for n in range(1, r.choice((0, 0, 3, 8)) + 1):
+        free = []
+        for cell, room in cells.items():
+            for side, at in doors(room).items():
+                there = crossed._next(cell, side)
+                if there and there not in cells and there != crossed.LAST:
+                    free += [(there, copy) for copy in ownrooms.COPIES if doors("%03X" % copy).get(crossed.OPPOSITE[side]) == at]
+        if free:
+            there, copy = r.choice(free)
+            cells[there] = "%03X+%d" % (copy, number * 10 + n)
+    return {"D%d-%d%d" % (number, *cell): room for cell, room in cells.items()}
+
+
 def pickWorld(r, world):
     """Random choices, one after the other, as on the World tab: {what the maker accepted}, how many it refused"""
     import doorrando
     import plandoMaker
     chosen, refused, c = {}, 0, world["choices"]
     for _ in range(r.choice((0, 1, 3, 6, 10))):
-        name = r.choice(("bosses", "minibosses", "entrances", "doors", "doors", "mix", "vanilla", "shut", "prices", "caves", "bingo", "hints", "hints", "pool", "rooms"))
+        name = r.choice(("bosses", "minibosses", "entrances", "doors", "doors", "mix", "vanilla", "shut", "prices", "caves", "bingo", "hints", "hints", "pool", "rooms", "rooms", "rooms"))
         if name == "bosses" and c["bosses"]:
             what, value = r.choice(c["bosses"])["id"], r.choice(c["bossList"])["id"]
         elif name == "minibosses" and c["minibosses"]:
@@ -37,7 +56,7 @@ def pickWorld(r, world):
                 cells = json.loads(plandoMaker.dungeonRooms(number))["cells"]
                 entrance = "%03X" % doorrando.DUNGEONS[number].ENTRANCE
                 filled = json.loads(plandoMaker.fillDungeon(number, json.dumps({k: v for k, v in cells.items() if v == entrance}), r.choice((18, 32, 50))))
-                now = filled.get("cells", {})
+                now = withCopies(r, filled.get("cells", {}), number)
             if not now:
                 refused += 1
                 continue
@@ -81,13 +100,13 @@ def pickWorld(r, world):
 
 def worldInRom(chosen, there, made):
     """What of the plan's world is not in the ROM. there: the ROM's WorldSetup, made: the maker's"""
-    import doorrando
+    import ownrooms
     import planworld
     bad = ["boss of %s" % n for n, boss in chosen.get("bosses", {}).items() if there.boss_mapping[int(n[1]) - 1] != planworld.BOSSES.index(boss)]
     bad += ["miniboss of %s" % n for n, who in chosen.get("minibosses", {}).items() if there.miniboss_mapping[planworld.minibossKeys()[n]] != who]
     bad += ["door of %s" % door for door, to in chosen.get("entrances", {}).items() if there.entrance_mapping[door] != to + ":inside"]
     for name, kind in chosen.get("doors", {}).items():
-        home, n = doorrando.WHERE[tuple(int(room, 16) for room in name.split("-")[1:])]
+        home, n = ownrooms.doorwayOf(*name.split("-")[1:])
         if there.doors.kinds[home][n] != planworld.KINDS[kind]:
             bad.append("doorway %s" % name)
     for name, value in chosen.get("shut", {}).items():
@@ -98,7 +117,7 @@ def worldInRom(chosen, there, made):
     if chosen.get("caves") and set(there.bomb_caves) != set(made.bomb_caves):
         bad.append("bombable caves")
     for name, room in chosen.get("rooms", {}).items():
-        if there.doors.layouts[int(name[1])][int(name[3]) + int(name[4]) * 8] != int(room, 16):
+        if there.doors.layouts[int(name[1])][int(name[3]) + int(name[4]) * 8] != ownrooms.numberOf(room):
             bad.append("room %s" % name)
     if made.doors and (made.doors.layouts, made.doors.kinds) != (there.doors.layouts, there.doors.kinds):
         bad.append("other dungeons than in the maker")
@@ -106,6 +125,7 @@ def worldInRom(chosen, there, made):
 
 
 def test(number, args):
+    import itempool
     import main
     import plandoMaker
     import spoilerLog
@@ -169,7 +189,7 @@ def test(number, args):
         if not options.nothing and answer["ok"]:
             for item in chosen.get("pool", {}):
                 count = sum(ii.item == item for ii in log.logic.iteminfo_list if len(ii.getOptions()) > 1)
-                if count != max(plandoMaker.maker.items.get(item, 0), list(plan.values()).count(item)) and not item.startswith(("RUPEES", "MESSAGE", "GEL", "MEDICINE")):
+                if count != max(plandoMaker.maker.items.get(item, 0), list(plan.values()).count(item)) and not item.startswith(("RUPEES", "MESSAGE", "GEL", "MEDICINE")) and item not in itempool.REFILLS:  # (each roll has another number of refills)
                     bad.append("%d %s, not %d" % (count, item, plandoMaker.maker.items.get(item, 0)))
         if made.doors and answer["ok"]:  # (can Link walk everywhere, and does he always find a key for the next door?)
             with open(base + ".gbc", "rb") as f:
@@ -185,7 +205,7 @@ def test(number, args):
         for end in (".txt", ".gbc"):
             if os.path.exists(base + end):
                 os.remove(base + end)
-    return not bad, "%s %s" % ("; ".join(bad) or "%d placed, %d chosen, %d refused%s" % (len(plan), sum(map(len, chosen.values())), refused, "" if answer["ok"] else ", can't be won (%s)" % answer["text"]), common.describe(settings))
+    return not bad, "%s %s" % ("; ".join(bad) or "%d placed, %d chosen (%d copies), %d refused%s" % (len(plan), sum(map(len, chosen.values())), sum("+" in room for room in chosen.get("rooms", {}).values()), refused, "" if answer["ok"] else ", can't be won (%s)" % answer["text"]), common.describe(settings))
 
 
 if __name__ == "__main__":

@@ -177,6 +177,16 @@ class Cut:
         else:
             self[first].connect(self[second], requirement, back=False)
 
+    def exit(self, room, ghost, place):
+        """A doorway of a room of our own (ownrooms.py): it leads elsewhere, whatever is there"""
+        place = self[place]
+        self.room(room, place)
+        self.arrive[room, ghost] = place
+        if isinstance(self.doors, doorrando.AnyDoors):
+            self.passes.append((room, ghost, place, place, None, None))
+        else:
+            self.moved.append((room, ghost, place, self.r.bomb_wall if self.doors.kindAt(self.number, room, room, ghost) == BOMBABLE else None))
+
     def fight(self, room):
         """What the boss or miniboss in this room takes (Insane Mode)"""
         return self.r.fight_requirements[self.doors.fights[room]]
@@ -336,6 +346,7 @@ def _spots(start, events, key, keys, without=()):
 def keysFit(options, world_setup):
     """Returns fits(dungeon, doors) for doorrando.pick: is there always a free check for the next small key?
     For Crossed doors: fits.leads (fast, logic/crossed.py Leads) and fits.crossed (the real logic)"""
+    import ownrooms
     import patches.enemizer
     import logic.crossed
     from logic import dungeon1, dungeon2, dungeon3, dungeon4, dungeon5, dungeon6, dungeon7, dungeon8, dungeonColor
@@ -348,6 +359,8 @@ def keysFit(options, world_setup):
     def build(number, doors, r=r):
         before, world_setup.doors = world_setup.doors, doors
         try:
+            if number == doorrando.OWN:
+                return ownrooms.Rooms(options, world_setup, r)
             return dungeons[number](options, world_setup, markEnemies(patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), number), world_setup, number))
         finally:
             world_setup.doors = before
@@ -392,5 +405,5 @@ def keysFit(options, world_setup):
         return logic.crossed.fits(joined, doors, options)
 
     fits.crossed = crossed
-    fits.leads = lambda dungeons: logic.crossed.Leads(lambda number, doors: build(number, doors, RequirementsSettings(options)), dungeons, options)
+    fits.leads = lambda dungeons: logic.crossed.Leads(lambda number, doors: build(number, doors, RequirementsSettings(options)), doorrando.homes(dungeons), options)
     return fits

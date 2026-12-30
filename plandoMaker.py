@@ -13,6 +13,7 @@ import explorer
 import itempool
 from locations.items import *
 from locations.keyLocation import KeyLocation
+import ownrooms
 import planworld
 from plan import Plan
 from randomizer import COLLECTED_ITEMS, Randomizer, planRnd
@@ -122,7 +123,9 @@ def changeWorld(world):
             return json.dumps({"error": "%s could not be reached any more" % lost})
         maker = other
     except (Error, RuntimeError, ValueError, AssertionError) as e:
-        return json.dumps({"error": str(e) if isinstance(e, ChoiceError) else "That does not work with these settings", "rooms": ["%03X" % room for room in getattr(e, "rooms", ())]})
+        rooms = [ownrooms.nameOf(room) for room in getattr(e, "rooms", ())]
+        ownrooms.use(maker.choices.ownRooms())  # (as they were)
+        return json.dumps({"error": str(e) if isinstance(e, ChoiceError) else "That does not work with these settings", "rooms": rooms})
     return json.dumps(_places(maker))
 
 
@@ -223,7 +226,7 @@ def _choices(maker):
         "oneWay": not setup.keep_two_way, "shared": not setup.one_on_one,
         "doorDungeons": there if has_doors else [],
         "ways": _doorwayPlaces(there) if has_doors else {},
-        "crossed": sorted(setup.doors.links) if setup.doors else [],
+        "crossed": list(setup.doors.crossed) if setup.doors else [],
         "changing": sorted(setup.doors.kinds) if setup.doors else [],
         "doorsRandom": bool(settings.doorrando), "crossedOn": bool(settings.crossdoors), "mixAlone": settings.crossdoors == "contained",
         "canBuild": settings.crossdoors == "contained" and not settings.dungeonfloors, "built": sorted({int(name[1]) for name in maker.choices.rooms}),
@@ -316,6 +319,11 @@ def _floors(number):
     return floors
 
 
+def _wayName(number, a, b):
+    """A doorway, as a plan has it"""
+    return "D%d-%s-%s" % (number, ownrooms.nameOf(a), ownrooms.otherName(b))
+
+
 def _doorwayPlaces(dungeons):
     """{doorway, or room: [its dungeon, where it is on the map, in words]}"""
     result = {}
@@ -327,9 +335,9 @@ def _doorwayPlaces(dungeons):
         for floor, (here, width, height, ways) in enumerate(floors, 1):
             end = ", floor %d" % floor if len(floors) > 1 else ""
             for (a, b), x, y in ways:
-                result["D%d-%03X-%03X" % (number, a, b)] = [number, "%s doorway" % words(x, y, width, height) + end]
+                result[_wayName(number, a, b)] = [number, "%s doorway" % words(x, y, width, height) + end]
             for room, (x, y) in here.items():
-                result["D%d-%03X" % (number, room)] = [number, "%s room" % words(x + .5, y + .5, width, height) + end]
+                result["D%d-%s" % (number, ownrooms.nameOf(room))] = [number, "%s room" % words(x + .5, y + .5, width, height) + end]
     return result
 
 
@@ -337,13 +345,18 @@ def _leads(maker):
     """(the picker's logic of the mixed dungeons, which they are)"""
     import logic.doors
     setup = maker.made.world_setup
-    dungeons = tuple(sorted(setup.doors.links))
+    dungeons = setup.doors.crossed
     return logic.doors.keysFit(maker.settings, setup), dungeons
 
 
 def kit():
+    with ownrooms.using(()):
+        return _kit()
+
+
+def _kit():
     """The dungeon builder's rooms, as JSON: pieces (rooms that stay together) with their doorways ({side: its place there}), how many
-    stairs, places for any item and key blocks they have, and a picture with all rooms, 80x64 each, cols in a row, in this order"""
+    stairs, places for any item and key blocks they have, can they be copied (ownrooms.py), and a picture with all rooms, 80x64 each, cols in a row, in this order"""
     import crossed
     import mapexport
     import PIL.Image
@@ -363,7 +376,7 @@ def kit():
             "id": "%03X" % next(iter(rooms)), "home": p.home[next(iter(rooms))], "rooms": [["%03X" % room, *place, p.doors[room]] for room, place in rooms.items()],
             "stairs": sum(ends.count(room) for room in rooms), "spot": p.by_stairs[block], "stays": p.fixed.get(part), "entrance": any(room in p.entrances for room in rooms),
             "part": part if sum(other not in p.dealt for other in p.parts[part]) > 1 else None, "free": sum(leads.free_in.get(room, 0) for room in rooms),
-            "locks": sum(room in p.lock_rooms for room in rooms), "names": [name for room in rooms for name in names.get(room, ())]})
+            "copy": len(rooms) == 1 and next(iter(rooms)) in ownrooms.COPIES, "locks": sum(room in p.lock_rooms for room in rooms), "names": [name for room in rooms for name in names.get(room, ())]})
     export, cols = mapexport.MapExport(_rom(maker.rom_filename), entities=False), 20
     sheet = PIL.Image.new("RGB", (cols * 80, -(-len(order) // cols) * 64))
     for n, room in enumerate(order):
@@ -376,8 +389,8 @@ def kit():
 
 def _cells(cells, number):
     import crossed
-    p = crossed.pieces(tuple(sorted(maker.made.world_setup.doors.links)), True)
-    return {"D%d-%d%d" % (number, x, y): "%03X" % room for (x, y), room in cells.items() if p.block[room] not in p.dealt}
+    p = crossed.pieces(maker.made.world_setup.doors.crossed, True)
+    return {"D%d-%d%d" % (number, x, y): ownrooms.nameOf(room) for (x, y), room in cells.items() if p.block[room] not in p.dealt}
 
 
 def dungeonRooms(number):
@@ -388,20 +401,27 @@ def dungeonRooms(number):
 
 def fillDungeon(number, rooms, size):
     """Goes on from these rooms, to about size rooms: {"cells"} as dungeonRooms, or {"error"}"""
+    choices = planworld.Choices(maker.seed, {"rooms": {**{name: room for name, room in maker.choices.rooms.items() if name[1] != str(number)}, **json.loads(rooms)}})
+    try:
+        with ownrooms.using(choices.ownRooms()):
+            return json.dumps(_fill(number, choices.rooms, size))
+    except ChoiceError as e:
+        return json.dumps({"error": str(e), "rooms": []})
+
+
+def _fill(number, rooms, size):
+    import crossed
     import doorrando
     fits, dungeons = _leads(maker)
-    choices = planworld.Choices(maker.seed, {"rooms": {**{name: room for name, room in maker.choices.rooms.items() if name[1] != str(number)}, **json.loads(rooms)}})
-    vanilla = [dungeon for dungeon in range(9) if dungeon not in dungeons]
     try:
         builds = {}
-        for name, room in choices.rooms.items():
-            import crossed
-            builds.setdefault(int(name[1]), crossed.Build({}, name[1] != str(number), size if name[1] == str(number) else None)).cells[int(name[3]), int(name[4])] = int(room, 16)
+        for name, room in rooms.items():
+            builds.setdefault(int(name[1]), crossed.Build({}, name[1] != str(number), size if name[1] == str(number) else None)).cells[int(name[3]), int(name[4])] = ownrooms.numberOf(room)
         doorrando.checkBuilds(builds, dungeons)
-        doors = doorrando.pick(random.Random(), maker.settings, [dungeon for dungeon in dungeons if dungeon not in vanilla], fits, builds)
+        doors = doorrando.pick(random.Random(), maker.settings, list(dungeons), fits, builds)
     except (Error, RuntimeError, ValueError, AssertionError) as e:
-        return json.dumps({"error": str(e) if isinstance(e, ChoiceError) else "The maker found no way to go on from these rooms", "rooms": ["%03X" % room for room in getattr(e, "rooms", ())]})
-    return json.dumps({"cells": _cells(next(plan for plan in doors.plans if plan.number == number).cells, number)})
+        return {"error": str(e) if isinstance(e, ChoiceError) else "The maker found no way to go on from these rooms", "rooms": [ownrooms.nameOf(room) for room in getattr(e, "rooms", ())]}
+    return {"cells": _cells(next(plan for plan in doors.plans if plan.number == number).cells, number)}
 
 
 def dungeonMap(number):
@@ -416,11 +436,11 @@ def dungeonMap(number):
     for here, width, height, ways in _floors(number):
         image = PIL.Image.new("RGB", (width * 80, height * 64))
         for room, (x, y) in here.items():
-            image.paste(rooms.buildRoom(room).resize((80, 64), PIL.Image.BOX), (x * 80, y * 64))
+            image.paste(rooms.buildRoom(ownrooms.looksLike(room)).resize((80, 64), PIL.Image.BOX), (x * 80, y * 64))
         data = io.BytesIO()
         image.save(data, "PNG")
         floors.append({"picture": base64.b64encode(data.getvalue()).decode(), "doors": [
-            {"id": "D%d-%03X-%03X" % (number, *way), "x": round(x / width * 100, 2), "y": round(y / height * 100, 2),
+            {"id": _wayName(number, *way), "x": round(x / width * 100, 2), "y": round(y / height * 100, 2),
              "bomb": doorrando.HOME[way[0]] not in doors.links or way not in getattr(doorrando.DUNGEONS[doorrando.HOME[way[0]]], "NO_BOMB_WALL", ())} for way, x, y in ways],
             "rooms": [{"id": name, "x": round((here[room][0] + .5) / width * 100, 2), "y": round((here[room][1] + .5) / height * 100, 2)}
                       for name, room in ((name, int(name[3:], 16)) for name in shut) if room in here and name.startswith("D%d" % number)]})

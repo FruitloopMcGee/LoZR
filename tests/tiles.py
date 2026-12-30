@@ -79,7 +79,7 @@ class Rooms:
                       for place, others in STEPS.items()}
 
     def physics(self, room, obj):
-        return self.rom.banks[0x08][(PHYSICS_COLOR if room >= 0x300 else PHYSICS) + obj]
+        return self.rom.banks[0x08][(PHYSICS_COLOR if 0x300 <= room < 0x400 else PHYSICS) + obj]
 
     def _read(self, room):
         editor = RoomEditor(self.rom, room)

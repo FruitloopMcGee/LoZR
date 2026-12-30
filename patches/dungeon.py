@@ -25,7 +25,7 @@ def removeKeyDoors(rom, doors=None):
     from patches.bossdoors import nightmareSides
     fights = doors.fights if doors else ()
     nightmare = {(room, 0xEC + side) for room, side in nightmareSides(doors)}  # (these stay)
-    for n in range(0x100, 0x316):
+    for n in [*range(0x100, 0x316), *rom.own_rooms]:
         if n == 0x2FF:
             continue
         update = False
@@ -45,7 +45,7 @@ def removeNightmareKeyDoors(rom, souls=False):
     """souls: Boss souls. The doors before the bosses stay then, and only ask for the soul (patches/bossdoors.py)"""
     from patches.bossdoors import DOOR_ROOMS
     soul_doors = {room for room, _ in DOOR_ROOMS.values()} if souls else ()
-    for n in range(0x100, 0x316):
+    for n in [*range(0x100, 0x316), *rom.own_rooms]:
         if n == 0x2FF or n in soul_doors:
             continue
         update = False

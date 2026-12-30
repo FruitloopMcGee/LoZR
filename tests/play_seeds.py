@@ -34,7 +34,7 @@ class Player:
         import patches.doors
         import tiles
         self.logic, self.doors = logic, patches.doors.readDoors(rom)
-        self.dungeons = tuple(self.doors.links)
+        self.dungeons = self.doors.crossed
         self.chain = [dungeon for dungeon in logic.world_setup.dungeon_chain or [] if dungeon in self.dungeons]  # (the logic decides about vanilla ones)
         who = {**self._ownMinibosses(rom), **self.doors.fights}
         self.fights = {room: FIGHTS[name] for room, name in who.items()}

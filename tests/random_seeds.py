@@ -145,7 +145,7 @@ def walkingProblems(checks, doors, rom, settings):
     import tiles
     from places import TOWER_AFTER
     bad, graph = [], tiles.Graph(rom, doors, careful=settings.logic in ("", "casual"))
-    dungeons = tuple(doors.links)
+    dungeons = doors.crossed
     everywhere = graph.roomsOf(graph.flood(dungeons, lambda need: True))
     missing = set(graph.rooms.at) - everywhere - tiles.BOSS_VIEWS
     if missing:

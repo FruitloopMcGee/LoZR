@@ -12,7 +12,7 @@ With the free camera, patches/freecamera.py calls SlideTiles itself (cameraHook)
 import binascii
 
 from assembler import ASM
-from patches import banks
+from patches import banks, ownrooms
 from patches.slidecolors import SHOWN
 
 BANK = banks.SLIDES
@@ -33,11 +33,13 @@ COLOR_PALETTES = 0x67D0                      # and the Color Dungeon's
 
 
 def crossedMaps(doors):
-    """{room: its map} of the dungeons whose doorways lead elsewhere"""
-    from doorrando import DOORWAYS
+    """{room: its map} of the dungeons whose doorways lead elsewhere. A room of our own has the tiles and colors of the one it is a copy of"""
+    import ownrooms
+    from doorrando import DOORWAYS, HOME
     from patches.crossed import SHADOWS
-    maps = {room: dungeon - 1 & 0xFF for dungeon in doors.links for doorway in DOORWAYS[dungeon] for room in doorway[:2]}
-    return {**maps, **{shadow: maps[room] for room, shadow in SHADOWS.items() if room in maps}}
+    maps = {room: dungeon - 1 & 0xFF for dungeon in doors.crossed for doorway in DOORWAYS[dungeon] for room in doorway[:2]}
+    ours = {ownrooms.numberOf(name): HOME[ownrooms.source(name)] - 1 for name in ownrooms.names}
+    return {**maps, **{shadow: maps[room] for room, shadow in SHADOWS.items() if room in maps}, **ours}
 
 
 def crossedJoints(doors):
@@ -187,10 +189,11 @@ ROWS      := $D400          ; WRAM bank 3 (the game only has colours there): the
 
 ; hl: the joint of this room change (z: none)
 FindJoint:
-    ld   a, [OLD_MAP]
+%(old_index)s    ld   a, [OLD_MAP]
     inc  a
     cp   $09
     jr   nc, .none
+.index:
     add  a, a
     ld   l, a
     ld   h, HIGH(JOINTS)
@@ -203,7 +206,7 @@ FindJoint:
     ld   c, a
     ld   a, [OLD_ROOM]
     ld   d, a
-.next:
+%(own_joint)s.next:
     ld   a, [hl+]
     cp   $FE
     ret  z
@@ -1119,6 +1122,27 @@ wait:
     ret
 """
 
+# With rooms of our own (patches/ownrooms.py): FindJoint takes their own numbers
+OWN_JOINTS = {"old_index": """    ldh  a, [$%04X]         ; ownrooms.py OLD_MAP: the room Link left is one of ours
+    and  a
+    jr   z, .game
+    sub  $%02X
+    jr   .index
+.game:
+""" % (ownrooms.HRAM + 2, ownrooms.OWN_MAPS - 9), "own_joint": """    ldh  a, [$%04X]
+    and  a
+    jr   z, .fromGame
+    ldh  a, [$%04X]
+    ld   d, a
+.fromGame:
+    ldh  a, [$%04X]         ; hOwnMap: and so is this one
+    and  a
+    jr   z, .next
+    ld   b, a
+    ldh  a, [$%04X]
+    ld   c, a
+""" % (ownrooms.HRAM + 2, ownrooms.HRAM + 3, ownrooms.HRAM, ownrooms.HRAM + 1)}
+
 STUBS = """
     ld   hl, $CE30          ; OLD_MAP, OLD_ROOM, OLD_ANIM (RoomTransitionPrepareHandler)
     ldh  a, [$FFF7]
@@ -1212,17 +1236,18 @@ def addSlides(rom, maps, joints):
     """maps: {room: its map}. joints: [(room, the room its doorway leads to)]"""
     pointers = lambda first, table: ", ".join("$%02X" % byte for byte in (first, *rom.banks[table[0]][table[1]:table[1] + 8]))
     color_rooms = rom.banks[COLOR_ROOMS[0]][COLOR_ROOMS[1]:COLOR_ROOMS[1] + 22 * 2]
-    dungeons = sorted(set(maps.values()))
+    dungeons, ours = sorted(set(maps.values())), any(room >= ownrooms.FIRST for room in maps)
     sources = {"dma": DMA_ADDR, "classes": CLASSES, "joints": JOINTS, "bank": BANK, "code": CODE,
                "own": OWN, "colors": COLORS, "color_rooms": ", ".join("$%02X" % byte for byte in color_rooms),
                "floors": pointers(COLOR_FLOOR, FLOORS), "walls": pointers(rom.banks[COLOR_WALLS[0]][COLOR_WALLS[1]], WALLS), "items": pointers(COLOR_ITEMS, ITEMS),
+               **(OWN_JOINTS if ours else dict.fromkeys(OWN_JOINTS, "")),
                "maps": "\n    jr   z, .ours\n".join("    cp   $%02X" % n for n in dungeons) + "\n.ours:"}
     code = binascii.unhexlify(ASM(SOURCE % sources, CODE))
     assert CODE + len(code) <= CLASSES, len(code)
     _put(rom, BANK, CODE, code)
     _put(rom, BANK, CLASSES, bytes(1 if n < 0x10 else 4 if n < 0x40 or n >= 0xF0 else 2 if 0x6C <= n < 0x70 else 0 for n in range(256)))
     # The joints whose rooms have other colours
-    colors, owns, lists = [], [], {map_nr: b"" for map_nr in (0xFF, *range(8))}
+    colors, owns, lists = [], [], {map_nr: b"" for map_nr in (0xFF, *range(8), *((ownrooms.OWN_MAPS, ownrooms.OWN_MAPS + 1) if ours else ()))}
 
     def number(things, thing):
         if thing not in things:
@@ -1236,7 +1261,8 @@ def addSlides(rom, maps, joints):
         far = lambda other: sum(_distance(*pair) for pair in zip(_colors(palette), _colors(other)))
         return min(range(len(colors)), key=lambda n: far(colors[n]))
 
-    seen, shown = {}, lambda room: [int(digit, 16) for digit in SHOWN[room]] if room in SHOWN else [15] * 8
+    mapOf = lambda room: ownrooms.mapOf(room) if room >= ownrooms.FIRST else maps[room]
+    seen, shown = {}, lambda room: [int(digit, 16) for digit in SHOWN.get(rom.own_rooms[room].source if room in rom.own_rooms else room, "FFFFFFFF")]
     for old, new in joints:
         if old not in maps or new not in maps:
             continue
@@ -1253,7 +1279,7 @@ def addSlides(rom, maps, joints):
             continue
         where, mix = mixPalettes(old_back, old_used, shown(old), new_back, new_used, shown(new))
         borrowed = sum(1 << n for n in range(8) if mix[n] != new_back[n])
-        lists[maps[old]] += bytes((maps[new], old & 0xFF, new & 0xFF, *where, *(mixed(palette) for palette in mix), borrowed,
+        lists[mapOf(old)] += bytes((mapOf(new), old & 0xFF, new & 0xFF, *where, *(mixed(palette) for palette in mix), borrowed,
                                    number(owns, bytes(number(colors, palette) for palette in new_back + new_sprites))))
     table, data, at = b"", b"", JOINTS + len(lists) * 2
     for entries in lists.values():

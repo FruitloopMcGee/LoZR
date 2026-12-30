@@ -42,6 +42,7 @@ OTHER_LOCKS = {n: module.OTHER_LOCKS for n, module in DUNGEONS.items()}
 MAX_LOCKS = {n: module.MAX_LOCKS for n, module in DUNGEONS.items()}
 MOVES = {n: module.MOVES for n, module in DUNGEONS.items() if hasattr(module, "MOVES")}
 WALLS = {n: module.WALLS for n, module in DUNGEONS.items() if hasattr(module, "MOVES")}
+OWN = 9           # rooms of our own (ownrooms.py): they come from this place, that is no dungeon. In all these lists if the seed has some
 CROSSED = tuple(range(9))  # Crossed doors: these swap rooms (any of those with MOVES. One alone swaps its own)
 MOST_LOCKS = 9    # (the counters of the small keys have one digit)
 HOME = {room: n for n, doorways in DOORWAYS.items() for doorway in doorways for room in doorway[:2]}  # {room: the dungeon it is from}
@@ -57,6 +58,9 @@ SPOTS = {(room, x, y): (n, place) for n in MOVES for room, spots in getattr(DUNG
 def layoutOf(dungeon):
     """{room: its place on the game's map of the dungeon (LAYOUT)}"""
     module = DUNGEONS[dungeon]
+    if dungeon == OWN:
+        import ownrooms
+        return {ownrooms.numberOf(name): (0, 0) for name in ownrooms.names}
     return {module.DOORWAYS[0][0] & 0xF00 | int(low, 16): (n % 8, n // 8) for n, low in enumerate(module.LAYOUT.split()) if low != ".."}
 
 
@@ -64,6 +68,11 @@ def roomsOf(dungeon):
     """All rooms of the dungeon in the game, those that others take the place of too (SHADOWS)"""
     rooms = dict.fromkeys(layoutOf(dungeon))
     return list(rooms | dict.fromkeys(room for pair in getattr(DUNGEONS[dungeon], "SHADOWS", {}).items() for room in pair))
+
+
+def homes(dungeons):
+    """Where the rooms of these dungeons are from: the dungeons, and OWN if the seed has rooms of our own"""
+    return (*dungeons, OWN) if OWN in DUNGEONS else tuple(dungeons)
 
 
 def linked(dungeons):
@@ -79,6 +88,7 @@ def stairways(dungeons):
 class Doors:
     """The picks of one seed. Rooms and doorways are always named by their place in the game, not by where they are now"""
     def __init__(self, kinds, kill_rooms, links=None, layouts=None, stairs=None, new_stairs=None, fights=None):
+        self.crossed = tuple(sorted(dungeon for dungeon in links or {} if dungeon != OWN))  # the dungeons that swap rooms
         self.kinds = kinds            # {dungeon: a kind for each of DOORWAYS (what its first room has there: see links)}
         self.kill_rooms = kill_rooms  # {dungeon: [room]}
         self.links = links or {}      # Crossed doors: {dungeon: [n]}: the first room of a doorway of MOVES leads to the second of linked(...)[n]
@@ -252,7 +262,7 @@ def _pickCrossed(rnd, settings, dungeons, fits, builds={}):
             if fits.crossed(doors):  # (as the logic itself has it: hardly ever another answer. But a fight can open a way in its room: leads know nothing of that)
                 return doors
     if builds:
-        raise _buildProblem(builds)
+        raise _buildProblem(builds, crossed.pieces(dungeons, True))
     raise Error("No dungeon maps fit these settings")  # (another roll, as when items find no place: never a seed without crossed doors in silence)
 
 
@@ -262,12 +272,12 @@ def _mostLocks(settings, dungeons):
 
 
 def _crossedDoors(settings, plans, dungeons, fights_, chosen_shut={}):
-    kinds, kill_rooms = {dungeon: [OPEN] * len(DOORWAYS[dungeon]) for dungeon in dungeons}, {}
+    kinds, kill_rooms = {home: [OPEN] * len(DOORWAYS[home]) for home in homes(dungeons)}, {}
     for plan in plans:
         for (home, n), kind in plan.kinds.items():
             kinds[home][n] = kind
     shut = {room for plan in plans for room in plan.shut}
-    for dungeon in dungeons:  # (without door rando: those of the game)
+    for dungeon in homes(dungeons):  # (without door rando: those of the game)
         kill_rooms[dungeon] = [room for room in KILL_ROOMS[dungeon] if room in shut] if settings.doorrando else \
             _shutToo(ORIGINAL_KILL_ROOMS[dungeon], {room: value for room, value in chosen_shut.items() if HOME[room] == dungeon})
     doors = Doors(kinds, kill_rooms, *crossed.parts(plans, dungeons), fights_)
@@ -289,7 +299,7 @@ def checkBuilds(builds, dungeons):
         name, blocks = DUNGEON_NAMES[dungeon], {}
         for cell, room in build.cells.items():
             if room not in p.block or p.block[room] in p.dealt or not (0 <= cell[0] < 8 and 0 <= cell[1] < 8) or cell == crossed.LAST:
-                raise ChoiceError("The plan has a room in %s that can't be there: %03X" % (name, room))
+                raise ChoiceError("The plan has a room in %s that can't be there" % name)
             if where.setdefault(p.part[p.block[room]], dungeon) != dungeon:
                 raise _at("Some rooms only work together. They are in two dungeons now", [room])
             if fixed.get(p.part[p.block[room]], dungeon) != dungeon:
@@ -315,13 +325,19 @@ def _at(text, rooms):
     return error
 
 
-def _buildProblem(builds):
+NO_SPACE = "%s has too little space left for the passages of its stairs. Leave some squares side by side empty"
+
+
+def _buildProblem(builds, p):
     for dungeon, build in builds.items():
         if build.fails:
-            text = {"space": "%s has too little space left for the passages of its stairs. Leave some squares side by side empty",
+            text = {"space": NO_SPACE,
                     "reach": "Some rooms of %s can't be reached", "switch": "%s has a switch that Link can't get to from the blocks it moves",
                     "keys": "%s has too few places for its keys, map and compass, or a key would be behind its own door"}[build.problem] % DUNGEON_NAMES[dungeon]
             return _at(text, build.rooms)
+    full = crossed.tooFull(p, builds)
+    if full is not None:
+        return ChoiceError(NO_SPACE % DUNGEON_NAMES[full])
     return ChoiceError("The other dungeons can't be made from the rooms that are left")
 
 
@@ -335,7 +351,7 @@ def _joined(doors, others):
 
 def mixAgain(rnd, settings, doors, dungeon, fits):
     """Another map for one dungeon of a self-contained seed. The others stay"""
-    dungeons = tuple(sorted(doors.links))
+    dungeons = doors.crossed
     leads, most = fits.leads(dungeons), _mostLocks(settings, dungeons)
     if not hasattr(next(plan for plan in doors.plans if plan.number == dungeon), "deal"):
         raise ChoiceError("%s is built by hand" % DUNGEON_NAMES[dungeon])
@@ -356,10 +372,10 @@ def chooseDoors(rnd, settings, doors, wanted, shut, dungeons, fits):
     where = {}  # {the dungeon a doorway is in now: {doorway: kind}}
     for (home, n), kind in wanted.items():
         a, b = DOORWAYS[home][n][:2]
-        if home not in dungeons or not doors.isThere(home, n):
-            raise ChoiceError("A doorway you chose is not on the map now: %03X-%03X" % (a, b))
+        if home not in homes(dungeons) or not doors.isThere(home, n):
+            raise ChoiceError("A doorway you chose is not on the map now")
         if kind == BOMBABLE and (a, b) in getattr(DUNGEONS[home], "NO_BOMB_WALL", ()) and home in doors.links:
-            raise ChoiceError("The doorway %03X-%03X can't be a bomb wall" % (a, b))
+            raise ChoiceError("One of the doorways can't be a bomb wall")
         if kind == KEY and settings.dungeon_keys == "removed":
             raise ChoiceError("There are no small keys with these settings")
         now = doors.now(home, a)
@@ -449,7 +465,7 @@ def _noFit(dungeons, chosen):
 
 
 def _chooseCrossed(rnd, settings, doors, where, chosen_shut, fits):
-    dungeons = tuple(sorted(doors.links))
+    dungeons = doors.crossed
     leads, most = fits.leads(dungeons), _mostLocks(settings, dungeons)
     before = {plan.number: (dict(plan.kinds), list(plan.shut)) for plan in doors.plans}
     no_opening, failed, all_chosen = False, sorted(where), {k: v for chosen in where.values() for k, v in chosen.items()}

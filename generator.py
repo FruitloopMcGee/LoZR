@@ -21,6 +21,7 @@ import patches.nothing
 import patches.runstats
 import patches.doors
 import patches.crossed
+import patches.ownrooms
 import patches.slide
 import patches.stairs
 import patches.trees
@@ -144,6 +145,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     patches.hearts.setConstants(settings)
     crossed_layouts = patches.crossed.crossedLayouts(logic.world_setup.doors)
     patches.crossed.setConstants(crossed_layouts)
+    patches.ownrooms.setConstants(logic.world_setup.doors)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
     assembler.const("HEARTS_HEAL", 12 if settings.hardmode == "oracle" else 24)  # (8 a heart; half in Oracle, as its drops)
@@ -517,6 +519,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings, seed_name)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)
+    patches.ownrooms.follow(rom)  # (after the enemizer)
     patches.runstats.addRunStats(rom, settings, item_list, seed_name or "")  # (after everything that changes the item pictures)
     doors = patches.mapbar.shuffledDungeonDoors(logic) if settings.overworld in ("normal", "nodungeons") else None
     if settings.itembar or settings.gearcolors or doors or 'keysanity' in (settings.dungeon_keys, settings.nightmare_keys):  # (after everything that changes the item pictures)

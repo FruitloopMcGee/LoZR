@@ -1,4 +1,6 @@
+import doorrando
 import dungeongen.dungeongen
+import ownrooms
 from . import dungeon1
 from . import dungeon2
 from . import dungeon3
@@ -25,8 +27,8 @@ def construct(configuration_options, *, world_setup, world, requirements_setting
     doors = world_setup.doors
     if doors and doors.links:  # Crossed doors: which of its dungeons each room is in now. The last room of each leads on as without
         dungeons = {number: dungeon for number, dungeon in zip(world_setup.dungeon_chain, chain) if isinstance(number, int)}
-        crossed.join(dungeons, doors)
-        for number in doors.links:
+        crossed.join(dungeons, doors, ownrooms.Rooms(configuration_options, world_setup, requirements_settings) if doorrando.OWN in doors.links else None)
+        for number in doors.crossed:
             dungeon = dungeons[number]
             assert dungeon.final_room.dungeon == number
             crossed.addSpots(dungeon, number, world_setup, requirements_settings, lambda home: requirements_settings)

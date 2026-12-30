@@ -24,7 +24,7 @@ The Color Dungeon's entrance has no portal.
 patches/slide.py handles tiles and colors while a room slides in."""
 import assembler
 from assembler import ASM, Assembler
-from patches import banks
+from patches import banks, ownrooms
 
 from roomEditor import RoomEditor, ObjectWarp
 
@@ -73,7 +73,9 @@ COLOR_ROOM_SETS, COLOR_ROOM_SPRITES, COLOR_SETS, BOSS_SPRITES, BOSS_COLORS = 0x2
 
 
 def pageOf(map_nr):
-    """The rooms of a map: 0x100, 0x200 or 0x300 and up"""
+    """The rooms of a map: 0x100, 0x200 or 0x300 and up. 0x400 and up: ours (patches/ownrooms.py)"""
+    if ownrooms.OWN_MAPS <= map_nr < NONE:
+        return ownrooms.FIRST + (map_nr - ownrooms.OWN_MAPS << 8)
     return 0x300 if map_nr == COLOR else 0x200 if 0x06 <= map_nr < 0x1A else 0x100
 
 
@@ -158,6 +160,16 @@ COLOR_ROOMS := $%04X
     jp   ColorRoom              ; +24
     jp   Minimap                ; +27
     jp   FloorName              ; +30
+#IF OWN_ROOMS
+    jp   CellStatus             ; +33: patches/ownrooms.py
+    jp   LoadRooms              ; +36
+    jp   SaveRooms              ; +39
+    jp   Objects                ; +42
+    jp   Entities               ; +45
+    jp   Tileset                ; +48
+    jp   Sheets                 ; +51
+    jp   Sync                   ; +54 (ownrooms.py SYNC)
+#ENDIF
 
 ; As the game does with its own list (21:518B): the colours for this way into a room
 RoomPalettes:
@@ -308,6 +320,31 @@ PortalWarp:
 
 ; Set hDungeonNow for the room Link warps to. Carry: it is in OWNERS (hl: where)
 SetDungeon:
+#IF OWN_ROOMS
+    call Leave
+    ldh  a, [hMapId]
+    call IsOwn
+    jr   nc, .game
+    ld   b, a
+    ldh  a, [hMapRoom]
+    ld   e, a
+    ld   a, b
+    call Enter
+    ld   a, [REC_MAP]
+    ldh  [hMapId], a
+    ld   a, [REC_ROOM]
+    ldh  [hMapRoom], a
+    ldh  a, [OWN_MAP]
+    add  a, HIGH(OWN_OWNERS) - OWN_MAPS & $FF
+    ld   h, a
+    ldh  a, [OWN_ROOM]
+    ld   l, a
+    ld   a, [hl]
+    ldh  [hDungeonNow], a
+    scf
+    ret
+.game:
+#ENDIF
     ldh  a, [hMapId]
     ld   h, HIGH(OWNERS)
     cp   $06
@@ -388,6 +425,9 @@ CellMap:
 
 ; How the rooms of the floor that Link is on look on the pause screen's map, for LoadMinimap
 Minimap:
+#IF OWN_ROOMS
+    call Sync
+#ENDIF
     call LayoutPage
     ld   a, [$DBAE]             ; wIndoorRoom
     and  $C0
@@ -407,6 +447,15 @@ Minimap:
     cp   $08
     jr   c, .page
     inc  b
+#IF OWN_ROOMS
+    call IsOwn
+    jr   nc, .color
+    sub  OWN_MAPS
+    add  a, HIGH(LOOKS) + 3
+    ld   b, a
+    jr   .page
+.color:
+#ENDIF
     inc  a                      ; ($FF: the Color Dungeon)
     ld   a, NO_ROOM
     jr   nz, .set
@@ -454,9 +503,22 @@ FloorName:
 ; Like CellMap, and Link goes to that room (14:58CE)
 EnterRoom:
     call CellMap
+#IF OWN_ROOMS
+    call Leave
+    ldh  a, [CELL_MAP]
+    call IsOwn
+    jr   nc, .game
+    call Enter
+    ld   a, [REC_ROOM]
+    ld   e, a
+    ld   a, [REC_MAP]
+.game:
+#ENDIF
     ldh  [hMapId], a
     ret
 
+#IF OWN_ROOMS
+#ELSE
 ; Replaces 01:5F02. The game remembers beaten enemies of the last 6 rooms by low byte (wEntitiesClearedRooms).
 ; Two rooms here can share one, so RECENT_PAGES tells them apart
 RecentRoom:
@@ -519,7 +581,7 @@ RecentRoom:
     xor  a
     ld   [bc], a
     ret
-
+#ENDIF
 """
 
 
@@ -541,9 +603,10 @@ def addCrossed(rom, layouts):
     patches.controls.addFarCall37(rom)
     _setMaps(rom, layouts)
     tower = next((map_nr for map_nr, layout in layouts.items() if 0x222 in layout), TOWER)
+    own = [room for layout in layouts.values() for room in layout if room >= ownrooms.FIRST]
     asm = Assembler()
     asm.process("MAP_FLOORS := $%04X\nFLOOR_TILE := $%04X\nCOLOR_LAYOUT := $%02X\nTOWER_DOWN := $%02X\nTOWER_IS := $%02X\nTOWER_MAP := $%02X\n" % (FLOORS, FLOOR_TILE, COLOR_LAYOUT, TOWER_DOWN, tower, TOWER if TOWER in layouts else 0xFD) +
-                CODE_ASM, base_address=CODE, bank=CROSSED_BANK)
+                ("BANK_SELF := $%02X\n" % CROSSED_BANK + ownrooms.CONSTANTS if own else "") + CODE_ASM + (ownrooms.CODE_ASM if own else ""), base_address=CODE, bank=CROSSED_BANK)
     asm.link()
     code = list(asm.getSections())[0].data
     bank = rom.banks[CROSSED_BANK]
@@ -553,6 +616,9 @@ def addCrossed(rom, layouts):
     set_dungeon, cell_map, enter_room, find_cell, find_portal, portal_warp, recent_room, room_palettes, color_room, minimap, floor_name = range(CODE, CODE + 33, 3)
 
     _setPalettes(rom, layouts, room_palettes, color_room)
+    if own:
+        cell_status, load_rooms, save_rooms, *hooks = range(CODE + 33, CODE + 54, 3)
+        ownrooms.addHooks(rom, CROSSED_BANK, *hooks, save_rooms)
 
     # hMapId -> hDungeonNow in the game's code: what goes by the dungeon Link is in
     for bank_nr, addr in (
@@ -688,8 +754,11 @@ def addCrossed(rom, layouts):
         ld   a, $%02X
         jp   $3FF5
     """ % (cell_map, enter_room, CROSSED_BANK))
-    rom.patch(0x14, 0x1867, ASM("ld a, [hl]\nld e, a\nld d, $00"), ASM("call $%04X" % STUB_14), fill_nop=True)
-    rom.patch(0x14, 0x186E, "F0F7", "F0%02X" % (CELL_MAP & 0xFF))
+    if own:  # (+ 15: go)
+        rom.patch(0x14, 0x1866, 0x1884, ASM("ld hl, $%04X\njp $%04X" % (cell_status, STUB_14 + 15)), fill_nop=True)
+    else:
+        rom.patch(0x14, 0x1867, ASM("ld a, [hl]\nld e, a\nld d, $00"), ASM("call $%04X" % STUB_14), fill_nop=True)
+        rom.patch(0x14, 0x186E, "F0F7", "F0%02X" % (CELL_MAP & 0xFF))
     rom.patch(0x14, 0x18CE, ASM("ld a, [hl]\nldh [hMapRoom], a"), ASM("call $%04X" % (STUB_14 + 5)))
     # A saved or a new game starts (01:538E)
     _stub(rom, 0x01, STUB_1, """
@@ -707,7 +776,7 @@ def addCrossed(rom, layouts):
         ld   hl, $%04X
         ld   a, $%02X
         jp   $3FF5
-    """ % (set_dungeon, CROSSED_BANK))
+    """ % (load_rooms if own else set_dungeon, CROSSED_BANK))
     rom.patch(0x01, 0x138E, ASM("ld a, $02\nld [$D6FF], a\nret"), ASM("jp $%04X" % STUB_1), fill_nop=True)
     # The last rooms (UpdateRecentRoomsList)
     rom.patch(0x01, 0x1F02, 0x1F2E, ASM("""
@@ -900,7 +969,7 @@ def _setMaps(rom, layouts):
             for n, room in enumerate(gameRooms(game[layout_nr * 64:layout_nr * 64 + 64], map_nr)):
                 if room and (room not in SHADOWS.values() or layout_nr == TOWER_DOWN):
                     look[room], origin[room] = 0xEF if room in HIDDEN else minimaps[minimapAt(minimap) + n], map_nr
-    rooms = [room for layout in layouts.values() for room in layout if room]
+    rooms = [room for layout in layouts.values() for room in layout if 0 < room < ownrooms.FIRST]
     wanted = set(origin) - set(SHADOWS.values())
     assert len(rooms) == len(set(rooms)) and set(rooms) == wanted, "not the rooms of these dungeons: %s" % ", ".join("%03X" % room for room in set(rooms) ^ wanted)
 
@@ -912,6 +981,8 @@ def _setMaps(rom, layouts):
                 else:
                     bank[ORIGINS - 0x4000 + layout_nr * 256 + n] = NONE
 
+    for room, own in rom.own_rooms.items():
+        look[room], origin[room] = 0xEF, ownrooms.mapOf(room)  # (a room without a chest)
     for room, how in look.items():
         bank[LOOKS - 0x4000 + room - 0x100] = how
 
@@ -919,7 +990,10 @@ def _setMaps(rom, layouts):
         for n, room in enumerate(layout):
             bank[LOWS - 0x4000 + layout_nr * 256 + n] = room & 0xFF
             bank[ORIGINS - 0x4000 + layout_nr * 256 + n] = origin[room] if room else NONE
-            if room:
+            if room >= ownrooms.FIRST:
+                bank[ownrooms.OWNERS - 0x4000 + room - ownrooms.FIRST] = map_nr
+                bank[ownrooms.OWNERS + CELLS - OWNERS - 0x4000 + room - ownrooms.FIRST] = n
+            elif room:
                 bank[OWNERS - 0x4000 + room - 0x100] = map_nr
                 bank[CELLS - 0x4000 + room - 0x100] = n
 
@@ -952,7 +1026,7 @@ def _setMaps(rom, layouts):
     # the ways to the entrance
     for map_nr, entrance in entrances.items():
         bank[ENTRANCES - 0x4000 + (map_nr if map_nr != COLOR else -1)] = entrance
-    owner, portals = {room: map_nr for map_nr, layout in layouts.items() for room in layout if room}, []
+    owner, portals = {room: map_nr for map_nr, layout in layouts.items() for room in layout if 0 < room < ownrooms.FIRST}, []
     for map_nr in range(8):
         two = rom.banks[0x19][DUNGEON_WARPS + map_nr * 2:DUNGEON_WARPS + map_nr * 2 + 2]
         room = two[0] if two[1] == entrances[map_nr] else two[1]

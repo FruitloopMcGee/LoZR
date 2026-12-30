@@ -9,7 +9,8 @@ A choice that does not fit raises ChoiceError. Lines in the plan file:
     Door:D2-123-124:KEY         (OPEN, KEY, BOMB, NIGHTMARE: a doorway by its two rooms, doorrando.DOORWAYS, and the dungeon they are in.
                                 With Crossed doors they can be elsewhere in another world. The choice was for that dungeon, so then it is gone)
     Mix:ALL:2, Mix:D3:1         (Crossed doors: other maps than the ones the seed rolled first)
-    Room:D2-37:136              (a dungeon that is built by hand: the room at x 3, y 7 of its map. All its rooms, but for the stairs' passages)
+    Room:D2-37:136              (a dungeon that is built by hand: the room at x 3, y 7 of its map. All its rooms, but for the stairs' passages.
+                                136+1: a copy of that room, ownrooms.py)
     Shut:D2-120:YES             (a room that shuts until its enemies are beaten: doorrando.KILL_ROOMS)
     Price:2A1-1:300, Price:TRACY:20
     Cave:moblin_cave:WALL       (or OPEN: patches/bombcaves.py)
@@ -296,16 +297,27 @@ class Choices:
             (result.add if value == "YES" else result.discard)(self._dungeon(name))
         return result
 
+    def ownRooms(self):
+        """The names of the rooms of our own that it has (ownrooms.py)"""
+        import ownrooms
+        names = [room for room in self.rooms.values() if "+" in room]
+        for name in names:
+            problem = ownrooms.problem(name)
+            if problem or names.count(name) > 1:
+                raise ChoiceError(problem or "The plan has the room %s twice" % name)
+        return names
+
     def builds(self, settings, dungeons, vanilla):
         """{dungeon: crossed.Build}"""
         import crossed
         import doorrando
+        import ownrooms
         result = {}
         for name, room in self.rooms.items():
             place = re.fullmatch(r"D([0-8])-([0-7])([0-7])", name)
-            if not place or not re.fullmatch(r"[0-3][0-9A-F]{2}", room):
+            if not place or not re.fullmatch(r"[0-3][0-9A-F]{2}(\+[0-9]+)?", room):
                 raise ChoiceError("The plan has no room %s:%s" % (name, room))
-            result.setdefault(int(place[1]), crossed.Build({})).cells[int(place[2]), int(place[3])] = int(room, 16)
+            result.setdefault(int(place[1]), crossed.Build({})).cells[int(place[2]), int(place[3])] = ownrooms.numberOf(room)
         if result:
             if settings.crossdoors != "contained" or settings.dungeonfloors:
                 raise ChoiceError("Building dungeons needs Crossed doors on Self-contained, and one floor")
@@ -321,6 +333,7 @@ class Choices:
     def changeDoors(self, world_setup, settings, dungeons, fits):
         """dungeons: those of this seed (all, but for Dungeon chain)"""
         import doorrando
+        import ownrooms
         for name, times in self.mix.items():
             if name != "ALL" and times:
                 number = self._dungeon(name)
@@ -333,12 +346,12 @@ class Choices:
             raise ChoiceError("The doors of dungeons need the normal overworld or Dungeon chain")
         wanted, now, gone = {}, world_setup.doors or doorrando.Doors({}, {}), []
         for name, kind in self.doors.items():
-            rooms = re.fullmatch(r"D([0-8])-([0-3][0-9A-F]{2})-([0-3][0-9A-F]{2})", name)
-            where = doorrando.WHERE.get((int(rooms[2], 16), int(rooms[3], 16))) if rooms else None
+            rooms = re.fullmatch(r"D([0-8])-([0-3][0-9A-F]{2}(?:\+[0-9]+)?)-([0-3][0-9A-F]{2}|[NESW])", name)
+            where = ownrooms.doorwayOf(rooms[2], rooms[3]) if rooms else None
             if where is None or kind not in KINDS:
                 raise ChoiceError("The plan has no doorway %s:%s" % (name, kind))
             wanted[where] = KINDS[kind]
-            if not now.isThere(*where) or now.now(where[0], int(rooms[2], 16)) != int(rooms[1]):
+            if not now.isThere(*where) or now.now(where[0], ownrooms.numberOf(rooms[2])) != int(rooms[1]):
                 gone.append(name)
         shut = {}
         for name, value in self.shut.items():

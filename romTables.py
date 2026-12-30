@@ -199,6 +199,9 @@ class ROMWithTables(ROM):
         self.room_sprite_data_overworld = OverworldRoomSpriteData(self)
         self.room_sprite_data_indoor = IndoorRoomSpriteData(self)
 
+        from patches.ownrooms import OwnRooms
+        self.own_rooms = OwnRooms(self)
+
         # Backgrounds for things like the title screen.
         self.background_tiles = BackgroundTilesTable(self)
         self.background_attributes = BackgroundAttributeTable(self)
@@ -216,6 +219,7 @@ class ROMWithTables(ROM):
         self.patch(0x00, 0x0DFA, ASM("ld hl, $763B"), ASM("ld hl, $%04x" % (leftover_storage[0]["start"] | 0x4000)))
         self.room_sprite_data_indoor.adjustDataStart(leftover_storage[0]["start"])
         self.room_sprite_data_indoor.store(self)
+        self.own_rooms.store(self)
         self.background_tiles.store(self)
         self.background_attributes.store(self)
         super().save(filename, name=name)

@@ -7,7 +7,7 @@ nothing says so in wZoomCore, and the map is as it was. This file writes what th
   ZOOM_CHECKS the rooms' checks (addZoomChecks), with Checks on map
   ZOOM_ROOMS  a record per room (roomRecord): which tiles and colors, its 10x8 objects, and which of them change with its status:
               opened chests, doors and caves. What Link cuts or lifts grows back in the game, and is as new here"""
-from patches import banks, crossed, freecamera
+from patches import banks, crossed, freecamera, ownrooms
 
 SIGN = b"LoZR zoom map  1"
 PAGES = 0x4020      # per page (the world, then patches/mapbar.py COLUMN_DUNGEONS): how many floors (0: no page), and where its cells are
@@ -16,6 +16,7 @@ CELLS = 0x4060      # a room's number per cell (2 bytes, $FFFF: none): the world
 ROOMS = 0x5800      # per room, 3 bytes: the bank and address of its record (bank 0: none)
 CODE = 0x7000       # ZoomButtons, +3 PageOpen
 ROOM_COUNT = 0x316
+LAST_ROOM = 0x3FF   # here rooms of our own (patches/ownrooms.py) count from ROOM_COUNT to this
 FIRST, ALL = 0, 1   # a record's changes: only the first whose status bits are all set, or all of them
 COLOR_MAP = 0xFF
 
@@ -52,7 +53,7 @@ def _underground(rom):
 
 def _homeMaps(rom, pages):
     """{dungeon room: the map it is from}: its walls and colors, wherever Crossed doors puts it"""
-    homes = {}
+    homes = {room: own.map_nr for room, own in rom.own_rooms.items()}
     mixed = bool(crossed.readLayouts(rom))
     for map_nr in [0xFF, *range(8)]:
         lows = crossed.gameLayout(rom, crossed.layoutOf(map_nr)) if mixed else rom.banks[0x14][crossed.LAYOUTS + crossed.layoutOf(map_nr) * 64:][:64]
@@ -73,7 +74,7 @@ def _tilesets(rom, homes, places):
         tileset = freecamera.roomTileset(rom, room)
         found[room] = None if tileset == freecamera.TILESET_KEEP else tileset
     for room in homes:
-        tileset = rom.banks[0x20][0x2EB3 + room - 0x100] if room < 0x300 else 0
+        tileset = rom.banks[0x20][0x2EB3 + room - 0x100] if room < 0x300 else rom.own_rooms[room].tileset if room in rom.own_rooms else 0
         found[room] = None if tileset == 0xFF else tileset
     for _ in range(16):
         missing = [room for room in found if found[room] is None]
@@ -104,7 +105,17 @@ def _neighbours(pages):
     return places
 
 
+def _number(room):
+    """The room's number here"""
+    if room < ownrooms.FIRST or room == 0xFFFF:
+        return room
+    number = ROOM_COUNT + room - ownrooms.FIRST - 1
+    return number if number <= LAST_ROOM else 0xFFFF
+
+
 def _status(room):
+    if room >= ownrooms.FIRST:
+        return ownrooms.STATUS + room - ownrooms.FIRST
     return (0xDDE0 - 0x300 if room >= 0x300 else 0xD800) + room
 
 
@@ -134,7 +145,7 @@ def roomRecord(rom, room, home, tileset, sheets):
         mask = freecamera.indoorStatusMask(plain, dungeon=True)
         changes = [(1 << bit, freecamera.indoorStatusObjects(plain, under, 1 << bit, dungeon=True)) for bit in range(8) if mask >> bit & 1]
         tiles = info.getTileset(animation, switch_blocks=0xDB in plain or 0xDC in plain)
-        if room >= 0x300:
+        if 0x300 <= room < ownrooms.FIRST:
             tilemap = 2
             high, bank = rom.banks[freecamera.COLOR_ROOM_TILES[0]][freecamera.COLOR_ROOM_TILES[1] - 0x4000 + (room & 0xFF) * 2:][:2]
             tiles[:16] = [(bank & 0x3F, (high << 8) - 0x4000 + n * 16) for n in range(16)]
@@ -406,6 +417,10 @@ CellShows:
     cp   $03
     jr   nz, .status
     ld   a, e               ; the Color Dungeon: $DDE0
+#IF OWN_ROOMS
+    cp   LOW(ROOM_COUNT)
+    jr   nc, .own
+#ENDIF
     add  a, $E0
     ld   e, a
     ld   d, $DD - $D8
@@ -419,6 +434,29 @@ CellShows:
 .no:
     xor  a
     ret
+#IF OWN_ROOMS
+.own:
+    call OwnStatus
+    and  $80
+    ret
+
+; a: the low byte of the number that a room of our own has here -> a: its status (patches/ownrooms.py)
+OwnStatus:
+    sub  LOW(ROOM_COUNT) - 1
+    ld   e, a
+    ld   d, HIGH(OWN_STATUS)
+    call $27D0              ; EnableSRAM
+    ld   a, [de]
+    ret
+
+; That of the room Link is in is there, too
+OwnSync:
+    ld   a, BANK_SELF
+    push af
+    ld   hl, OWN_SYNC
+    ld   a, OWN_SYNC_BANK
+    jp   $3FF5
+#ENDIF
 
 ; a: a page -> hl: its cells
 PageCells:
@@ -456,6 +494,11 @@ HasMap:
 ; c: a dungeon's page. wZoomCell, not 0: it can be opened: he has the map, or (with this core) was in one of its rooms. Keeps bc
 PageOpen:
     push bc
+#IF OWN_ROOMS
+    call OwnSync
+    pop  bc
+    push bc
+#ENDIF
     ld   a, c
     call HasMap
     jr   nz, .yes
@@ -487,6 +530,13 @@ PageOpen:
     cp   $03
     jr   nz, .status
     ld   a, e
+#IF OWN_ROOMS
+    cp   LOW(ROOM_COUNT)
+    jr   c, .color
+    call OwnStatus
+    jr   .seen
+.color:
+#ENDIF
     add  a, $E0
     ld   e, a
     ld   a, $DD - $D8
@@ -494,6 +544,7 @@ PageOpen:
     add  a, $D8
     ld   d, a
     ld   a, [de]
+.seen:
     and  $80
     jr   nz, .yes
 .next:
@@ -591,7 +642,7 @@ def addZoomMap(rom, dungeons=True):
     for n, cells in enumerate([list(range(256))] + [[room or 0xFFFF for room in cells] for _, cells in pages]):
         bank[PAGES - 0x4000 + n * 3:PAGES - 0x4000 + n * 3 + 3] = bytes([len(cells) // 64 if n else 1, at & 0xFF, (at >> 8) + 0x40])
         for room in cells:
-            bank[at:at + 2] = room.to_bytes(2, "little")
+            bank[at:at + 2] = _number(room).to_bytes(2, "little")
             at += 2
     assert at <= ROOMS - 0x4000
     from patches.dungeon import CHAIN_ENTRANCES
@@ -599,7 +650,7 @@ def addZoomMap(rom, dungeons=True):
         entrance = CHAIN_ENTRANCES[map_nr + 1 & 0xFF]
         bank[ENTRANCES - 0x4000 + n] = cells[:64].index(entrance) if entrance in cells[:64] else 0xFF
     sheets, records = [], {}
-    rooms = list(range(256)) + sorted({room for _, cells in pages for room in cells if room})
+    rooms = list(range(256)) + sorted({room for _, cells in pages for room in cells if room and _number(room) != 0xFFFF})
     for room in rooms:
         records[room] = roomRecord(rom, room, homes.get(room, 0), tilesets[room], sheets)
     assert len(sheets) <= SHEET_BANKS * SHEETS_A_BANK, "too many tile sheets: %d" % len(sheets)
@@ -611,11 +662,13 @@ def addZoomMap(rom, dungeons=True):
             now, at = now + 1, 0
         assert now < banks.ZOOM_ROOMS_END, "too many rooms"
         rom.banks[now][at:at + len(record)] = record
+        room = _number(room)
         bank[ROOMS - 0x4000 + room * 3:ROOMS - 0x4000 + room * 3 + 3] = bytes([now, at & 0xFF, (at >> 8) + 0x40])
         at += len(record)
     from assembler import Assembler
     asm = Assembler()
-    asm.process("PAGES := $%04X\nENTRANCES := $%04X\n" % (PAGES, ENTRANCES) + CODE_ASM, base_address=CODE, bank=banks.ZOOM_MAP)
+    asm.process("PAGES := $%04X\nENTRANCES := $%04X\nROOM_COUNT := $%04X\nBANK_SELF := $%02X\nOWN_STATUS := $%04X\nOWN_SYNC_BANK := $%02X\nOWN_SYNC := $%04X\n" % (
+                PAGES, ENTRANCES, ROOM_COUNT, banks.ZOOM_MAP, ownrooms.STATUS, banks.CROSSED, crossed.CODE + ownrooms.SYNC) + CODE_ASM, base_address=CODE, bank=banks.ZOOM_MAP)
     asm.link()
     code = list(asm.getSections())[0].data
     assert CODE + len(code) <= 0x8000

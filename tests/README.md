@@ -6,6 +6,7 @@ They need Python 3 and your own Link's Awakening DX ROM (English v1.0), which is
 |---|---|---|
 | `same_seeds.py` | Makes the same seeds with your files and with the last commit. They must match, byte by byte | After cleaning up code |
 | `random_seeds.py` | Makes seeds with all kinds of settings, reads them back and compares. Nobody may get stuck | After any change to settings, logic or items |
+| `copies.py` | Checks the list of rooms that can be copied | After a change to `ownrooms.COPIES` or a dungeon's rooms |
 | `play_seeds.py` | Plays whole seeds with Crossed doors from start to end, walking on the ROM's own tiles | After any change to dungeons |
 
 ```

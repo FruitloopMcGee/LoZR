@@ -305,10 +305,21 @@ FindRoom:
     cp   $FE
     jr   z, .none
     ld   b, a
+#IF OWN_ROOMS
+    ldh  a, [$FF81]             ; hOwnMap, hOwnRoom: a room of our own (patches/ownrooms.py)
+    and  a
+    jr   z, .game
+    cp   b
+    jr   nz, .no
+    ldh  a, [$FF82]
+    jr   .low
+.game:
+#ENDIF
     ldh  a, [hMapId]
     cp   b
     jr   nz, .no
     ldh  a, [hMapRoom]
+.low:
     cp   [hl]
     jr   nz, .no
     inc  hl
@@ -441,6 +452,7 @@ def addBossDoors(rom, boss_mapping, souls, doors, keys=True):
     """boss_mapping: by dungeon, its boss. souls: Boss souls. doors: doorrando.Doors or None. keys: there are nightmare keys. After patches/stairs.py"""
     import doorrando
     import patches.freecamera
+    import patches.ownrooms
     from utils import _NAMES
     elsewhere = {number: doors.nightmareDoorway(number) for number in range(1, 9) if doors and doors.nightmare(number)}
     if not souls and not elsewhere:
@@ -467,7 +479,7 @@ def addBossDoors(rom, boss_mapping, souls, doors, keys=True):
             home_now = doorrando.HOME[room]
             for place in (room, getattr(doorrando.DUNGEONS[home_now], "SHADOWS", {}).get(room)):  # (Eagle's Tower: the room that takes its place)
                 if place:
-                    rooms.append((home_now - 1 & 0xFF, place & 0xFF, side, ((at, 0), (at, 7), (0, at), (9, at))[side], NIGHTMARE_DOORS[side][0]))
+                    rooms.append((patches.ownrooms.mapOf(place) if home_now == doorrando.OWN else home_now - 1 & 0xFF, place & 0xFF, side, ((at, 0), (at, 7), (0, at), (9, at))[side], NIGHTMARE_DOORS[side][0]))
     _put(rom, BANK, ROOMS, b"".join(bytes((map_nr, room, side, y << 4 | x, obj)) for map_nr, room, side, (x, y), obj in rooms) + b"\xFE")
     _put(rom, BANK, SECONDS, bytes(second for _, second in NIGHTMARE_DOORS))
     for number in range(8):
@@ -568,6 +580,7 @@ def addBossDoors(rom, boss_mapping, souls, doors, keys=True):
 
 def roomDoor(rom, room):
     """{cell (x + y * 10): (locked door's object, nightmare door's)}, for code that reads room data (patches/freecamera.py)"""
+    from patches.crossed import pageOf
     if len(rom.banks) <= BANK or not any(rom.banks[BANK][ROOMS - 0x4000:ROOMS - 0x4000 + 5]):
         return {}
     data = rom.banks[BANK][ROOMS - 0x4000:]
@@ -575,7 +588,7 @@ def roomDoor(rom, room):
         if data[at] == 0xFE:
             return {}
         map_nr, low, side, cell = data[at:at + 4]
-        if (0x300 if map_nr == 0xFF else 0x200 if map_nr >= 6 else 0x100) | low == room:
+        if pageOf(map_nr) | low == room:
             first = (cell & 0x0F) + (cell >> 4) * 10
             return {n: pair for n, pair in zip((first, first + (1 if side < 2 else 10)), zip(KEY_DOORS[side], NIGHTMARE_DOORS[side]))}
 

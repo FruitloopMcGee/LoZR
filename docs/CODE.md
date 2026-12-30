@@ -40,6 +40,7 @@ picked          bosses, pots...     which item    there are       where they fit
 |---|---|---|---|
 | Door rando | `doorrando.py` | `logic/doors.py`, `logic/doors0.py` to `doors8.py` | `patches/doors.py` |
 | Crossed doors, floors | `crossed.py` | `logic/crossed.py` | `patches/crossed.py` |
+| Rooms of our own (more than the game has numbers for) | a plan (`planworld.py`), `ownrooms.py` | `ownrooms.py` | `patches/ownrooms.py` |
 | New stairs | `crossed.py` | `logic/crossed.py` | `patches/stairs.py` |
 | Slides between different rooms | - | - | `patches/slide.py`, `slidecolors.py` |
 | Insane Mode | `fights.py` | `logic/doors.py` (fights) | `patches/fights.py`, `bossfights.py`, `sidefights.py` (fish, eagle) |
@@ -81,6 +82,10 @@ picked          bosses, pots...     which item    there are       where they fit
 3. `logic/crossed.py` checks that nobody gets stuck. `Leads` is the fast check while picking, `join` builds the real logic.
 4. `patches/doors.py` writes `Doors` into the ROM, and `readDoors` reads it back.
 5. In the game, `hMapRoom` still says which room it is, and `hDungeonNow` says which dungeon Link is in (`patches/crossed.py`).
+
+Rooms of our own have the numbers `0x400` and up, and come from one more place beside the nine dungeons (`doorrando.OWN`), so the lists of
+`logic/doors*.py` work for them too. `RoomEditor` reads and writes them like any other room. The ROM gets a bank for them, and more if they need it.
+In the game Link is in a room that is never used, and `hOwnMap`, `hOwnRoom` say which one it really is.
 
 ## Rules for changes to the game
 
