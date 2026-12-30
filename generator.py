@@ -585,4 +585,5 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     progress.report(95, "Finishing the ROM")
     for pymod in pymods:
         pymod.postPatch(rom)
+    patches.roomrules.finish(rom)
     return rom

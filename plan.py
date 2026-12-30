@@ -37,6 +37,11 @@ class Plan:
                 _, name, text = (line + "::").split(":", 2)
                 self.world.hints[name.strip().upper()] = text[:-2].strip()
                 continue
+            if line.upper().startswith("DRAWING:"):  # (its last part is the player's own texts: roomdraw.py)
+                _, name, code = (line + "::").split(":", 2)
+                *code, texts = (code[:-2].strip() + "/" * max(0, 7 - code.count("/"))).split("/", 7)
+                self.world.drawings[name.strip().upper()] = "/".join([part.upper() for part in code] + [texts]).rstrip("/")
+                continue
             if ";" in line:
                 line = line[:line.find(";")]
             if "#" in line:

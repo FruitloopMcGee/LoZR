@@ -9,11 +9,13 @@ from assembler import ASM, Assembler
 from patches import banks, ownrooms
 
 BANK = banks.ROOM_RULES
-CODE, TILES, DIRECTORY, DATA, PICTURES = 0x4000, 0x4C00, 0x5000, 0x5400, 0x7F00  # in it: the code, the 4 tiles of each object, where each
-# room's rules are (0: none), the rules, the pictures
+CODE, TILES, SOLID, DIRECTORY, DATA, PICTURES = 0x4000, 0x5400, 0x5800, 0x5C00, 0x6000, 0x7F00  # in it: the code, the 4 tiles of each object,
+# how solid each is, where each room's rules are (0: none), the rules, the pictures
 STATE = 0xBF00                                   # save memory: nothing else uses it. How it stands in the room Link is in
 STUB, TILE_STUB = 0x7E94, 0x0D36                 # free: bank 2, bank 0 (where patches/ownrooms.py made space)
 FOR_METATILES, PHYSICS = (0x08, 0x03B0), 0x0BD4  # by object: its 4 tiles, how solid it is
+OBJECTS_THERE = 0xEC                             # the game's list of tiles has that many. What comes next is the Color Dungeon's list
+NEW_LIST = 0x7A90                                # bank 8, free: so this is a longer one
 SOLVED = 0x20                                    # the room's status: all rules are done
 # What the four look like: a quarter (8x8), the rest is its mirror image, or a left half (8x16). 0-3 are the colors
 PRESSED_ART = """
@@ -22,15 +24,38 @@ PRESSED_ART = """
 MARK_ART = """
     11111111 13333311 13222211 13211111 13211111 13211111 11111111 11111111
 """
+STEP_ART = """
+    00000000 02222222 02111111 02111111 02111111 02111111 02111111 02111111
+"""
+LIT_ART = """
+    33333333 32222222 32000000 32011111 32010000 32010000 32010000 32010000
+"""
+ICE_ART = """
+    00000001 00100000 01000010 00000100 00001000 10000000 00000100 00001000
+"""
+SWITCH_ART = """
+    11111333 11133222 11322211 13221110 13221100 32211100 32211111 32221111
+"""
+STONE_ART = """
+    11113333 11332222 13222222 13211111 13222222 13211112 13222222 13211111
+    13222222 13211122 13222222 13222222 13222222 33333333 32222222 33333333
+"""
 LEVER_ART = """
     33333333 30000000 30222222 30221133 30213000 30213022 30213022 30213222
     30221333 30222132 30222132 30222133 30222222 30222222 30000000 33333333
 """
-PULLED_ART = """
-    33333333 30000000 30222222 30222133 30222132 30222132 30222132 30222132
-    30221132 30213333 30213000 30213022 30213022 30221333 30000000 33333333
+# The rolling block's three symbols: on top (and on the squares that want it), then in front
+DICE_ART = """
+    33333333 32222222 32222000 32220000 32220011 32220011 32220000 32222000
+    32222222 32222222 33333333 31111100 31111000 31111000 31111100 33333333
+    33333333 32222222 32022222 32202222 32220222 32222022 32222200 32222220
+    32222220 32222222 33333333 31011111 31101111 31110111 31111001 33333333
+    33333333 32222222 32000000 32222222 32000000 32222222 32000000 32222222
+    32222222 32222222 33333333 31000000 31111111 31000000 31111111 33333333
 """
+DICE_LIKE = 0xA7, 0xAA, 0x20            # the colors of each: as these objects
 FLIP_X, FLIP_Y = 0x20, 0x40
+DICE_TILES = 0x00, 0x01, 0x02, 0x03, 0x0E, 0x0F
 QUARTER = (0, FLIP_X, FLIP_Y, FLIP_X | FLIP_Y)
 # {object: (its tiles, their flips, the object with the same colors, is it solid?)}
 OBJECTS = {
@@ -38,7 +63,21 @@ OBJECTS = {
     roomdraw.PRESSED: ((0x04,) * 4, QUARTER, 0xAA, 0x00),
     roomdraw.MARK: ((0x05,) * 4, QUARTER, 0x0D, 0x00),
     roomdraw.LEVER: ((0x06, 0x06, 0x07, 0x07), (0, FLIP_X, 0, FLIP_X), 0xA7, 0x01),
-    roomdraw.PULLED: ((0x08, 0x08, 0x09, 0x09), (0, FLIP_X, 0, FLIP_X), 0xA7, 0x01),
+    roomdraw.PULLED: ((0x06, 0x06, 0x07, 0x07), (FLIP_Y, FLIP_X | FLIP_Y, FLIP_Y, FLIP_X | FLIP_Y), 0xA7, 0x01),
+    roomdraw.STEP: ((0x08,) * 4, QUARTER, 0xAA, 0x00),
+    roomdraw.STEPPED: ((0x09,) * 4, QUARTER, 0xAA, 0x00),
+    roomdraw.LAMP: ((0x08,) * 4, QUARTER, 0xA7, 0x00),
+    roomdraw.LAMP_LIT: ((0x09,) * 4, QUARTER, 0xAA, 0x00),
+    roomdraw.PAD: ((0x08,) * 4, QUARTER, 0x0D, 0x00),
+    roomdraw.PAD_LIT: ((0x09,) * 4, QUARTER, 0xAA, 0x00),
+    roomdraw.ICE: ((0x0A,) * 4, QUARTER, 0xA7, 0x00),
+    roomdraw.SWITCH: ((0x0B,) * 4, QUARTER, 0xA7, 0x01),
+    roomdraw.SWITCHED: ((0x0B,) * 4, QUARTER, 0xAA, 0x01),
+    roomdraw.STONE: ((0x0C, 0x0C, 0x0D, 0x0D), (0, FLIP_X, 0, FLIP_X), 0xA7, 0x01),
+    roomdraw.RAFT: ((0x04,) * 4, QUARTER, 0xA7, 0x00),
+    **{number: ((DICE_TILES[top],) * 2 + (DICE_TILES[front + 3],) * 2, (0, FLIP_X) * 2, (DICE_LIKE[top],) * 2 + (DICE_LIKE[front],) * 2, 0x01)
+       for number, (top, front) in roomdraw.DICE.items()},
+    **{number: ((DICE_TILES[n],) * 4, QUARTER, DICE_LIKE[n], 0x00) for n, number in enumerate(roomdraw.TARGETS)},
 }
 
 CODE_ASM = """
@@ -69,19 +108,49 @@ R_WRONG     := R_ON + 17        ; the rule (from 1) whose buttons come up again
 R_STARTED   := R_ON + 18
 R_PRESSED   := R_ON + $18       ; for each rule, a bit for each of its buttons
 R_FIXED     := R_ON + $20       ; a bit for each cell with a block that can't be pushed (a word for each row)
+R_TIME      := R_ON + $40       ; frames until the room starts over (0: no hurry)
+R_TIMED     := R_ON + $42       ; unless this rule is done (its bit)
+R_SHOW      := R_ON + $43       ; which pad flashes
+R_BACK      := R_ON + $44       ; the rule (from 1) whose tiles turn back
+R_LAMPS     := R_ON + $45       ; how many lamps still switch, and around which cell
+R_LAMP      := R_ON + $46
+R_PATH      := R_ON + $47       ; the moving floor: its squares (0: none), how many, where it is, which way it goes, when it goes on
+R_PATHS     := R_ON + $49
+R_AT        := R_ON + $4A
+R_WAY       := R_ON + $4B
+R_WAIT      := R_ON + $4C
+R_ICE       := R_ON + $4D       ; Link slides: hLinkDirection + 1
+R_DICE      := R_ON + $50       ; the rolling blocks: the cell of each ($FF: none), and which of DICE it is
+DICE        := $F6
+TARGETS     := $FC
+SOLID       := $%04X
+STEP        := $%02X
+STEPPED     := $%02X
+LAMP        := $%02X
+LAMP_LIT    := $%02X
+PAD         := $%02X
+PAD_LIT     := $%02X
+ICE         := $%02X
+SWITCH      := $%02X
+SWITCHED    := $%02X
+STONE       := $%02X
+RAFT        := $%02X
 BLOCK       := $%02X
 PUSH_BLOCK  := $%02X
 LIT         := $%02X
 FLOOR       := $%02X
 CHEST       := $%02X
+MARK        := $02
 BUTTON      := $%02X
 PRESSED     := $%02X
 PULLED      := $%02X
 OBJECTS     := $D711            ; wRoomObjects: rows are 16 apart
 
-; A rule: 0 its length, 1 WHEN, 2 the bits of the rules it waits for, 3 where in it is what it does, 4 how many cells, 5 the cells
-; (y, x: a digit each), for G also what is there at first. Then what it does: 1 D, 2 C, 3 L, 4 F (tile, how many, cells), 5 E, 0: the end
-""" % (BANK, TILES, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE,
+; A rule: 0 its length, 1 WHEN, 2 the bits of the rules it waits for, 3 where in it is what it does, 4 within how many seconds, 5 how many cells,
+; 6 the cells (y, x: a digit each), for G also what is there at first. Then what it does: 1 D, 2 C, 3 L, 4 F (tile, how many, cells), 5 E,
+; 6 Y (how many, each cell and what is under it), 7 M (the text's address), 8 R, 0: the end
+""" % (BANK, TILES, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
+       roomdraw.PAD, roomdraw.PAD_LIT, roomdraw.ICE, roomdraw.SWITCH, roomdraw.SWITCHED, roomdraw.STONE, roomdraw.RAFT,
        roomdraw.BLOCK, roomdraw.PUSH_BLOCK, roomdraw.LIT, roomdraw.FLOOR, roomdraw.CHEST, roomdraw.BUTTON, roomdraw.PRESSED, roomdraw.PULLED) + """
     jp   Frame                  ; +0
     jp   Load                   ; +3
@@ -102,6 +171,8 @@ Frame:
 
 Run:
     ld   a, [R_STARTED]
+    cp   $02
+    ret  z
     and  a
     jr   nz, .started
     inc  a
@@ -112,11 +183,15 @@ Run:
     ld   [R_Y], a
 .started:
     call Lever
+    call Ice
     ld   a, [R_FLAGS]
     rra
     ret  nc
     call Doors
     call Torches
+    call Dice
+    call Raft
+    call Stone
     ld   a, [R_SOLVED]
     and  a
     ret  nz
@@ -127,13 +202,22 @@ Run:
     ld   a, $0F                 ; wRoomEvent: TRIGGER_SHOOT_STATUE_EYE, and nothing happens
     ld   [$C18E], a
 .noArrow:
+    call Hurry
     ld   a, [R_DO + 1]
     and  a
     jp   nz, Act
     ld   a, [R_WRONG]
     and  a
     jp   nz, Wrong
+    ld   a, [R_LAMPS]
+    and  a
+    jp   nz, Lamps
+    ld   a, [R_BACK]
+    and  a
+    jp   nz, Back
+    call Switches
     call Buttons
+    call Pads
     jp   Rules
 
 ; b -> a: 1 << b. Keeps bc, de, hl
@@ -235,7 +319,7 @@ Put:
 Load:
     call $27D0
     ld   hl, R_ON
-    ld   b, $40
+    ld   b, $58
     xor  a
 .clear:
     ld   [hl+], a
@@ -273,12 +357,62 @@ Load:
     inc  e
     dec  b
     jr   nz, .fixed
+    ld   b, [hl]                ; what the ROM can't have: each cell, and what is there
+    inc  hl
+    inc  b
+    jr   .thing
+.place:
+    ld   a, [hl+]
+    ld   e, a
+    ld   a, [hl+]
+    push hl
+    ld   c, a
+    call Object
+    ld   [hl], c
+    pop  hl
+.thing:
+    dec  b
+    jr   nz, .place
     ld   a, l
     ld   [R_RULES], a
     ld   a, h
     ld   [R_RULES + 1], a
     ld   a, $FF
     ld   [R_LAST], a
+    ld   [R_DICE], a
+    ld   [R_DICE + 2], a
+    ld   [R_DICE + 4], a
+    ld   [R_DICE + 6], a
+    ; the rolling blocks: from what is in the room now
+    ld   bc, $5000
+    ld   de, R_DICE
+    ld   hl, OBJECTS
+.die:
+    ld   a, [hl]
+    sub  DICE
+    cp   $06
+    jr   nc, .noDie
+    push af
+    ld   a, l
+    sub  LOW(OBJECTS)
+    ld   [de], a
+    inc  e
+    pop  af
+    ld   [de], a
+    inc  e
+.noDie:
+    inc  l
+    inc  c
+    ld   a, c
+    cp   $0A
+    jr   nz, .sameRow
+    ld   c, $00
+    ld   a, l
+    add  a, $06
+    ld   l, a
+.sameRow:
+    dec  b
+    jr   nz, .die
     ld   a, [R_FLAGS]
     ld   b, a
     and  $01
@@ -308,12 +442,20 @@ Load:
     inc  hl
     ld   c, [hl]                ; (where what it does is)
     inc  hl
-    cp   $02                    ; U, O: its buttons
-    jr   z, .buttons
-    cp   $03
-    jr   nz, .does
-.buttons:
+    inc  hl
+    push hl
+    ld   hl, .looks             ; what its squares look like once it is done
+    add  a, l
+    ld   l, a
+    jr   nc, .look
+    inc  h
+.look:
+    ld   a, [hl]
+    pop  hl
+    and  a
+    jr   z, .does
     push de
+    ld   d, a
     ld   b, [hl]
     inc  hl
 .button:
@@ -321,7 +463,7 @@ Load:
     ld   e, a
     push hl
     call Object
-    ld   [hl], PRESSED
+    ld   [hl], d
     pop  hl
     dec  b
     jr   nz, .button
@@ -338,6 +480,12 @@ Load:
     jr   z, .chest
     cp   $04
     jr   c, .do
+    cp   $08
+    jr   z, .do
+    cp   $07
+    jr   z, .text
+    cp   $06
+    jr   z, .path
     ld   c, a
     ld   a, [hl+]               ; the tile
     ld   d, a
@@ -357,6 +505,15 @@ Load:
     dec  b
     jr   nz, .cell
     jr   .do
+.text:
+    inc  hl
+    inc  hl
+    jr   .do
+.path:
+    call StartRaft
+    jr   .do
+.looks:
+    db   0, 0, PRESSED, PRESSED, 0, 0, 0, 0, 0, PAD_LIT, STEPPED, LAMP_LIT, FLOOR, SWITCHED, 0
 .chest:
     ldh  a, [$FFF8]
     and  $10                    ; (he has what was in it: the game shows it open)
@@ -371,7 +528,7 @@ Load:
 .next:
     pop  bc
     inc  b
-    jr   .rule
+    jp   .rule
 
 ; ---- The lever
 Lever:
@@ -379,13 +536,44 @@ Lever:
     cp   $FF
     ret  z
     ld   e, a
+    call Looks
+    ret  nc
+    ld   a, PULLED
+    call Put
+    ld   a, $11                 ; NOISE_SFX_RUMBLE
+    ldh  [$FFF4], a
+
+; Everything here starts over: Link warps to where he came in
+Restart:
+    ld   a, [REC_ROOM]          ; wEntitiesClearedRooms: its enemies come back
+    ld   l, a
+    ld   h, $CF
+    ld   [hl], $00
+    ld   hl, $D401              ; wWarp0MapCategory, Map, Room, DestinationX, Y
+    ld   a, $01
+    ld   [hl+], a
+    ldh  [$FFBC], a             ; hContinueMusicAfterWarp
+    ldh  a, [OWN_MAP]
+    ld   [hl+], a
+    ldh  a, [OWN_ROOM]
+    ld   [hl+], a
+    ld   a, [R_X]
+    ld   [hl+], a
+    ld   a, [R_Y]
+    ld   [hl], a
+    ld   a, $02                 ; (nothing more happens here)
+    ld   [R_STARTED], a
+    jp   $0C9E                  ; (the screen fades, and Link warps)
+
+; e: a cell with something on a wall -> carry: Link is in front of it and presses A or B. Keeps de
+Looks:
     ld   a, [$C11C]             ; wLinkMotionState
     ld   b, a
     ldh  a, [$FFA2]             ; hLinkPositionZ
     or   b
     ret  nz
     ldh  a, [$FF9E]             ; hLinkDirection: up
-    cp   $02
+    xor  $02
     ret  nz
     ld   a, e
     swap a
@@ -410,27 +598,753 @@ Lever:
     ldh  a, [$FFCC]             ; hJoypadState: A or B
     and  $30
     ret  z
-    ld   a, PULLED
-    call Put
-    ld   a, [REC_ROOM]          ; wEntitiesClearedRooms: its enemies come back
+    scf
+    ret
+
+; ---- A stone with a text, on the wall or not
+Stone:
+    ldh  a, [$FF98]
+    swap a
+    and  $0F
+    ld   b, a
+    ldh  a, [$FF99]
+    sub  $16
+    and  $F0
+    or   b
+    ld   e, a
+    cp   $80
+    ret  nc
+    call Object
+    ld   a, [hl]
+    cp   STONE
+    ret  nz
+    call Looks
+    ret  nc
+    ld   b, $00
+.rule:
+    ld   a, [R_COUNT]
+    cp   b
+    ret  z
+    push de
+    call Rule
+    pop  de
+    inc  hl
+    ld   a, [hl+]
+    cp   $0E                    ; A
+    jr   nz, .next
+    ld   a, [hl]
+    ld   c, a
+    ld   a, [R_SOLVED]
+    and  a
+    jr   nz, .open
+    ld   a, [R_DONE]
+    and  c
+    cp   c
+    jr   nz, .next
+.open:
+    push hl
+    inc  hl
+    inc  hl
+    inc  hl
+    inc  hl
+    ld   a, [hl]
+    pop  hl
+    cp   e
+    jr   z, .found
+.next:
+    inc  b
+    jr   .rule
+.found:
+    call BitOf
+    ld   c, a
+    ld   a, [R_DONE]
+    and  c
+    ld   c, a
+    ld   a, [R_SOLVED]
+    or   c
+    jr   nz, .again
+    ld   a, b                   ; the rule is due
+    add  a, LOW(R_PRESSED)
     ld   l, a
-    ld   h, $CF
-    ld   [hl], $00
-    ld   hl, $D401              ; wWarp0MapCategory, Map, Room, DestinationX, Y
-    ld   a, $01
-    ld   [hl+], a
-    ldh  [$FFBC], a             ; hContinueMusicAfterWarp
-    ldh  a, [OWN_MAP]
-    ld   [hl+], a
-    ldh  a, [OWN_ROOM]
-    ld   [hl+], a
-    ld   a, [R_X]
-    ld   [hl+], a
-    ld   a, [R_Y]
+    ld   h, HIGH(R_PRESSED)
+    ld   [hl], $01
+    ret
+.again:                         ; he reads it once more
+    dec  hl
+    dec  hl
+    ld   d, h
+    ld   e, l
+    inc  hl
+    inc  hl
+    inc  hl
+    ld   l, [hl]
+    ld   h, $00
+    add  hl, de
+.do:
+    ld   a, [hl+]
+    and  a
+    ret  z
+    cp   $07
+    jr   z, Text
+    cp   $08
+    jr   z, .do
+    cp   $04
+    jr   c, .do
+    ret
+
+; hl: where the address of a text is
+Text:
+    ld   a, [hl+]
+    ld   h, [hl]
+    ld   l, a
+    ld   de, $C0A0              ; wCustomMessage
+.letter:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    cp   $FF
+    jr   nz, .letter
+    ld   a, $C9
+    jp   $2385                  ; OpenDialogInTable0
+
+; -> a: the cell Link is on. Keeps c, de, hl
+LinkCell:
+    ldh  a, [$FF98]
+    swap a
+    and  $0F
+    ld   b, a
+    ldh  a, [$FF99]
+    sub  $08
+    and  $F0
+    or   b
+    ret
+
+; ---- A rule has to be done in time
+Hurry:
+    ld   hl, R_TIME
+    ld   a, [hl+]
+    or   [hl]
+    ret  z
+    ld   a, [R_TIMED]
+    ld   b, a
+    ld   a, [R_DONE]
+    and  b
+    jr   z, .on
+    xor  a
+    ld   [hl-], a
     ld   [hl], a
-    ld   a, $11                 ; NOISE_SFX_RUMBLE
-    ldh  [$FFF4], a
-    jp   $0C9E                  ; (the screen fades, and Link warps)
+    ret
+.on:
+    dec  hl
+    ld   a, [hl]
+    sub  $01
+    ld   [hl+], a
+    ld   c, a
+    ld   a, [hl]
+    sbc  $00
+    ld   [hl], a
+    or   c
+    jr   z, .over
+    ld   b, $1F                 ; it ticks, faster in the last 4 seconds
+    ld   a, [hl]
+    and  a
+    jr   nz, .tick
+    ld   b, $0F
+.tick:
+    ld   a, c
+    and  b
+    ret  nz
+    ld   a, $0E                 ; WAVE_SFX_FLOOR_SWITCH
+    ldh  [$FFF3], a
+    ret
+.over:
+    ld   a, $1D                 ; JINGLE_WRONG_ANSWER
+    ldh  [$FFF2], a
+    pop  hl                     ; (nothing else in this frame)
+    jp   Restart
+
+; ---- Switches for the sword
+Switches:
+    ld   a, [$C137]             ; wSwordAnimationState
+    and  a
+    ret  z
+    call LinkCell
+    ld   e, a
+    ldh  a, [$FF9E]             ; hLinkDirection: right, left, up, down
+    ld   hl, .steps
+    add  a, l
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   a, [hl]
+    add  a, e
+    ld   e, a
+    cp   $80
+    ret  nc
+    call Object
+    ld   a, [hl]
+    cp   SWITCH
+    ret  nz
+    ld   d, $0D                 ; X
+    call Mark
+    ld   a, $0E
+    ldh  [$FFF3], a
+    ld   a, SWITCHED
+    jp   Put
+.steps:
+    db   $01, $FF, $F0, $10
+
+; e: a cell, d: WHEN -> its bit is set in all rules of that kind that have it. Keeps de
+Mark:
+    ld   b, $00
+.rule:
+    ld   a, [R_COUNT]
+    cp   b
+    ret  z
+    push de
+    call Rule
+    pop  de
+    inc  hl
+    ld   a, [hl]
+    cp   d
+    jr   nz, .next
+    ld   a, l
+    add  a, $04
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   c, [hl]
+    inc  hl
+    push bc
+    ld   b, $00
+.cell:
+    ld   a, [hl+]
+    cp   e
+    jr   z, .found
+    inc  b
+    dec  c
+    jr   nz, .cell
+    pop  bc
+.next:
+    inc  b
+    jr   .rule
+.found:
+    call BitOf
+    pop  bc
+    ld   c, a
+    ld   a, b
+    add  a, LOW(R_PRESSED)
+    ld   l, a
+    ld   h, HIGH(R_PRESSED)
+    ld   a, [hl]
+    or   c
+    ld   [hl], a
+    jr   .next
+
+; d: WHEN -> carry: b: a rule of that kind that is not done, hl: how many cells it has, and these
+Open:
+    ld   b, $00
+.rule:
+    ld   a, [R_COUNT]
+    cp   b
+    ret  z
+    call BitOf
+    ld   c, a
+    ld   a, [R_DONE]
+    and  c
+    jr   nz, .next
+    push de
+    call Rule
+    pop  de
+    inc  hl
+    ld   a, [hl]
+    cp   d
+    jr   nz, .next
+    ld   a, l
+    add  a, $04
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    scf
+    ret
+.next:
+    inc  b
+    jr   .rule
+
+; ---- Pads that show their order: the next one that does not look as it has to
+Pads:
+    ld   d, $09                 ; P
+    call Open
+    ret  nc
+    ld   a, b
+    add  a, LOW(R_PRESSED)
+    ld   e, a
+    ld   d, HIGH(R_PRESSED)
+    ld   a, [de]
+    ld   d, a                   ; those he did
+    ld   c, [hl]
+    inc  hl
+    and  a
+    jr   nz, .mine
+    ldh  a, [$FFE7]             ; hFrameCounter: each second frame
+    rra
+    ld   a, [R_SHOW]
+    adc  a, $00
+    ld   [R_SHOW], a
+    ld   b, a                   ; one pad each 16 of these, then a pause
+    ld   a, c
+    inc  a
+    inc  a
+    swap a
+    dec  a
+    cp   b
+    jr   nc, .phase
+    xor  a
+    ld   [R_SHOW], a
+.phase:
+    ld   a, b
+    and  $0F
+    cp   $0B
+    ld   d, $00
+    jr   nc, .mine
+    ld   a, b
+    swap a
+    and  $0F
+    ld   b, a
+    call BitOf
+    ld   d, a
+.mine:
+    ld   a, [hl+]
+    ld   e, a
+    push hl
+    call Object
+    ld   a, [hl]
+    pop  hl
+    srl  d
+    jr   c, .lit
+    cp   PAD_LIT
+    jr   nz, .next
+    ld   a, PAD
+    jp   Put
+.lit:
+    cp   PAD
+    jr   nz, .next
+    ld   a, PAD_LIT
+    jp   Put
+.next:
+    dec  c
+    jr   nz, .mine
+    ret
+
+; ---- Tiles to step on once: he was on this one already. They turn back, one in each frame
+Back:
+    ld   d, $0A                 ; W
+    call Open
+    jr   nc, .done
+    ld   c, [hl]
+    inc  hl
+.next:
+    ld   a, [hl+]
+    ld   e, a
+    push hl
+    call Object
+    ld   a, [hl]
+    pop  hl
+    cp   STEPPED
+    jr   z, .turn
+    dec  c
+    jr   nz, .next
+.done:
+    xor  a
+    ld   [R_BACK], a
+    ret
+.turn:
+    ld   a, STEP
+    jp   Put
+
+; ---- Lamps: the one he is on and those beside it, one in each frame
+Lamps:
+    dec  a
+    ld   [R_LAMPS], a
+    ld   hl, .steps
+    add  a, l
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   a, [R_LAMP]
+    add  a, [hl]
+    ld   e, a
+    call Object
+    ld   a, [hl]
+    ld   d, LAMP_LIT
+    cp   LAMP
+    jr   z, .switch
+    ld   d, LAMP
+    cp   LAMP_LIT
+    ret  nz
+.switch:
+    ld   a, d
+    jp   Put
+.steps:
+    db   $00, $01, $FF, $F0, $10
+
+; ---- Rolling blocks. The game pushes them as any other
+Dice:
+    ld   hl, R_DICE
+.next:
+    ld   a, [hl]
+    cp   $FF
+    ret  z
+    ld   e, a
+    push hl
+    call Object
+    ld   a, [hl]
+    cp   PUSH_BLOCK
+    jr   z, .on
+    cp   BLOCK
+    jr   z, .on
+    ld   b, a
+    sub  DICE
+    cp   $06
+    jr   nc, .gone
+    ld   [hl], PUSH_BLOCK       ; (it was drawn as what it is)
+.on:
+    pop  hl
+    inc  l
+    inc  l
+    ld   a, l
+    cp   LOW(R_DICE) + 8
+    jr   nz, .next
+    ret
+.gone:                          ; is it beside that now?
+    ld   d, $04
+.side:
+    push de
+    ld   a, d
+    ld   hl, .steps - 1
+    add  a, l
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   a, [hl]
+    add  a, e
+    ld   e, a
+    call Object
+    ld   a, [hl]
+    pop  bc
+    cp   BLOCK
+    jr   nz, .no
+    push bc
+    call IsFixed
+    pop  bc
+    jr   z, .found
+.no:
+    ld   d, b
+    ld   e, c
+    dec  d
+    jr   nz, .side
+    jr   .on
+.found:                         ; e: where it is, b: the way (1, 2: beside, 3, 4: up or down)
+    pop  hl
+    ld   a, e
+    ld   [hl+], a
+    ld   a, [hl]
+    ld   c, a
+    ld   a, b
+    cp   $03
+    ld   a, c
+    push hl
+    ld   hl, .down
+    jr   nc, .roll
+    ld   hl, .across
+.roll:
+    add  a, l
+    ld   l, a
+    jr   nc, .page2
+    inc  h
+.page2:
+    ld   a, [hl]
+    pop  hl
+    ld   [hl], a
+    add  a, DICE
+    push de
+    call Put
+    pop  de
+    call Object
+    ld   [hl], PUSH_BLOCK
+    ret
+.steps:
+    db   $01, $FF, $F0, $10
+.across:                        ; (0: 01, 1: 02, 2: 10, 3: 12, 4: 20, 5: 21, top and front)
+    db   $05, $03, $04, $01, $02, $00
+.down:
+    db   $02, $04, $00, $05, $01, $03
+
+; e: a cell -> nz: there is a block that nobody can push. Keeps de
+IsFixed:
+    ld   a, e
+    swap a
+    and  $0F
+    add  a, a
+    add  a, LOW(R_FIXED)
+    ld   l, a
+    ld   h, HIGH(R_FIXED)
+    ld   a, e
+    and  $0F
+    cp   $08
+    jr   c, .low
+    inc  l
+    sub  $08
+.low:
+    ld   b, a
+    call BitOf
+    and  [hl]
+    ret
+
+; ---- The moving floor. hl: how many squares, and these with what is under them -> it starts, hl: what comes next
+StartRaft:
+    ld   a, [hl+]
+    ld   [R_PATHS], a
+    ld   b, a
+    ld   a, l
+    ld   [R_PATH], a
+    ld   a, h
+    ld   [R_PATH + 1], a
+    xor  a
+    ld   [R_AT], a
+    inc  a
+    ld   [R_WAY], a
+    ld   a, $30
+    ld   [R_WAIT], a
+.next:
+    inc  hl
+    inc  hl
+    dec  b
+    jr   nz, .next
+    ret
+
+Raft:
+    ld   a, [R_PATH + 1]
+    and  a
+    ret  z
+    ld   hl, R_WAIT
+    dec  [hl]
+    ld   a, [hl]
+    cp   $2F
+    jr   z, .show               ; it is where it is
+    cp   $14
+    jr   z, .ahead              ; the next square comes
+    and  a
+    ret  nz
+    ld   [hl], $30              ; the old one goes
+    call .cell
+    ld   a, [R_AT]
+    ld   b, a
+    ld   a, [R_WAY]
+    add  a, b
+    ld   [R_AT], a
+    ld   a, d
+    jp   Put
+.show:
+    call .cell
+    ld   a, RAFT
+    jp   Put
+.ahead:
+    ld   a, [R_WAY]             ; (it turns at the ends)
+    ld   b, a
+    ld   a, [R_AT]
+    add  a, b
+    ld   c, a
+    ld   a, [R_PATHS]
+    ld   d, a
+    ld   a, c
+    cp   d
+    jr   c, .on
+    xor  a
+    sub  b
+    ld   [R_WAY], a
+    ld   b, a
+    ld   a, [R_AT]
+    add  a, b
+    ld   c, a
+.on:
+    ld   a, c
+    call .which
+    ld   a, RAFT
+    jp   Put
+.cell:                          ; -> e: where it is, d: what is under it
+    ld   a, [R_AT]
+.which:
+    add  a, a
+    ld   e, a
+    ld   d, $00
+    ld   a, [R_PATH]
+    ld   l, a
+    ld   a, [R_PATH + 1]
+    ld   h, a
+    add  hl, de
+    ld   a, [hl+]
+    ld   e, a
+    ld   d, [hl]
+    ret
+
+; ---- Ice: Link slides on until something stops him
+Ice:
+    ld   a, [$C11C]             ; wLinkMotionState
+    ld   b, a
+    ldh  a, [$FFA2]             ; hLinkPositionZ
+    or   b
+    jp   nz, .stop
+    call LinkCell
+    ld   e, a
+    call Object
+    ld   a, [R_ICE]
+    and  a
+    jr   nz, .slides
+    ld   a, [hl]
+    cp   ICE
+    ret  nz
+    ldh  a, [$FFCB]             ; hPressedButtonsMask: right, left, up, down
+    ld   b, $01
+    rra
+    jr   c, .start
+    inc  b
+    rra
+    jr   c, .start
+    inc  b
+    rra
+    jr   c, .start
+    inc  b
+    rra
+    ret  nc
+.start:
+    ld   c, b
+    call .ahead
+    ret  c
+    ld   a, c
+    ld   [R_ICE], a
+    dec  a
+    ldh  [$FF9E], a
+.slides:
+    ld   a, [R_ICE]
+    ld   c, a
+    ld   a, $01
+    ldh  [$FFA1], a             ; hLinkInteractiveMotionBlocked
+    ; in the middle of a square?
+    ld   a, c
+    cp   $03
+    jr   nc, .rows
+    ldh  a, [$FF98]
+    and  $0F
+    cp   $08
+    jr   .middle
+.rows:
+    ldh  a, [$FF99]
+    and  $0F
+.middle:
+    jr   nz, .go
+    ld   a, [hl]
+    cp   ICE
+    jr   nz, .stop
+    call .ahead
+    jr   c, .stop
+.go:
+    ld   a, c                   ; 2 on, or 1 to the middle. To the middle of the row, too
+    dec  a
+    jr   z, .right
+    dec  a
+    jr   z, .left
+    dec  a
+    jr   z, .up
+    ld   hl, $FF99
+    call .more
+    jr   .column
+.up:
+    ld   hl, $FF99
+    call .less
+.column:
+    ld   hl, $FF98
+    ld   b, $08
+    jr   .center
+.left:
+    ld   hl, $FF98
+    call .less
+    jr   .row
+.right:
+    ld   hl, $FF98
+    call .more
+.row:
+    ld   hl, $FF99
+    ld   b, $00
+.center:
+    ld   a, [hl]
+    sub  b
+    and  $0F
+    ret  z
+    cp   $08
+    jr   c, .back
+    inc  [hl]
+    ret
+.back:
+    dec  [hl]
+    ret
+.more:
+    bit  0, [hl]
+    jr   nz, .oneMore
+    inc  [hl]
+.oneMore:
+    inc  [hl]
+    ret
+.less:
+    bit  0, [hl]
+    jr   nz, .oneLess
+    dec  [hl]
+.oneLess:
+    dec  [hl]
+    ret
+.stop:
+    xor  a
+    ld   [R_ICE], a
+    ret
+.ahead:                         ; e: Link's cell, c: the way -> carry: he can't go there. Keeps c, e, hl
+    push hl
+    push de
+    ld   b, $00
+    ld   hl, .steps - 1
+    add  hl, bc
+    ld   a, [hl]
+    add  a, e
+    ld   e, a
+    call Object
+    ld   l, [hl]
+    ld   h, HIGH(SOLID)
+    ld   a, [hl]
+    pop  de
+    pop  hl
+    cp   $01
+    jr   z, .wall
+    cp   $10
+    ccf
+    ret  nc
+    and  $F0                    ; pits, open doors, spikes, belts let him on
+    cp   $50
+    ret  z
+    cp   $70
+    ret  z
+    cp   $E0
+    jr   c, .wall
+    and  a
+    ret
+.wall:
+    scf
+    ret
+.steps:
+    db   $01, $FF, $F0, $10
 
 ; ---- The doors, as patches/doors.py
 Doors:
@@ -532,14 +1446,17 @@ Buttons:
     ld   a, [$C11C]
     or   b
     ret  nz
-    ldh  a, [$FF98]
-    swap a
+    ldh  a, [$FF98]             ; (well on it: at the edge he could go to and fro between two)
+    sub  $04
     and  $0F
-    ld   b, a
+    cp   $09
+    ret  nc
     ldh  a, [$FF99]
-    sub  $08
-    and  $F0
-    or   b
+    add  a, $04
+    and  $0F
+    cp   $09
+    ret  nc
+    call LinkCell
     ld   e, a
     ld   hl, R_LAST
     cp   [hl]
@@ -548,21 +1465,86 @@ Buttons:
     call Object
     ld   a, [hl]
     cp   BUTTON
+    jr   z, .button
+    cp   PAD
+    jr   z, .button
+    cp   PAD_LIT
+    jr   z, .button
+    cp   STEP
+    jr   z, .step
+    cp   STEPPED
+    jr   z, .stepped
+    cp   LAMP
+    jr   z, .lamp
+    cp   LAMP_LIT
     ret  nz
+.lamp:
+    ld   d, $0B                 ; I
+    call .has
+    ret  nc
+    ld   a, e
+    ld   [R_LAMP], a
+    ld   a, $05
+    ld   [R_LAMPS], a
+    jr   .click
+.step:
+    ld   d, $0A                 ; W
+    call .has
+    ret  nc
+    ld   a, STEPPED
+    call Put
+.click:
+    ld   a, $0E                 ; WAVE_SFX_FLOOR_SWITCH
+    ldh  [$FFF3], a
+    ret
+.stepped:
+    ld   d, $0A
+    call .has
+    ret  nc
+    ld   a, $01
+    ld   [R_BACK], a
+    ld   a, $1D                 ; JINGLE_WRONG_ANSWER
+    ldh  [$FFF2], a
+    ret
+.has:                           ; -> carry: a rule of this kind that is not done has the cell e
+    push de
+    call Open
+    pop  de
+    ret  nc
+    ld   c, [hl]
+    inc  hl
+.other:
+    ld   a, [hl+]
+    cp   e
+    scf
+    ret  z
+    dec  c
+    jr   nz, .other
+    and  a
+    ret
+.button:
+    ld   a, [hl]
+    ld   [R_SHOW + 11], a       ; (R_ON + $4E: what it was)
+    xor  a
+    ld   [R_SHOW + 12], a       ; (and whether a rule wants it)
     ld   b, $00
 .rule:
     ld   a, [R_COUNT]
     cp   b
-    jr   z, .show
+    jp   z, .show
     push de
     call Rule
     pop  de
     inc  hl
     ld   a, [hl+]
     ld   d, a
+    cp   $09                    ; P
+    jr   z, .mine
     sub  $02
     cp   $02
     jr   nc, .next
+.mine:
+    inc  hl
     inc  hl
     inc  hl
     ld   c, [hl]
@@ -584,17 +1566,30 @@ Buttons:
     call BitOf                    ; this button's bit
     pop  bc
     ld   c, a
+    ld   [R_SHOW + 12], a
     ld   a, b
     add  a, LOW(R_PRESSED)
     ld   l, a
     ld   h, HIGH(R_PRESSED)
     ld   a, d
-    cp   $03
-    jr   nz, .press
-    ld   a, c                   ; O: all before it, and no other?
+    cp   $02
+    jr   z, .press
+    ld   a, c                   ; O, P: all before it, and no other?
     dec  a
     cp   [hl]
     jr   z, .press
+    ld   a, d
+    cp   $09
+    jr   nz, .buttons
+    ld   a, [hl]                ; (a pad that he did already does nothing)
+    and  c
+    jr   nz, .next
+    ld   [hl], a                ; P: they show it again
+    ld   [R_SHOW], a
+    ld   a, $1D
+    ldh  [$FFF2], a
+    ret
+.buttons:
     ld   a, b
     inc  a
     ld   [R_WRONG], a
@@ -607,8 +1602,14 @@ Buttons:
     ld   [hl], a
     jr   .next
 .show:
+    ld   a, [R_SHOW + 12]
+    and  a
+    ret  z
     ld   a, $0E                 ; WAVE_SFX_FLOOR_SWITCH
     ldh  [$FFF3], a
+    ld   a, [R_SHOW + 11]
+    cp   BUTTON
+    ret  nz                     ; (Pads lights a pad)
     ld   a, PRESSED
     jp   Put
 
@@ -617,7 +1618,7 @@ Wrong:
     dec  a
     ld   b, a
     call Rule
-    ld   de, $0004
+    ld   de, $0005
     add  hl, de
     ld   c, [hl]
     inc  hl
@@ -667,6 +1668,7 @@ Rules:
     jr   nz, .no
     inc  hl
     inc  hl
+    inc  hl
     push bc
     ld   c, [hl]
     inc  hl
@@ -684,6 +1686,7 @@ Rules:
     ld   a, [R_DONE]
     or   c
     ld   [R_DONE], a
+    call .hurry
     call Rule
     ld   d, h
     ld   e, l
@@ -702,21 +1705,175 @@ Rules:
     ldh  [$FFF2], a
     ret
 
+.hurry:                         ; c: the bit of what is done now: has another to be done soon?
+    push bc
+    ld   b, $00
+.other:
+    ld   a, [R_COUNT]
+    cp   b
+    jr   z, .noHurry
+    call Rule
+    inc  hl
+    inc  hl
+    ld   a, [hl+]
+    and  c
+    jr   z, .calm
+    inc  hl
+    ld   e, [hl]
+    ld   a, e
+    and  a
+    jr   z, .calm
+    call BitOf
+    ld   [R_TIMED], a
+    ld   hl, $0000              ; 60 frames each
+    ld   d, h
+    ld   a, $3C
+.frames:
+    add  hl, de
+    dec  a
+    jr   nz, .frames
+    ld   a, l
+    ld   [R_TIME], a
+    ld   a, h
+    ld   [R_TIME + 1], a
+.calm:
+    inc  b
+    jr   .other
+.noHurry:
+    pop  bc
+    ret
+
 ; d: WHEN, b: the rule, c: how many cells, hl: these -> carry: so it is
 Test:
     ld   a, d
     and  a
-    jr   z, .enemies
+    jp   z, .enemies
     dec  a
-    jr   z, .blocks
+    jp   z, .blocks
     dec  a
     jp   z, .buttons
     dec  a
     jp   z, .pressed
     dec  a
-    jr   z, .torches
+    jp   z, .torches
     dec  a
-    jr   z, .gone
+    jp   z, .gone
+    dec  a
+    jp   z, .arrows
+    dec  a
+    scf
+    ret  z                      ; Z
+    dec  a
+    jr   z, .held
+    dec  a
+    jp   z, .pressed            ; P
+    ld   d, STEPPED
+    dec  a
+    jr   z, .same               ; W
+    ld   d, LAMP_LIT
+    dec  a
+    jr   z, .same               ; I
+    ld   d, FLOOR
+    dec  a
+    jr   z, .same               ; V
+    cp   $03
+    jp   c, .pressed            ; X, A
+; Q: a rolling block with this on top
+.symbol:
+    ld   b, c
+.one:
+    call .there
+    push hl
+    push af
+    ld   a, l
+    add  a, b
+    dec  a
+    ld   l, a
+    jr   nc, .page3
+    inc  h
+.page3:
+    ld   d, [hl]                ; (the symbol it wants)
+    pop  af
+    cp   PUSH_BLOCK
+    jr   z, .die
+    cp   BLOCK
+    jr   z, .die
+    cp   FLOOR                  ; (one was on it: the game made it floor)
+    jr   nz, .noDie
+    ld   a, d
+    add  a, TARGETS
+    call Put
+.noDie:
+    pop  hl
+    and  a
+    ret
+.die:
+    ld   hl, R_DICE
+.which:
+    ld   a, [hl+]
+    cp   e
+    jr   z, .found
+    inc  l
+    ld   a, l
+    cp   LOW(R_DICE) + 8
+    jr   nz, .which
+    jr   .noDie
+.found:
+    ld   a, [hl]
+    srl  a                      ; (what is on top)
+    cp   d
+    jr   nz, .noDie
+    pop  hl
+    dec  c
+    jr   nz, .one
+    scf
+    ret
+; V, W, I: all look like this?
+.same:
+    ld   a, [hl+]
+    push hl
+    ld   e, a
+    call Object
+    ld   a, [hl]
+    pop  hl
+    cp   d
+    jr   nz, .no
+    dec  c
+    jr   nz, .same
+    scf
+    ret
+; H: something is on each
+.held:
+    push bc
+    call LinkCell
+    pop  bc
+    ld   d, a
+    ldh  a, [$FFA2]
+    and  a
+    jr   z, .weigh
+    ld   d, $FF
+.weigh:
+    ld   a, [hl+]
+    cp   d
+    jr   z, .heavy
+    push hl
+    ld   e, a
+    call Object
+    ld   a, [hl]
+    pop  hl
+    cp   PUSH_BLOCK
+    jr   z, .heavy
+    cp   BLOCK
+    jr   nz, .no
+.heavy:
+    dec  c
+    jr   nz, .weigh
+    scf
+    ret
+.no:
+    and  a
+    ret
+.arrows:
 ; S: an arrow hit a statue. This one?
     ld   a, [$C18F]
     and  a
@@ -787,7 +1944,12 @@ Test:
     cp   PUSH_BLOCK
     jr   z, .block
     cp   BLOCK
+    jr   z, .block
+    cp   FLOOR                  ; (a block was on it: show again where it goes)
     jr   nz, .not
+    ld   a, MARK
+    call Put
+    jr   .not
 .block:
     dec  c
     jr   nz, .blocks
@@ -889,19 +2051,41 @@ Act:
     dec  a
     jr   z, .open
     dec  a
-    jr   z, .chest
+    jp   z, .chest
     dec  a
-    jr   z, .shut
+    jp   z, .shut
     dec  a
     jp   z, .tiles
-    jp   .enemies
+    dec  a
+    jp   z, .enemies
+    dec  a
+    jr   z, .path
+    dec  a
+    jr   z, .text
+    xor  a
+    ld   [R_DO + 1], a
+    jp   Restart
+.path:
+    call StartRaft
+    jr   .done
+.text:
+    ld   d, h
+    ld   e, l
+    inc  hl
+    inc  hl
+    push de
+    call .done
+    pop  hl
+    jp   Text
 .end:
     xor  a
     ld   [R_DO + 1], a
     ld   a, [R_DONE]
     ld   b, a
     ld   a, [R_ALL]
-    cp   b
+    ld   c, a
+    and  b
+    cp   c
     ret  nz
     ld   [R_SOLVED], a          ; all of them: it stays so
     ld   a, [R_FLAGS]
@@ -1124,20 +2308,34 @@ def cellOf(cell):
     return cell // 10 << 4 | cell % 10
 
 
-def compiled(drawing):
-    """A room's bytes for the game"""
+def compiled(drawing, at):
+    """A room's bytes for the game, which go to this address"""
+    from patches.font import encode
+    texts = [encode(text) for text in drawing.texts]
+    starts = [at + sum(map(len, texts[:n])) for n in range(len(texts))]
     fixed = b"".join(sum(1 << x for x in range(10) if drawing.tiles[y * 10 + x] == roomdraw.BLOCK).to_bytes(2, "little") for y in range(8))
     rules = drawing.rules
     shut = bool(rules) and roomrules.Player(drawing).locked
     lever = drawing.tiles.index(roomdraw.LEVER) if roomdraw.LEVER in drawing.tiles else None
-    data = bytearray((bool(rules) | shut << 1 | any(rule.when == "S" for rule in rules) << 2, 0xFF if lever is None else cellOf(lever), len(rules), (1 << len(rules)) - 1)) + fixed
+    data = bytearray((bool(rules) | shut << 1 | any(rule.when == "S" for rule in rules) << 2, 0xFF if lever is None else cellOf(lever), len(rules), sum(1 << n for n, rule in enumerate(rules) if rule.counts))) + fixed
+    later = [(cell, tile) for cell, tile in enumerate(drawing.tiles) if tile in roomdraw.LATER]
+    data += bytes((len(later), *(number for cell, tile in later for number in (cellOf(cell), tile))))
     for rule in rules:
-        cells = rule.cells if rule.when != "K" else []
+        cells = rule.cells if rule.when not in "KZ" else []
         head = bytes((roomrules.WHEN.index(rule.when), 1 << rule.after if rule.after is not None else 0))
-        body = bytes((len(cells), *map(cellOf, cells))) + (bytes(drawing.tiles[cell] for cell in cells) if rule.when == "G" else b"")
-        does = b"".join(bytes((roomrules.DO.index(letter) + 1, *((number, len(cells_), *map(cellOf, cells_)) if number is not None else ()))) for letter, number, cells_ in rule.do) + b"\0"
+        body = bytes((rule.seconds, len(cells), *map(cellOf, cells))) + (bytes(drawing.tiles[cell] for cell in cells) if rule.when == "G" else bytes(roomdraw.TARGETS.index(drawing.tiles[cell]) for cell in cells) if rule.when == "Q" else b"")
+        does = b""
+        for kind, number, some in rule.do:
+            does += bytes((roomrules.DO.index(kind) + 1,))
+            if kind == "Y":
+                does += bytes((len(some), *(byte for cell in some for byte in (cellOf(cell), drawing.tiles[cell]))))
+            elif kind == "M":
+                does += starts[number].to_bytes(2, "little")
+            elif number is not None:
+                does += bytes((number, len(some), *map(cellOf, some)))
+        does += b"\0"
         data += bytes((len(body) + len(does) + 4,)) + head + bytes((len(body) + 4,)) + body + does
-    return bytes(data)
+    return b"".join(texts), bytes(data)
 
 
 def _picture(text):
@@ -1153,17 +2351,44 @@ def addObjects(rom):
     doors = {number for pair in bossdoors.NIGHTMARE_DOORS for number in pair}
     bank = rom.banks[BANK]
     pictures = bytes(rom.banks[0x2D][0x1000 + roomdraw.CRYSTAL_TILESET * 0x100:][:0x100])
-    ours = _picture(PRESSED_ART) + _picture(MARK_ART) + _picture(LEVER_ART) + _picture(PULLED_ART)
+    ours = _picture(PRESSED_ART) + _picture(MARK_ART) + _picture(LEVER_ART) + _picture(STEP_ART) + _picture(LIT_ART) + _picture(ICE_ART) + _picture(SWITCH_ART) + _picture(STONE_ART)
     bank[PICTURES - 0x4000:PICTURES - 0x4000 + 0x100] = pictures[:0x40] + ours + pictures[0x40 + len(ours):]
+    dice, at = _picture(DICE_ART), PICTURES - 0x4000 - 0x100  # (tileset $2E: these in place of the crystal)
+    bank[at:at + 0x100] = bank[PICTURES - 0x4000:PICTURES - 0x4000 + 0x100]
+    for n, tile in enumerate(DICE_TILES):
+        n = n * 2 if n < 3 else n * 2 - 5
+        bank[at + tile * 16:at + tile * 16 + 16] = dice[n * 16:n * 16 + 16]
     for number, (tiles, flips, like, solid) in OBJECTS.items():
         assert number not in doors, "%02X is a door of patches/bossdoors.py" % number
-        at = FOR_METATILES[1] + number * 4
-        rom.banks[FOR_METATILES[0]][at:at + 4] = bytes(tiles)
+        if number < OBJECTS_THERE:
+            at = FOR_METATILES[1] + number * 4
+            rom.banks[FOR_METATILES[0]][at:at + 4] = bytes(tiles)
         rom.banks[8][PHYSICS + number] = solid
         for map_nr in range(8):
             info = RoomInfo(rom, ownrooms.SLOTS[2 if map_nr >= 6 else 1][0], map_nr, False)
             attributes, start = rom.banks[info.attribute_bank], info.attribute_addr & 0x3FFF
-            attributes[start + number * 4:start + number * 4 + 4] = bytes(color & 0x07 | flip for color, flip in zip(attributes[start + like * 4:start + like * 4 + 4], flips))
+            likes = like if isinstance(like, tuple) else (like,) * 4
+            attributes[start + number * 4:start + number * 4 + 4] = bytes(attributes[start + one * 4 + n] & 0x07 | flip for n, (one, flip) in enumerate(zip(likes, flips)))
+
+
+def tileList(rom):
+    """The 4 tiles of each object inside, with ours"""
+    data = bytearray(rom.banks[FOR_METATILES[0]][FOR_METATILES[1]:FOR_METATILES[1] + OBJECTS_THERE * 4].ljust(0x400, b"\0"))
+    for number, (tiles, *_) in OBJECTS.items():
+        data[number * 4:number * 4 + 4] = bytes(tiles)
+    return bytes(data)
+
+
+def finish(rom):
+    """Once no other patch changes what objects look like"""
+    if not wanted():
+        return
+    tiles, bank, at = tileList(rom), rom.banks[FOR_METATILES[0]], NEW_LIST - 0x4000
+    rom.banks[BANK][TILES - 0x4000:TILES - 0x4000 + 0x400] = tiles
+    assert not any(bank[at:at + 0x400]), "bank 8 in use"
+    bank[at:at + 0x400] = tiles
+    for address in (0x2278, 0x3034):
+        rom.patch(0x00, address, ASM("ld hl, $43B0"), ASM("ld hl, $%04X" % NEW_LIST))
 
 
 def wanted():
@@ -1186,14 +2411,16 @@ def addRules(rom):
     addObjects(rom)
     assert not any(bank[:TILES - 0x4000]) and CODE + len(code) <= TILES, len(code)
     bank[0:len(code)] = code
-    bank[TILES - 0x4000:TILES - 0x4000 + 0x400] = rom.banks[FOR_METATILES[0]][FOR_METATILES[1]:FOR_METATILES[1] + 0x400]
+    bank[SOLID - 0x4000:SOLID - 0x4000 + 0x100] = rom.banks[8][PHYSICS:PHYSICS + 0x100]
     at, there = DATA, {}
     for room, own in rom.own_rooms.items():
         if not own.drawing or not roomdraw.Drawing(own.drawing).engine():
             continue
         if own.drawing not in there:
-            data = compiled(roomdraw.Drawing(own.drawing))
-            assert at + len(data) <= PICTURES, "too many rules"
+            texts, data = compiled(roomdraw.Drawing(own.drawing), at)
+            assert at + len(texts) + len(data) <= PICTURES - 0x100, "too many rules"
+            bank[at - 0x4000:at - 0x4000 + len(texts)] = texts
+            at += len(texts)
             bank[at - 0x4000:at - 0x4000 + len(data)] = data
             there[own.drawing] = at
             at += len(data)
@@ -1227,11 +2454,11 @@ def addRules(rom):
         add  a, $50
         ld   h, a
         cp   $%02X
-        ret  nz
+        ret  c
         ld   a, $%02X
         jp   $%04X
     after:
-    """ % (PICTURES >> 8, BANK, end), TILE_STUB).decode())
+    """ % ((PICTURES >> 8) - 1, BANK, end), TILE_STUB).decode())
     rom.banks[0][TILE_STUB:TILE_STUB + len(stub)] = stub
     rom.patch(0x00, 0x062F, ASM("ldh a, [$FF94]\nadd a, $50\nld h, a"), ASM("call $%04X" % (TILE_STUB + 2)), fill_nop=True)
     rom.patch(0x00, 0x2F60, ASM("add a, $50\nld h, a"), ASM("call $%04X" % (TILE_STUB + 2)))

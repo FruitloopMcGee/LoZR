@@ -995,8 +995,8 @@ NewTiles:
     add  a, $50
     ld   h, a
 #IF ROOM_RULES
-    cp   $7F                ; (patches/roomrules.py PICTURES)
-    jr   nz, .copy
+    cp   $7E                ; (patches/roomrules.py PICTURES)
+    jr   c, .copy
     ld   b, $%(rules_bank)02X
 #ENDIF
     jr   .copy

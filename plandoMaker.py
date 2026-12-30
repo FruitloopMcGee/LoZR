@@ -388,7 +388,7 @@ def _kit():
 
 
 TILE_ORDER = (*range(0x21, 0x2D), 0x03, *range(0x35, 0x3D), 0x43, 0x44, 0x8C, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0F, 0xDF, 0x01, 0xAE, 0xAF, 0xB0, 0x0E, 0x1B, 0x06, 0xD4, 0xCF, 0xD0,
-              0xD1, 0xD2, 0x20, 0xA6, 0xA7, 0xA9, 0x4F, 0xC0, 0xAB, 0xAC, 0xA0, 0x02, 0x55, 0xC3)  # what the room builder shows: roomdraw.TILES, and exits
+              0xD1, 0xD2, 0x20, 0xA6, 0xA7, 0xA9, 0x4F, 0xC0, 0xAB, 0xAC, 0xA0, 0x02, 0x55, 0xC3, 0xEB, 0xED, 0xEF, 0xF1, 0xF2, 0xF4, *range(0xF6, 0xFF))  # what the room builder shows: roomdraw.TILES, and exits
 ENEMY_BOX = 40  # its pictures: the enemy's cell starts at 12, 12
 
 
@@ -396,10 +396,12 @@ def roomKit():
     """What rooms can be drawn with, as JSON: a picture with a row for each look (1-8) and these tiles in it, 16x16 each, and one with the enemies"""
     import PIL.Image
     import roomdraw
+    import patches.roomrules
     import roomrules
     import trackerData
     from roomInfo import RoomInfo
     rom = _drawingRom()
+    objects = patches.roomrules.tileList(rom)
     palettes, png = trackerData._palettes(rom), lambda image: base64.b64encode(_png(image)).decode()
     sheet = PIL.Image.new("RGB", (len(TILE_ORDER) * 16, 8 * 16))
     for look in range(1, 9):
@@ -408,10 +410,11 @@ def roomKit():
         export = mapexportOf(rom)
         attributes = rom.banks[info.attribute_bank][info.attribute_addr & 0x3FFF:][:0x400]
         for n, tile in enumerate(TILE_ORDER):
-            info.main_tileset_id = roomdraw.OWN_TILESET if tile in (roomdraw.CRYSTAL, roomdraw.MARK, roomdraw.BUTTON, roomdraw.LEVER) else 0
+            info.main_tileset_id = roomdraw.DICE_TILESET if tile in roomdraw.DICE or tile in roomdraw.TARGETS else \
+                roomdraw.OWN_TILESET if tile in (roomdraw.CRYSTAL, roomdraw.MARK, roomdraw.BUTTON, roomdraw.LEVER, *roomdraw.LATER) else 0
             tiles = info.getTileset(roomdraw.ANIMATED.get(roomdraw.GROUPS.get(tile), 0x04))
             for part in range(4):
-                number = rom.banks[0x08][0x03B0 + tile * 4 + part]
+                number = objects[tile * 4 + part]
                 export.drawSubtile(sheet, n * 16 + part % 2 * 8, (look - 1) * 16 + part // 2 * 8, tiles[number], attributes[tile * 4 + part], info.palette_addr)
     enemies, pictures = [], PIL.Image.new("RGBA", (len(roomdraw.ENEMIES) * ENEMY_BOX, ENEMY_BOX))
     for n, (enemy, (name, requirement, sprites)) in enumerate(roomdraw.ENEMIES.items()):
@@ -427,11 +430,12 @@ def roomKit():
                         pictures.putpixel((n * ENEMY_BOX + x + 12 + column, y + 12 + row), (*palettes[attribute & 7][color], 255))
         enemies.append({"id": "%02X" % enemy, "name": name, "beat": requirement is not None, "sheets": {slot: sorted(values) for slot, values in roomdraw.spritesOf(enemy).items()}})
     return json.dumps({"tiles": ["%02X" % tile for tile in TILE_ORDER], "sheet": png(sheet), "enemies": enemies, "pictures": png(pictures), "box": ENEMY_BOX,
-                       "groups": {"%02X" % tile: group for tile, group in roomdraw.GROUPS.items()}, "looks": roomdraw.LOOKS, "most": roomdraw.MOST_ENEMIES, "rules": roomrules.MOST, "cells": roomrules.MOST_CELLS})
+                       "groups": {"%02X" % tile: group for tile, group in roomdraw.GROUPS.items()}, "looks": roomdraw.LOOKS, "most": roomdraw.MOST_ENEMIES, "rules": roomrules.MOST, "cells": roomrules.MOST_CELLS, "many": roomrules.MANY})
 
 
 def _drawnPicture(drawing):
     import doorrando
+    import patches.roomrules
     import PIL.Image
     from patches import doors
     from roomEditor import INDOOR_MACROS
@@ -445,11 +449,12 @@ def _drawnPicture(drawing):
     export = mapexportOf(rom)
     info = RoomInfo(rom, next(iter(doorrando.layoutOf(drawing.look))), drawing.look - 1, False)
     info.main_tileset_id = drawing.tileset()
+    objects = patches.roomrules.tileList(rom)
     parts, attributes = info.getTileset(drawing.animation()), rom.banks[info.attribute_bank][info.attribute_addr & 0x3FFF:][:0x400]
     image = PIL.Image.new("RGB", (160, 128))
     for n, tile in enumerate(tiles):
         for part in range(4):
-            export.drawSubtile(image, n % 10 * 16 + part % 2 * 8, n // 10 * 16 + part // 2 * 8, parts[rom.banks[0x08][0x03B0 + tile * 4 + part]], attributes[tile * 4 + part], info.palette_addr)
+            export.drawSubtile(image, n % 10 * 16 + part % 2 * 8, n // 10 * 16 + part // 2 * 8, parts[objects[tile * 4 + part]], attributes[tile * 4 + part], info.palette_addr)
     return image
 
 
@@ -498,6 +503,8 @@ def _needName(item):
     import roomrules
     if item == roomrules.FIRE:
         return "%s or %s" % (_NAMES.get("MAGIC_POWDER", "powder"), _NAMES.get("MAGIC_ROD", "the Magic Rod"))
+    if item == "SWORD":
+        return "a sword"
     if item.startswith(roomrules.FIGHT):
         return "a way to beat the enemies" + (" of rule %s" % item[len(roomrules.FIGHT):] if item != roomrules.FIGHT + "0" else "")
     return _NAMES.get(item, item)

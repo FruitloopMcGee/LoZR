@@ -7,20 +7,26 @@ const R = {kit: null, asked: false, sheet: null, pictures: null, col: {}, enemy:
 const WIDE = 10, HIGH = 8, WALL = 0x03, PIT = 0x01, FLOOR = 0x0D, CHEST = 0xA0, LEVER = 0xC3, LEDGE = {0x21: [0, 1], 0x22: [0, -1], 0x23: [1, 0], 0x24: [-1, 0]};
 const SOLID = new Set([WALL, 0x21, 0x22, 0x23, 0x24, CHEST, LEVER]);  // no enemy there
 const TOOLS = {
-    floor: [["0D", "Floor"], ["0F", "Other floor"], ["DF", "Crumbling floor"], ["01", "Pit"], ["0E", "Deep water"], ["1B", "Shallow water"], ["06", "Lava"], ["D4", "Spikes"], ["CF", "Belt down"], ["D0", "Belt up"], ["D1", "Belt right"], ["D2", "Belt left"], ["55", "Button"], ["02", "Target square"]],
+    floor: [["0D", "Floor"], ["0F", "Other floor"], ["DF", "Crumbling floor"], ["01", "Pit"], ["0E", "Deep water"], ["1B", "Shallow water"], ["06", "Lava"], ["D4", "Spikes"], ["CF", "Belt down"], ["D0", "Belt up"], ["D1", "Belt right"], ["D2", "Belt left"], ["55", "Button"], ["02", "Target square"], ["F1", "Ice"], ["EB", "Step-once tile"], ["ED", "Lamp"], ["EF", "Flashing pad"]],
     walls: [["03", "Wall"], ["21", "Ledge down"], ["22", "Ledge up"], ["23", "Ledge right"], ["24", "Ledge left"], ["C3", "Reset lever"]],
-    things: [["A0", "Chest"], ["20", "Pot"], ["A6", "Block"], ["A7", "Block to push"], ["A9", "Cracked block"], ["4F", "Crystal"], ["AC", "Torch"], ["AB", "Unlit torch"], ["C0", "Statue"]]};
+    things: [["A0", "Chest"], ["20", "Pot"], ["A6", "Block"], ["A7", "Block to push"], ["A9", "Cracked block"], ["4F", "Crystal"], ["AC", "Torch"], ["AB", "Unlit torch"], ["C0", "Statue"], ["F2", "Sword switch"], ["F4", "Stone to read"], ["F6", "Rolling block"], ["FC", "Symbol 1"], ["FD", "Symbol 2"], ["FE", "Symbol 3"]]};
 const GROUPS = [["floor", "Floor"], ["walls", "Walls"], ["things", "Things"], ["enemies", "Enemies"]];
 const TOOL_HINTS = {"03": "Walls get their corners by themselves.", "21": "Link can jump down a ledge, but not back up.", "22": "Link can jump down a ledge, but not back up.", "23": "Link can jump down a ledge, but not back up.",
     "24": "Link can jump down a ledge, but not back up.", "A0": "One chest a room. Link opens it from below.", "20": "The Power Bracelet lifts pots.", "A9": "A bomb breaks it.", "4F": "Only the Pegasus Boots break it.",
     "AB": "Unlit torches make the room dark. Magic powder lights them.", "C0": "It can want an arrow in its eye (see below).", "A7": "Pushing one can open the doors or bring the chest (see below).", "0E": "Link needs the Flippers.",
-    "DF": "It breaks away once Link stood on it.", "01": "Roc's Feather jumps over one square, with the Pegasus Boots over three.", "D4": "They hurt.", "C3": "Put it on a wall with floor below. Link pulls it, and the room starts over.", "55": "Your own rules say what it does (see below).", "02": "Only shows where something goes."};
+    "DF": "It breaks away once Link stood on it.", "01": "Roc's Feather jumps over one square, with the Pegasus Boots over three.", "D4": "They hurt.", "C3": "Put it on a wall with floor below. Link pulls it, and the room starts over.", "55": "Your own rules say what it does (see below).", "02": "Only shows where something goes.", "F1": "Link slides on until something stops him.",
+    "EB": "For the rule: step on every tile once, on none twice.", "ED": "For the rule: light every lamp. Stepping on one switches it and those beside it.", "EF": "For the rule: pads that flash in the order Link has to step on them.",
+    "F2": "One hit with the sword.", "F4": "Link reads it from below. The rule has the text.", "F6": "It rolls as Link pushes it. Tap it again to turn it.", "FC": "A rolling block has to show this on top here.",
+    "FD": "A rolling block has to show this on top here.", "FE": "A rolling block has to show this on top here."};
 const TRIGGERS = [["K", "beats all enemies"], ["P", "pushes a block"], ["T", "lights two torches"], ["S", "shoots a statue's eye"]];
 // Rules (roomrules.py): what they wait for, what they do, and what a rule's square turns into
-const WHENS = [["B", "Blocks are pushed here"], ["U", "Link steps on buttons"], ["O", "Buttons, in their order"], ["T", "Torches burn"], ["G", "Pots or blocks are gone"], ["S", "An arrow hits the eye"], ["K", "All enemies are beaten"]];
-const DOES = [["D", "The doors open"], ["L", "The doors shut"], ["C", "The chest appears"], ["F", "Squares change"], ["E", "Enemies appear"]];
-const BECOMES = [["0D", "floor"], ["0F", "other floor"], ["DF", "crumbling floor"], ["AE", "a pit"], ["A6", "a block"], ["A7", "a block to push"], ["20", "a pot"], ["0E", "deep water"], ["1B", "shallow water"], ["06", "lava"], ["D4", "spikes"], ["CF", "a belt down"], ["D0", "a belt up"], ["D1", "a belt right"], ["D2", "a belt left"]];
-const PAINTS = {B: [0x02], U: [0x55], O: [0x55], T: [0xAB], G: [0x20, 0xA9, 0x4F], S: [0xC0]};
+const WHENS = [["B", "Blocks are pushed here"], ["U", "Link steps on buttons"], ["O", "Buttons, in their order"], ["T", "Torches burn"], ["G", "Pots or blocks are gone"], ["S", "An arrow hits the eye"], ["K", "All enemies are beaten"],
+    ["H", "Buttons are held down together"], ["P", "Flashing pads, in their order"], ["W", "Every tile stepped on once"], ["I", "All lamps are lit"], ["V", "Pits are filled with floor"], ["Q", "Rolling blocks show symbols"],
+    ["X", "The sword hits switches"], ["A", "Link reads a stone"], ["Z", "Right away"]];
+const DOES = [["D", "The doors open"], ["L", "The doors shut"], ["C", "The chest appears"], ["F", "Squares change"], ["E", "Enemies appear"], ["Y", "A floor moves along squares"], ["M", "A text"], ["R", "The room starts over"]];
+const BECOMES = [["0D", "floor"], ["0F", "other floor"], ["DF", "crumbling floor"], ["AE", "a pit"], ["A6", "a block"], ["A7", "a block to push"], ["20", "a pot"], ["F1", "ice"], ["0E", "deep water"], ["1B", "shallow water"], ["06", "lava"], ["D4", "spikes"], ["CF", "a belt down"], ["D0", "a belt up"], ["D1", "a belt right"], ["D2", "a belt left"]];
+const PAINTS = {B: [0x02], U: [0x55], O: [0x55], T: [0xAB], G: [0x20, 0xA9, 0x4F], S: [0xC0], H: [0x55], P: [0xEF], W: [0xEB], I: [0xED], V: [0x01, 0x06], Q: [0xFC, 0xFD, 0xFE], X: [0xF2], A: [0xF4]};
+const LISTED = "FEY", PLAIN = "KZ", ROLLS = [0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB];  // (what a rule does with squares, what needs none)
 const DOORS = {N: [["43", 0, 0], ["44", 1, 0]], S: [["8C", 0, 0], ["08", 1, 0]], W: [["09", 0, 0], ["0A", 0, 1]], E: [["0B", 0, 0], ["0C", 0, 1]]};
 const SHUTTERS = {N: [["35", 0, 0], ["36", 1, 0]], S: [["37", 0, 0], ["38", 1, 0]], W: [["39", 0, 0], ["3A", 0, 1]], E: [["3B", 0, 0], ["3C", 0, 1]]};
 const USUAL = {N: 4, S: 4, W: 3, E: 3};  // where most of the game's rooms have their exits
@@ -55,13 +61,18 @@ function tilesOf(cells) {
 }
 const squares = (cells) => cells.map((cell) => String(cell).padStart(2, "0")).join(".");
 function rulesText(rules) {
-    return rules.map((rule) => rule.when + (rule.when === "K" ? "" : squares(rule.cells)) + (rule.after ? "@" + rule.after : "") + ">" +
-        (rule.does.filter((d) => !d.cells || d.cells.length).map((d) => d.cells ? `${d.kind}${d.number}.${squares(d.cells)}` : d.kind).join("+") || "N")).join();
+    let texts = 0;
+    return rules.map((rule) => rule.when + (PLAIN.includes(rule.when) ? "" : squares(rule.cells)) + (rule.after ? "@" + rule.after + (rule.seconds ? "~" + rule.seconds : "") : "") + ">" +
+        (rule.does.filter((d) => d.kind === "M" ? cleanText(d.text) : !d.cells || d.cells.length).map((d) => d.kind === "M" ? "M" + ++texts : d.kind === "Y" ? "Y" + squares(d.cells) : d.cells ? `${d.kind}${d.number}.${squares(d.cells)}` : d.kind).join("+") || "N")).join();
 }
-function rulesFrom(text) {
+const cleanText = (text) => (text || "").replace(/[\u2018\u2019]/g, "'").replace(/[^A-Za-z0-9 .,!?'-]/g, "").replace(/ +/g, " ").trim().slice(0, 80);
+const textsOf = (rules) => rules.flatMap((rule) => rule.does.filter((d) => d.kind === "M").map((d) => cleanText(d.text)).filter((text) => text));
+function rulesFrom(text, texts) {
     return (text ? text.split(",") : []).map((part) => {
-        const [, when, cells, after, does] = part.match(/^([A-Z])([0-9.]*)(?:@(\d))?>(.*)$/);
-        return {when: when, cells: cells ? cells.split(".").map(Number) : [], after: after ? +after : 0, does: does.split("+").filter((d) => d !== "N").map((d) => {
+        const [, when, cells, after, seconds, does] = part.match(/^([A-Z])([0-9.]*)(?:@(\d)(?:~(\d+))?)?>(.*)$/);
+        return {when: when, cells: cells ? cells.split(".").map(Number) : [], after: after ? +after : 0, seconds: seconds ? +seconds : 0, does: does.split("+").filter((d) => d !== "N").map((d) => {
+            if (d[0] === "M") return {kind: "M", text: texts[d[1] - 1] || ""};
+            if (d[0] === "Y") return {kind: "Y", cells: d.slice(1).split(".").map(Number)};
             const [head, ...list] = d.split(".");
             return head.length > 1 ? {kind: head[0], number: head.slice(1), cells: list.map(Number)} : {kind: head};
         })};
@@ -70,18 +81,18 @@ function rulesFrom(text) {
 function codeOf(r) {
     const event = r.trigger === "R" ? "R" : r.trigger && (r.shuts || r.appears && r.cells.includes(CHEST)) ? r.trigger + (r.shuts ? "D" : "") + (r.appears && r.cells.includes(CHEST) ? "C" : "") : "-";
     return [r.look, event, [..."NESW"].filter((s) => r.exits[s]).map((s) => s + r.exits[s].at + (r.exits[s].only ? "!" : "")).join(), tilesOf(r.cells).map(hex).join(""),
-        r.enemies.map(([id, cell]) => `${id}.${cell}`).join(), r.name.trim() || "ROOM"].join("/") + (event === "R" && r.rules.length ? "/" + rulesText(r.rules) : "");
+        r.enemies.map(([id, cell]) => `${id}.${cell}`).join(), r.name.trim() || "ROOM"].join("/") + (event === "R" && r.rules.length ? "/" + rulesText(r.rules) + (textsOf(r.rules).length ? "/" + textsOf(r.rules).join("|") : "") : "");
 }
 function roomFrom(code, raw) {
-    const p = code.trim().toUpperCase().split("/");
-    if (p.length < 6 || p.length > 7 || !/^[1-8]$/.test(p[0]) || !/^[0-9A-F]{160}$/.test(p[3])) return null;
+    const p = code.trim().split("/").map((part, n) => n < 7 ? part.toUpperCase() : part);
+    if (p.length < 6 || p.length > 8 || !/^[1-8]$/.test(p[0]) || !/^[0-9A-F]{160}$/.test(p[3])) return null;
     const read = (text) => text.match(/../g).map((x) => parseInt(x, 16)), tiles = read(p[3]);
     let cells = tiles.map((t) => t >= 0x25 && t <= 0x2C ? WALL : [0xAE, 0xAF, 0xB0].includes(t) ? PIT : t);
     const solid = (n) => cells[n] === WALL || LEDGE[cells[n]];
     cells = cells.map((t, n) => LEDGE[t] ? n < WIDE || n >= 70 || n % WIDE === 0 || n % WIDE === 9 || solid(n - LEDGE[t][0] - LEDGE[t][1] * WIDE) ? WALL : t : t);
     const exits = {};
     let rules;
-    try { rules = rulesFrom(p[6] || ""); } catch (e) { return null; }
+    try { rules = rulesFrom(p[6] || "", (p[7] || "").split("|")); } catch (e) { return null; }
     for (const e of p[2] ? p[2].split(",") : []) exits[e[0]] = {at: +e[1], only: e.endsWith("!")};
     return {id: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), look: +p[0], trigger: p[1] === "-" ? null : p[1][0], shuts: p[1].slice(1).includes("D"), appears: p[1].slice(1).includes("C"), exits: exits,
         cells: raw ? read(raw) : cells, enemies: p[4] ? p[4].split(",").map((e) => [e.slice(0, 2), +e.slice(3)]) : [], name: p[5], rules: rules};
@@ -130,7 +141,7 @@ function drawBoard() {  // (after each draw: js/plando.js)
         if (text) { g.fillStyle = color; g.fillRect(x, y, 7, 9); g.fillStyle = "#000"; g.font = "bold 9px sans-serif"; g.fillText(text, x + 1, y + 8); }
     };
     const picked = R.pick && partOf(R.pick);
-    if (picked) { picked.cells.forEach((cell, n) => frame(cell, "#4fc3f7", R.pick[1] === "when" && R.room.rules[R.pick[0]].when === "O" ? String(n + 1) : "")); return; }
+    if (picked) { picked.cells.forEach((cell, n) => frame(cell, "#4fc3f7", picked.kind === "Y" || R.pick[1] === "when" && "OP".includes(R.room.rules[R.pick[0]].when) ? String(n + 1) : "")); return; }
     for (const cell of bad) frame(cell, "#ff7043");
 }
 
@@ -166,7 +177,7 @@ function drawPage() {
     html += `<div class="switch tools">${GROUPS.map(([id, name]) => chip(`data-group="${id}"`, R.group === id, name)).join("")}</div>`;
     const usable = (id) => { const looks = R.kit.looks[R.kit.groups[id]]; return !looks || looks.includes(r.look); };
     html += `<div class="grid toolgrid">` + (R.group === "enemies" ? R.kit.enemies.map((e) => toolButton(e.id, e.name, "e")).join("") : TOOLS[R.group].filter(([id]) => usable(id)).map(([id, name]) => toolButton(id, name, "")).join("")) + "</div>";
-    html += `<p class="hint">${R.group === "enemies" ? "Tap a square to put one there, or to take it off. Dim ones can't be with those in the room. Anti-Fairies, Sparks, Spike Traps and Beamos don't have to be beaten." :
+    html += `<p class="hint">${R.group === "enemies" ? "Tap a square to put one there, or to take it off. Dim ones can't be with those in the room. Anti-Fairies, Sparks, Spike Traps and Beamos don't have to be beaten. The Floor filler is for your own rules." :
         (TOOL_HINTS[R.tool] ? TOOL_HINTS[R.tool] + " " : "") + "Tap the outer wall for an exit: open, only a way in, none."}</p>`;
     html += `<p class="here">What happens here</p><div class="switch"><button data-own8="0" class="${r.trigger === "R" ? "" : "on"}">Simple</button><button data-own8="1" class="${r.trigger === "R" ? "on" : ""}">My own rules</button></div>`;
     if (r.trigger === "R") html += r.rules.map(ruleCard).join("") + (r.rules.length < R.kit.rules ? `<div class="mix"><button data-rule8="new">Add a rule</button></div>` : "") +
@@ -183,29 +194,32 @@ function drawPage() {
 const partOf = ([n, part]) => { const rule = R.room && R.room.rules[n]; return rule && (part === "when" ? rule : rule.does[part]); };
 function pickText() {
     const [n, part] = R.pick, rule = R.room.rules[n];
-    return part !== "when" ? "Tap the squares" : {B: "Tap where blocks have to go", U: "Tap where the buttons are", O: "Tap the buttons in their order", T: "Tap where the torches are", G: "Tap pots, cracked blocks or crystals", S: "Tap where the statue is"}[rule.when];
+    return part !== "when" ? (rule.does[part].kind === "Y" ? "Tap the way it goes, square by square" : "Tap the squares") : {B: "Tap where blocks have to go", U: "Tap where the buttons are", O: "Tap the buttons in their order", T: "Tap where the torches are", G: "Tap pots, cracked blocks or crystals", S: "Tap where the statue is", H: "Tap where the buttons are", P: "Tap the pads in their order", W: "Tap all the tiles", I: "Tap all the lamps", V: "Tap the pits to fill", Q: "Tap the squares with symbols", X: "Tap where the switches are", A: "Tap where the stone is"}[rule.when];
 }
+const RULE_HINTS = {P: "They flash in this order until Link starts. The wrong one: from the start.", W: "Stepping on one twice: all turn back.", I: "Stepping on a lamp switches it and those beside it.",
+    V: "Put a Floor filler (Enemies) beside the pits. Link pushes it, then steers it with the arrows.", Q: "A rolling block has to show the square's symbol on top.", H: "With blocks on them, or Link on one.", A: "He can read it again and again.", Z: "As Link comes in."};
 function ruleCard(rule, n) {
     const choose = (what, list, now) => `<select data-choose="${what}">${list.map(([id, text]) => `<option value="${id}"${String(id) === String(now) ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>`;
     const pick = (part, cells) => { const on = R.pick && R.pick[0] === n && String(R.pick[1]) === String(part); return `<button data-pick8="${n},${part}" class="${on ? "on" : ""}${cells.length ? "" : " todo8"}">${cells.length ? cells.length + (cells.length === 1 ? " square" : " squares") : "Pick squares"}</button>`; };
     const usable = ([id]) => { const looks = R.kit.looks[R.kit.groups[id]]; return !looks || looks.includes(R.room.look); };
     let html = `<div class="rule8"><div class="rulehead"><b>Rule ${n + 1}</b><button data-rule8="drop" data-n="${n}" aria-label="Delete rule ${n + 1}">Delete</button></div>
-        <label>When</label><div class="line8">${choose(n + ",when", WHENS, rule.when)}${rule.when === "K" ? "" : pick("when", rule.cells)}</div>`;
-    if (n) html += `<div class="line8">${choose(n + ",after", [[0, "At any time"], ...Array.from({length: n}, (_, k) => [k + 1, `Only after rule ${k + 1}`])], rule.after)}</div>`;
-    html += "<label>Then</label>" + rule.does.map((d, k) => `<div class="line8"><span>${DOES.find(([id]) => id === d.kind)[1]}</span>${d.kind === "F" ? choose(`${n},${k}`, BECOMES.filter(usable), d.number) : d.kind === "E" ? choose(`${n},${k}`, R.kit.enemies.map((e) => [e.id, e.name]), d.number) : ""}${d.cells ? pick(k, d.cells) : ""}<button data-rule8="undo" data-n="${n}" data-k="${k}" aria-label="Remove this">&times;</button></div>`).join("");
-    const left = DOES.filter(([id]) => "FE".includes(id) || !rule.does.some((d) => d.kind === id));
+        <label>When</label><div class="line8">${choose(n + ",when", WHENS, rule.when)}${PLAIN.includes(rule.when) ? "" : pick("when", rule.cells)}</div>${RULE_HINTS[rule.when] ? `<p class="hint8">${RULE_HINTS[rule.when]}</p>` : ""}`;
+    if (n) html += `<div class="line8">${choose(n + ",after", [[0, "At any time"], ...Array.from({length: n}, (_, k) => [k + 1, `Only after rule ${k + 1}`])], rule.after)}${rule.after ? choose(n + ",seconds", [[0, "No hurry"], ...[3, 5, 8, 10, 15, 20, 30, 45, 60, 90].concat([3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 0].includes(rule.seconds) ? [] : [rule.seconds]).map((s) => [s, `Within ${s} seconds`])], rule.seconds) : ""}</div>`;
+    html += "<label>Then</label>" + rule.does.map((d, k) => `<div class="line8"><span>${DOES.find(([id]) => id === d.kind)[1]}</span>${d.kind === "F" ? choose(`${n},${k}`, BECOMES.filter(usable), d.number) : d.kind === "E" ? choose(`${n},${k}`, R.kit.enemies.filter((e) => e.id !== "B1").map((e) => [e.id, e.name]), d.number) : d.kind === "M" ? `<textarea data-text8="${n},${k}" rows="2" maxlength="80" placeholder="What it says">${esc(d.text)}</textarea>` : ""}${d.cells ? pick(k, d.cells) : ""}<button data-rule8="undo" data-n="${n}" data-k="${k}" aria-label="Remove this">&times;</button></div>`).join("");
+    const left = DOES.filter(([id]) => "FEM".includes(id) || !rule.does.some((d) => d.kind === id));
     return html + `<div class="line8">${choose(n + ",add", [["", rule.does.length ? "And..." : "Choose what happens"], ...left], "")}</div></div>`;
 }
 document.addEventListener("change", (e) => {
     if (!e.target.dataset || !e.target.dataset.choose || W.page !== "draw" || !R.room) return;
     const [n, what] = e.target.dataset.choose.split(","), rule = R.room.rules[+n], value = e.target.value, before = snapshot();
     e.target.blur();
-    if (what === "when") { rule.when = value; rule.cells = []; R.pick = value === "K" ? null : [+n, "when"]; }
-    else if (what === "after") rule.after = +value;
+    if (what === "when") { rule.when = value; rule.cells = []; R.pick = PLAIN.includes(value) ? null : [+n, "when"]; if (value === "A" && !rule.does.length) rule.does.push({kind: "M", text: ""}); }
+    else if (what === "after") { rule.after = +value; if (!rule.after) rule.seconds = 0; }
+    else if (what === "seconds") rule.seconds = +value;
     else if (what === "add") {
         if (!value) return;
-        rule.does.push("FE".includes(value) ? {kind: value, number: value === "F" ? "0D" : "19", cells: []} : {kind: value});
-        if ("FE".includes(value)) R.pick = [+n, rule.does.length - 1];
+        rule.does.push(value === "M" ? {kind: "M", text: ""} : value === "Y" ? {kind: "Y", cells: []} : LISTED.includes(value) ? {kind: value, number: value === "F" ? "0D" : "19", cells: []} : {kind: value});
+        if (LISTED.includes(value)) R.pick = [+n, rule.does.length - 1];
     }
     else rule.does[+what].number = value;
     roomChanged(before);
@@ -216,11 +230,13 @@ function pickSquare(x, y) {
     const part = partOf(R.pick), cell = x + y * WIDE, r = R.room, rule = r.rules[R.pick[0]], n = part.cells.indexOf(cell), when = R.pick[1] === "when";
     if (n >= 0) {
         part.cells.splice(n, 1);
-        if (when && rule.when !== "G" && PAINTS[rule.when].includes(r.cells[cell]) && !r.rules.some((other) => other.cells.includes(cell))) r.cells[cell] = FLOOR;
+        if (when && !"GVQ".includes(rule.when) && PAINTS[rule.when].includes(r.cells[cell]) && !r.rules.some((other) => other.cells.includes(cell))) r.cells[cell] = FLOOR;
         return;
     }
-    if (when && rule.when === "S") { for (const old of part.cells) if (r.cells[old] === 0xC0) r.cells[old] = FLOOR; part.cells = []; }
-    if (part.cells.length >= R.kit.cells) { W.refused = `That's the most squares: ${R.kit.cells}`; return; }
+    if (when && "SA".includes(rule.when)) { for (const old of part.cells) if (r.cells[old] === PAINTS[rule.when][0]) r.cells[old] = FLOOR; part.cells = []; }
+    if (part.kind === "Y" && ![0x01, 0x06].includes(r.cells[cell])) r.cells[cell] = PIT;
+    const most = when ? R.kit.many[rule.when] || R.kit.cells : R.kit.cells * 2;
+    if (part.cells.length >= most) { W.refused = `That's the most squares: ${most}`; return; }
     part.cells.push(cell);
     if (when && !PAINTS[rule.when].includes(r.cells[cell]) && !(rule.when === "B" && [0x0D, 0x0F, 0x55].includes(r.cells[cell]))) {
         r.cells[cell] = PAINTS[rule.when][0];
@@ -231,7 +247,7 @@ function pickSquare(x, y) {
 // What was simple becomes a first rule
 function toRules() {
     const r = R.room, when = {K: "K", T: "T", S: "S"}[r.trigger] || "B", find = (tile) => r.cells.map((t, n) => t === tile ? n : -1).filter((n) => n >= 0);
-    if (!r.rules.length) r.rules = [{when: when, cells: when === "T" ? find(0xAB).slice(0, 8) : when === "S" ? find(0xC0).slice(0, 1) : [], after: 0, does: [...(r.shuts || !r.appears ? [{kind: "D"}] : []), ...(r.appears && r.cells.includes(CHEST) ? [{kind: "C"}] : [])]}];
+    if (!r.rules.length) r.rules = [{when: when, cells: when === "T" ? find(0xAB).slice(0, 8) : when === "S" ? find(0xC0).slice(0, 1) : [], after: 0, seconds: 0, does: [...(r.shuts || !r.appears ? [{kind: "D"}] : []), ...(r.appears && r.cells.includes(CHEST) ? [{kind: "C"}] : [])]}];
     r.trigger = "R";
 }
 
@@ -271,7 +287,7 @@ function askRoom() {
 function roomChecked(d) {
     if (W.page !== "draw" || !R.room || R.askedOf !== codeOf(R.room)) return;
     R.check = d.result || {problem: "The check failed: " + d.message, cells: []};
-    if (!R.stroke && document.activeElement !== $("#roomname") && (document.activeElement || {}).tagName !== "SELECT") draw(); else drawBoard();
+    if (!R.stroke && document.activeElement !== $("#roomname") && !["SELECT", "TEXTAREA"].includes((document.activeElement || {}).tagName)) draw(); else drawBoard();
 }
 const inPlan = () => { const placed = placedOf(R.room.id); return !!placed && placed !== codeOf(R.room) && Object.values(some("drawings")).includes(placed); };
 
@@ -299,6 +315,11 @@ function paint(x, y, first) {
         return;
     }
     const tile = parseInt(R.tool, 16);
+    if (first && tile === ROLLS[0] && ROLLS.includes(r.cells[cell])) {  // (it turns, and after all six it goes)
+        const next = ROLLS.indexOf(r.cells[cell]) + 1;
+        r.cells[cell] = s.tile = ROLLS[next] || FLOOR;
+        return;
+    }
     if (first) s.tile = tile !== FLOOR && r.cells[cell] === tile ? FLOOR : tile;  // (the same once more: off)
     if (s.tile === CHEST) { if (!first) return; r.cells = r.cells.map((t) => t === CHEST ? FLOOR : t); }
     if (tile === LEVER) {  // (one, on a wall)
@@ -347,6 +368,12 @@ for (const kind of ["pointerup", "pointercancel"]) document.addEventListener(kin
     draw();
 });
 document.addEventListener("input", (e) => {
+    if (e.target.dataset && e.target.dataset.text8 && R.room) {
+        const [n, k] = e.target.dataset.text8.split(",").map(Number);
+        R.room.rules[n].does[k].text = e.target.value;
+        keepRoom(); askRoom();
+        return;
+    }
     if (e.target.id !== "roomname") return;
     R.room.name = e.target.value.toUpperCase().replace(/[^A-Z0-9 .,!?'-]/g, "").slice(0, 24);
     keepRoom(); askRoom();
@@ -372,7 +399,7 @@ function roomTap(d) {
     if (d.pick8) { const [n, part] = d.pick8.split(","), now = [+n, part === "when" ? part : +part]; R.pick = R.pick && R.pick.join() === now.join() ? null : now; return true; }
     if (d.rule8) {
         R.pick = null;
-        if (d.rule8 === "new") r.rules.push({when: "B", cells: [], after: 0, does: []});
+        if (d.rule8 === "new") r.rules.push({when: "B", cells: [], after: 0, seconds: 0, does: []});
         else if (d.rule8 === "undo") r.rules[+d.n].does.splice(+d.k, 1);
         else {
             r.rules.splice(+d.n, 1);

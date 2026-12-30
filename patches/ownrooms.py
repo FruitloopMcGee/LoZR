@@ -152,7 +152,7 @@ def _draw(rom, room, drawing):
     re = RoomEditor(rom, room)
     re.animation_id, re.floor_object = drawing.animation(), roomdraw.FLOOR  # (four walls around it)
     walls = re.getTileArray()
-    tiles = [roomdraw.HIDDEN_CHEST if tile == roomdraw.CHEST and drawing.appears else tile for tile in drawing.tiles]
+    tiles = [roomdraw.HIDDEN_CHEST if tile == roomdraw.CHEST and drawing.appears else roomdraw.LATER.get(tile, tile) for tile in drawing.tiles]
     re.objects = [Object(n % 10, n // 10, tile) for n, tile in enumerate(tiles) if tile != walls[n]]
     doors_patch._shorten(re)
     re.entities = [(cell % 10, cell // 10, enemy) for enemy, cell in drawing.enemies]

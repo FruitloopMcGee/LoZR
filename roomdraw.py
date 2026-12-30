@@ -1,6 +1,6 @@
 """Rooms that somebody drew in the plando maker's room builder (www/js/plandoroom.js). ownrooms.py puts them into a seed.
 
-As text, in a plan and to share: LOOK/EVENT/EXITS/TILES/ENEMIES/NAME[/RULES]
+As text, in a plan and to share: LOOK/EVENT/EXITS/TILES/ENEMIES/NAME[/RULES[/TEXTS]]
     4/KD/N4,E3!/2521.../19.23,1E.45/KEESE CAVE
 LOOK    the dungeon with its walls and colors, 1-8
 EVENT   what Link has to do (TRIGGERS), then D: the doors shut until he did, C: the chest appears once he did. -: nothing. R: RULES (roomrules.py) say it all
@@ -15,6 +15,7 @@ import types
 
 import entityData
 import roomrules
+from patches.font import encode
 from locations.items import BOMB, BOW, FEATHER, FLIPPERS, HOOKSHOT, PEGASUS_BOOTS, POWER_BRACELET
 
 FLOOR, FLOOR_2, CRUMBLES = 0x0D, 0x0F, 0xDF
@@ -27,16 +28,26 @@ STATUE, UNLIT, LIT, CHEST, HIDDEN_CHEST = 0xC0, 0xAB, 0xAC, 0xA0, 0xA1
 # Our own ones (patches/roomrules.py): a square to show where something goes, a button and how it looks once pressed, the lever that starts a
 # room over (on a wall, Link pulls it from below) and how that looks once pulled
 MARK, BUTTON, PRESSED, LEVER, PULLED = 0x02, 0x55, 0xD7, 0xC3, 0xC4  # (objects that no room inside has, nor patches/bossdoors.py)
-WALK = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, MARK, BUTTON}
-FREE = (FLOOR, FLOOR_2, MARK, BUTTON)  # a block can go there
+# And these, which a room can't have in the ROM (there they mean several objects): patches/roomrules.py puts them there as Link comes in.
+# Tiles to step on once, lamps that turn each other on and off, pads that flash in an order (each dark, then lit), ice, a switch for the sword
+# (and hit), a stone with a text, a floor that comes and goes
+STEP, STEPPED, LAMP, LAMP_LIT, PAD, PAD_LIT, ICE, SWITCH, SWITCHED, STONE, RAFT = range(0xEB, 0xF6)
+# A block that rolls as it is pushed, with a symbol on each two sides across from each other. Number: which one is on top (0-2), and which of the
+# two others faces us. And the squares that want a symbol on top
+DICE = {0xF6 + n: sides for n, sides in enumerate(((0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)))}
+TARGETS = (0xFC, 0xFD, 0xFE)
+LATER = {STEP: FLOOR, LAMP: FLOOR, PAD: FLOOR, ICE: FLOOR, SWITCH: BLOCK, STONE: BLOCK, **dict.fromkeys(DICE, BLOCK), **dict.fromkeys(TARGETS, FLOOR)}  # {what a room can have of them: what it is in the ROM}
+FILLER = 0xB1                                    # Turtle Rock's thing that turns pits and lava into floor. As an enemy, but it is none
+WALK = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, MARK, BUTTON, STEP, STEPPED, LAMP, PAD, RAFT, *TARGETS}
+FREE = (FLOOR, FLOOR_2, MARK, BUTTON, 0xFC, 0xFD, 0xFE)  # a block can go there (the last: TARGETS)
 GAPS = {*PITS, LAVA, SPIKES}      # (spikes can be walked on, but not for free)
-TILES = {OUTSIDE, *WALLS, *WALK, *GAPS, DEEP, POT, BLOCK, PUSH_BLOCK, CRACKED_BLOCK, CRYSTAL, STATUE, UNLIT, LIT, CHEST, LEVER}
-RULE_TILES = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, PITS[1], DEEP, LAVA, SPIKES, BLOCK, PUSH_BLOCK, POT}  # what a rule can put somewhere
+TILES = {OUTSIDE, *WALLS, *WALK, *GAPS, DEEP, POT, BLOCK, PUSH_BLOCK, CRACKED_BLOCK, CRYSTAL, STATUE, UNLIT, LIT, CHEST, LEVER, *LATER} - {STEPPED, RAFT}
+RULE_TILES = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, PITS[1], DEEP, LAVA, SPIKES, BLOCK, PUSH_BLOCK, POT, ICE}  # what a rule can put somewhere
 # Some tiles share a place in the video memory: a room can have those of one group. {group: its animated tiles}
 ANIMATED = {"water": 0x0C, "lava": 0x06, "conveyor belts": 0x07, "spikes": 0x04}
 GROUPS = {DEEP: "water", SHALLOW: "water", LAVA: "lava", SPIKES: "spikes", **dict.fromkeys(CONVEYORS, "conveyor belts")}
 LOOKS = {"water": (4, 5, 6), "lava": (8,)}  # only these dungeons have the colors for them
-CRYSTAL_TILESET, OWN_TILESET = 0x09, 0x2F  # (the second: patches/roomrules.py. It has the crystal, too)
+CRYSTAL_TILESET, OWN_TILESET, DICE_TILESET = 0x09, 0x2F, 0x2E  # (the others: patches/roomrules.py. The second has the crystal, too)
 
 SIDES = "NESW"
 STEPS = {"N": (0, -1), "E": (1, 0), "S": (0, 1), "W": (-1, 0)}
@@ -44,6 +55,7 @@ MOST_ENEMIES = 8  # (the game remembers no more of them as beaten)
 TRIGGERS = {"K": 0x01, "P": 0x02, "T": 0x05, "S": 0x0F}  # all enemies beaten, a block pushed, two torches lit, an arrow into a statue's eye
 DOORS_OPEN, CHEST_APPEARS = 0x20, 0x60
 TOO_MUCH = "These rules are too much to check. Fewer blocks to push, or fewer rules, help"
+TEXTS = re.compile(r"[A-Za-z0-9 .,!?'-]{1,80}(\|[A-Za-z0-9 .,!?'-]{1,80})*|")
 NAME = re.compile(r"[A-Z0-9 .,!?'-]{1,24}")
 
 # Number: (name, its requirement in logic/requirements.py enemy_requirements, or None: nobody has to beat it (the game does not count it),
@@ -88,6 +100,7 @@ ENEMIES = {
     0x17: ("Spark, turning right", None, ((0, 0, 0x5C, 0x00), (8, 0, 0x5C, 0x20),)),
     0x27: ("Spike Trap", None, ((0, 0, 0x50, 0x02), (8, 0, 0x50, 0x22),)),
     0x2A: ("Beamos", None, ((0, 0, 0x70, 0x03), (8, 0, 0x70, 0x23),)),
+    0xB1: ("Floor filler", None, ((0, 0, 0x40, 0x02), (8, 0, 0x40, 0x22),)),
 }
 
 
@@ -114,9 +127,8 @@ class Drawing:
     def __init__(self, code):
         self.code = code
         parts = code.split("/")
-        if len(parts) == 6:
-            parts.append("")
-        if len(parts) != 7 or not re.fullmatch(r"[1-8]", parts[0]) or not re.fullmatch(r"-|R|[%s](D|C|DC)" % "".join(TRIGGERS), parts[1]) or \
+        parts += [""] * (8 - len(parts)) if len(parts) > 5 else []
+        if len(parts) != 8 or not TEXTS.fullmatch(parts[7]) or not re.fullmatch(r"[1-8]", parts[0]) or not re.fullmatch(r"-|R|[%s](D|C|DC)" % "".join(TRIGGERS), parts[1]) or \
                 not re.fullmatch(r"([NESW][1-7]!?(,[NESW][1-7]!?)*)?", parts[2]) or not re.fullmatch(r"[0-9A-F]{160}", parts[3]) or \
                 not re.fullmatch(r"([0-9A-F]{2}\.[0-9]{1,2}(,[0-9A-F]{2}\.[0-9]{1,2})*)?", parts[4]) or not NAME.fullmatch(parts[5]):
             raise Problem("This is not a room")
@@ -125,6 +137,7 @@ class Drawing:
         self.shuts, self.appears = "D" in parts[1][1:], "C" in parts[1][1:]
         try:
             self.rules = roomrules.read(parts[6]) if self.trigger == "R" else []
+            self.texts = parts[7].split("|") if parts[7] else []
         except ValueError:
             raise Problem("This is not a room")
         if self.trigger == "R":
@@ -159,7 +172,7 @@ class Drawing:
                 raise Problem("This is not a room")
             dx, dy = STEPS[side]
             cells = [cell - dx - dy * 10 for cell in openings(side, at)]
-            if not any(self.tiles[cell] in WALK for cell in cells) or any(self.tiles[cell] in WALLS or self.tiles[cell] == OUTSIDE for cell in cells):
+            if not any(self.tiles[cell] in WALK or self.tiles[cell] == ICE for cell in cells) or any(self.tiles[cell] in WALLS or self.tiles[cell] == OUTSIDE for cell in cells):
                 raise Problem("Something is in the way behind an exit", cells)
         if all(side in self.only_in for side in self.exits):
             raise Problem("Link needs a way out")
@@ -172,6 +185,9 @@ class Drawing:
         for group, cells in groups.items():
             if self.look not in LOOKS.get(group, (self.look,)):
                 raise Problem("There is no %s with this look" % group, cells)
+        rolling = [cell for cell, tile in enumerate(self.tiles) if tile in DICE or tile in TARGETS]
+        if rolling and (CRYSTAL in self.tiles or "conveyor belts" in groups):
+            raise Problem("A room can't have both rolling blocks and %s" % ("crystals" if CRYSTAL in self.tiles else "conveyor belts"), rolling)
         torches = [cell for cell, tile in enumerate(self.tiles) if tile == LIT] + [cell for rule in self.rules if rule.when == "T" for cell in rule.cells]
         if "water" in groups and torches:
             raise Problem("A room with water can't have lit torches", torches)
@@ -180,6 +196,9 @@ class Drawing:
         if self.appears and self.chest is None:
             raise Problem("There is no chest that could appear")
         self._checkEnemies()
+        for n, text in enumerate(self.texts):
+            if max(map(len, text.split()), default=17) > 16 or len(encode(text)) > 0x5E:
+                raise Problem("Text %d is too long, or one of its words" % (n + 1))
         if self.trigger == "R":
             roomrules.check(self)
         else:
@@ -189,7 +208,7 @@ class Drawing:
                 self.takes(side, side)  # (plays it)
             if self.trouble:
                 raise Problem(self.trouble)
-            never = next((n for n in range(len(self.rules)) if n not in self.player.done), None)
+            never = next((n for n, rule in enumerate(self.rules) if n not in self.player.done and not rule.restarts), None)
             if never is not None and self.player.lost:
                 raise Problem(TOO_MUCH)
             if never is not None:
@@ -205,12 +224,12 @@ class Drawing:
 
     def _allTiles(self):
         """(cell, tile), with those that rules put there"""
-        return [*enumerate(self.tiles), *((cell, tile) for rule in self.rules for tile, cells in rule.tiles for cell in cells)]
+        return [*enumerate(self.tiles), *((cell, tile) for rule in self.rules for tile, cells in rule.tiles for cell in cells)]  # (not what comes and goes)
 
     def isWide(self, side):
         """Is there floor behind the first square of this exit? (A bomb wall opens only that one)"""
         dx, dy = STEPS[side]
-        return self.tiles[openings(side, self.exits[side])[0] - dx - dy * 10] in WALK
+        return self.tiles[openings(side, self.exits[side])[0] - dx - dy * 10] in (*WALK, ICE)
 
     def allEnemies(self):
         """(enemy, cell), with those that rules bring"""
@@ -231,6 +250,8 @@ class Drawing:
             if self.tiles[cell] in WALLS or self.tiles[cell] in (OUTSIDE, CHEST, LEVER):
                 raise Problem("An enemy is in a wall", [cell])
         sheets(self.allEnemies())
+        if self.trigger != "R" and any(enemy == FILLER for enemy, _ in self.enemies):
+            raise Problem("The floor filler needs a rule of your own: what has to be filled?", [cell for enemy, cell in self.enemies if enemy == FILLER])
 
     def _checkTrigger(self):
         """Can what Link has to do be done?"""
@@ -326,6 +347,8 @@ class Drawing:
 
     def reach(self, tiles, cells, items):
         """The same from these cells, with these tiles. (Sets of cells are numbers here, with a bit for each: BITS. That is a lot faster)"""
+        if ICE in tiles:
+            return self._slide(tiles, cells, items)
         doors = {cell for side, at in self.exits.items() for cell in openings(side, at)}
         opened = {tile for tile in (POT, CRACKED_BLOCK, CRYSTAL, DEEP) if self.opens(tile, items)}
         stands = gaps = 0
@@ -356,6 +379,30 @@ class Drawing:
                 if seen & ray:
                     seen |= there
         return {cell for cell in range(80) if seen & BITS[cell]}
+
+    def _slide(self, tiles, cells, items):
+        """As reach, in a room with ice: he only stops where something is in his way, or behind it"""
+        land = [OUTSIDE if tile == ICE else tile for tile in tiles]
+        doors = {cell for side, at in self.exits.items() for cell in openings(side, at)}
+        seen, todo = set(), set(cells)
+        while todo:
+            seen |= self.reach(land, [cell for cell in todo if tiles[cell] != ICE], items) | todo
+            todo = set()
+            for cell in seen:
+                for dx, dy in STEPS.values():
+                    x, y, last = cell % 10 + dx, cell // 10 + dy, None
+                    while 0 <= x < 10 and 0 <= y < 8 and tiles[x + y * 10] == ICE:
+                        last, x, y = x + y * 10, x + dx, y + dy
+                    there = x + y * 10 if 0 <= x < 10 and 0 <= y < 8 else None
+                    if last is None:
+                        if tiles[cell] == ICE and there is not None and (there in doors or self.stands(tiles, there, items) or self.opens(tiles[there], items)):
+                            todo.add(there)
+                    elif there is not None and (there in doors or self.stands(tiles, there, items)):
+                        todo.add(there)
+                    elif there is None or not self.falls(tiles[there]):
+                        todo.add(last)
+            todo -= seen
+        return seen
 
     @staticmethod
     def _pulls(tiles, doors, stands):
@@ -388,14 +435,14 @@ class Drawing:
         return ANIMATED.get(group, 0x04)
 
     def tileset(self):
-        return OWN_TILESET if self.engine() else CRYSTAL_TILESET if CRYSTAL in self.tiles else 0x00
+        return DICE_TILESET if any(tile in DICE or tile in TARGETS for tile in self.tiles) else OWN_TILESET if self.engine() else CRYSTAL_TILESET if CRYSTAL in self.tiles else 0x00
 
     def engine(self):
         """Does it need patches/roomrules.py?"""
-        return self.trigger == "R" or any(tile in self.tiles for tile in (MARK, BUTTON, LEVER))
+        return self.trigger == "R" or any(tile in self.tiles for tile in (MARK, BUTTON, LEVER, *LATER))
 
 
-HOOKED = {POT, BLOCK, PUSH_BLOCK, CRACKED_BLOCK, CRYSTAL, CHEST}  # what the hookshot pulls Link to
+HOOKED = {POT, BLOCK, PUSH_BLOCK, CRACKED_BLOCK, CRYSTAL, CHEST, *DICE}  # what the hookshot pulls Link to
 ITEMS = (FEATHER, POWER_BRACELET, BOMB, HOOKSHOT, FLIPPERS, PEGASUS_BOOTS)
 SETS = [frozenset(some) for size in range(len(ITEMS) + 1) for some in itertools.combinations(ITEMS, size)]  # (the small ones first)
 
