@@ -124,6 +124,7 @@ def checkNames(wanted, drawn):
             raise ChoiceError("The plan has no room %s" % name)
         if wanted.count(name) > 1:
             raise ChoiceError("The plan has the room %s twice" % name)
+    cameras = 0
     for name in {re.split(r"[.+]", name)[0] for name in wanted if DRAWN.fullmatch(name)}:
         title = " ".join(word.capitalize() for word in (drawn[name].split("/") + [""] * 6)[5].split())
         try:
@@ -139,8 +140,12 @@ def checkNames(wanted, drawn):
         every = sorted(str(n + 1) for n in range(len(drawing.screens))) if len(drawing.screens) > 1 else [None]
         if any(found != [None] if every == [None] else None in found or sorted(found) != every for found in there.values()):
             raise ChoiceError("Your room %s: all its screens have to be in the dungeon" % title)
+        cameras += len(there) if drawing.camera else 0
+    if cameras > MOST_CAMERAS:
+        raise ChoiceError("At most %d big rooms can have the free camera" % MOST_CAMERAS)
 
 
+MOST_CAMERAS = 11  # (patches/freecamera.py has so many tables for them)
 _numbers, _names = {}, {}
 
 

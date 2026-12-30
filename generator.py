@@ -147,6 +147,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     crossed_layouts = patches.crossed.crossedLayouts(logic.world_setup.doors)
     patches.crossed.setConstants(crossed_layouts)
     patches.ownrooms.setConstants(logic.world_setup.doors)
+    camera = bool(settings.freecamera or patches.ownrooms.cameraWanted())  # (rooms that somebody drew can want it, too)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
     assembler.const("HEARTS_HEAL", 12 if settings.hardmode == "oracle" else 24)  # (8 a heart; half in Oracle, as its drops)
@@ -269,7 +270,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.tradeSequence.unrequiredTradeSequence(rom)
     patches.bowwow.fixBowwow(rom, keep_moblins=bool(logic.world_setup.enemies))
     patches.follower.patchFollowerCreation(rom, bowwow_everywhere=settings.bowwow != 'normal', extra_spawn=settings.follower,
-                                            keep_held=settings.freecamera)
+                                            keep_held=camera)
     if settings.bowwow != 'normal':
         patches.bowwow.bowwowMapPatches(rom)
     patches.desert.desertAccess(rom)
@@ -363,7 +364,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, warps=settings.warpmenu or None,
                                   notes=bool(settings.mapnotes), skip_fishing=bool(settings.skipfishing), zoom=zoom)
     if settings.checksleft:
-        patches.checksleft.addChecksLeft(rom, logic.iteminfo_list, bool(settings.freecamera), bool(settings.skipfishing))
+        patches.checksleft.addChecksLeft(rom, logic.iteminfo_list, camera, bool(settings.skipfishing))
     if settings.textmode == 'instant':
         patches.aesthetics.fastText(rom)
         patches.instanttext.instantText(rom)
@@ -537,7 +538,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         spot_plan = patches.spotcolors.spotColors(rom, spots, spot_colors, chest_entries)
     if tile_colors:
         patches.tilecolors.addTileColors(rom, spots, spot_colors, chest_entries, *([patches.bossdoors.tileColors(world_setup.boss_mapping)] if settings.bosssouls else []), *([patches.roomrules.tileColors()] if patches.roomrules.wanted() else []))
-    patches.trees.addTrees(rom, spots, bool(settings.freecamera))
+    patches.trees.addTrees(rom, spots, camera)
     if settings.traps:
         patches.traps.addTraps(rom, settings)
         patches.traps.addTrapLooks(rom, item_list, seed, settings)
@@ -555,7 +556,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         marker = "question" if settings.mysteryitems and settings.enemymarker == "item" else settings.enemymarker
         patches.enemydrops.addEnemyDrops(rom, patches.doors.movedEnemies(logic.world_setup.doors, logic.world_setup.enemies), settings.enemycolor, marker, bool(settings.traps))
     if logic.world_setup.pots or logic.world_setup.enemies or fights:
-        patches.lostchecks.addLostChecks(rom, bool(logic.world_setup.enemies), settings.freecamera)
+        patches.lostchecks.addLostChecks(rom, bool(logic.world_setup.enemies), camera)
     side_fights, side_spots = {}, {}
     if fights:  # (after the enemies are placed)
         side_fights, side_spots = patches.sidefights.sideFights(world_setup.doors), patches.fights.addFights(rom, world_setup)
@@ -579,9 +580,9 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.zoommap.addZoomMap(rom, dungeons=settings.overworld != "nodungeons")
         if settings.checksonmap:
             patches.zoommap.addZoomChecks(rom, logic, settings.overworld in ("normal", "nodungeons"), bool(settings.skipfishing))
-    if settings.freecamera:  # last: it copies the final overworld rooms
-        patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, spots, chest_entries))
-    patches.sprites.moreSprites(rom, settings.freecamera)
+    if camera:  # last: it copies the final overworld rooms
+        patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, spots, chest_entries), only=not settings.freecamera)
+    patches.sprites.moreSprites(rom, camera)
     progress.report(95, "Finishing the ROM")
     for pymod in pymods:
         pymod.postPatch(rom)

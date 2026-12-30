@@ -6,7 +6,10 @@ Load runs as Link comes in, once the room's objects are there and before they ar
 
 A big room (roomdraw.py) is a room for each of its screens here. All have the same rules, each with its own squares only. BOARDS keeps the
 screens Link is not in (Save, as he leaves one). A rule that looks at what is there (WIDE) is due once each screen says so (R_MET). What it
-does elsewhere happens as Link gets there (Late, R_SOON)."""
+does elsewhere happens as Link gets there (Late, R_SOON).
+
+With the free camera (patches/freecamera.py) each screen has a slot of its own while Link is in there: a number of the game's (Camera).
+Look works out what is on the screens around him now, for the camera's records of rooms, and draws what is different."""
 import roomdraw
 import roomrules
 from assembler import ASM, Assembler
@@ -15,9 +18,13 @@ from patches import banks, ownrooms
 BANK = banks.ROOM_RULES
 # In it: the code, the 4 tiles of each object, how solid each is, which bank each room's rules are in (0: none), where there, the rules, the pictures.
 # With more rules than fit, the next banks have all of that again, but for the rooms' banks and the pictures
-CODE, TILES, SOLID, ROOM_BANKS, DIRECTORY, DATA, PICTURES = 0x4000, 0x5400, 0x5800, 0x5A00, 0x5C00, 0x6080, 0x7F00
-ICE_ITEMS = 0x6000                               # and the items' tiles, then the ice's (128 bytes, in the first bank)
+CODE, TILES, SOLID, ROOM_BANKS, DIRECTORY, DATA, PICTURES = 0x4000, 0x5C00, 0x6000, 0x6200, 0x6400, 0x6880, 0x7F00
+ICE_ITEMS = 0x6800                               # and the items' tiles, then the ice's (128 bytes, in the first bank)
+# In the first bank, with the free camera: for each room of our own the camera's world, 0: none. Then for each of these worlds the address of its screens'
+# places: of the room's status (high byte, low), of its slot's (low, high), then 0
+CAMERA_OF, CAMERA_LISTS, DATA_THEN = 0x6880, 0x6A80, 0x6D80
 STATE = 0xBF00                                   # save memory: nothing else uses it. How it stands in the room Link is in
+PUSHED = 0x5AE0                                  # free: bank 3 (patches/heartPiece.py made space; patches/freecamera.py has 5AB0-5ADF)
 STUB, TILE_STUB = 0x7E94, 0x0D36                 # free: bank 2, bank 0 (where patches/ownrooms.py made space)
 FOR_METATILES, PHYSICS = (0x08, 0x03B0), 0x0BD4  # by object: its 4 tiles, how solid it is
 OBJECTS_THERE = 0xEC                             # the game's list of tiles has that many. What comes next is the Color Dungeon's list
@@ -148,9 +155,38 @@ R_FROM      := R_ON + $69       ; the map and room he came in by
 R_FULL      := R_ON + $6B       ; all bits of the rule that is looked at, and how many of its squares are here
 R_LOCAL     := R_ON + $6C
 R_RAFT      := R_ON + $6D       ; the screen with the moving floor
+R_PREV      := R_ON + $6F       ; the screen he left last
 R_MET       := R_ON + $70       ; for each screen, a bit for each rule: nothing is missing there
 R_THERE     := R_ON + $80       ; for each screen, a bit for each rule: what it does is done there
+R_CAM       := R_ON + $90       ; with the free camera: where its screens are, 6 bytes each: base (its objects, its entities), rules, R_GOES, a bit for each enemy that K wants beaten
+R_LOOK      := R_ON + $92       ; the next room of the camera's window (0-8) to look at, 9: none
+R_BUILD     := R_ON + $93       ; not 0: Look works on a screen that Link is not in
+R_DRAWS     := R_ON + $94       ; not 0: it draws what is different
+R_SPOT      := R_ON + $95       ; then: where its chest is
+R_ENTITIES  := R_ON + $96       ; the address of R_LIST
+R_BESIDE    := R_ON + $CA       ; the screens above, below, to the left and right ($FF: none)
+R_EYE       := R_ON + $CE       ; not 0: this one is with the free camera
+R_PUT       := R_ON + $CF       ; Build puts a block there: its cell ($FF: no), and the object
+R_WAS       := R_ON + $D1       ; a big room: not 0: all was done already when he came in
+R_CROSS     := $BFD2            ; a block was pushed over the line (PUSHED): not 0, and where it is (hIntersectedObjectLeft, Top, hMapRoom)
+R_LIVE      := R_ON + $D6       ; not 0: OBJECTS has this screen (a warp has Link leave the room he goes to, too, before it is there)
+R_LIST      := R_ON + $98       ; up to 49 bytes: the entities of a screen next to Link's
 BOARDS      := $04
+FIRST_BANK  := $%02X
+CAMERA_NOW  := $%04X            ; patches/ownrooms.py CAMERA: the world, then for each screen what its slot had: 16 status, 16 beaten enemies
+CAMERA_OF   := $%04X
+CAMERA_LISTS := $%04X
+FIRST_WORLD := $%02X
+CAM_ON      := $DD46            ; patches/freecamera.py: ACTIVE, OPENB, WINROOMS, DRAWN_L, R, T, B, ROOM_X0, Y0
+CAM_OPEN    := $DD24
+CAM_ROOMS   := $DDC0
+CAM_DRAWN   := $DD42
+CAM_X0      := $DD47
+REC_USED    := $DC88            ; WRAM bank 7
+REC_NEXT    := $DDC9
+KEEP_STATE  := $CC60            ; only used within Look: the state, Link's objects, those of the screen as the camera has them without a record
+KEEP_OBJECTS := $CCD0
+KEEP_BASE   := $CD20
 OLD_MAP     := $%04X            ; the map he comes from, 0: one of the game (patches/ownrooms.py)
 CLEARED     := $%04X
 DICE        := $F6
@@ -189,7 +225,7 @@ OBJECTS     := $D711            ; wRoomObjects: rows are 16 apart
 ; A rule: 0 its length, 1 WHEN, 2 the bits of the rules it waits for, 3 where in it is what it does, 4 within how many seconds, 5 how many cells,
 ; 6 the cells (y, x: a digit each), for G also what is there at first. Then what it does: 1 D, 2 C, 3 L, 4 F (tile, how many, cells), 5 E,
 ; 6 Y (how many, each cell and what is under it), 7 M (the text's address), 8 R, 0: the end
-""" % (BANK, ICE_ITEMS, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, ownrooms.HRAM + 2, ownrooms.CLEARED, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
+""" % (BANK, ICE_ITEMS, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, BANK, ownrooms.CAMERA, CAMERA_OF, CAMERA_LISTS, ownrooms.FIRST_WORLD, ownrooms.HRAM + 2, ownrooms.CLEARED, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
        roomdraw.PAD, roomdraw.PAD_LIT, roomdraw.ICE, roomdraw.SWITCH, roomdraw.SWITCHED, roomdraw.STONE, roomdraw.RAFT,
        roomdraw.GEM, roomdraw.ICE_GEM, roomdraw.HIDDEN_FLOOR, roomdraw.HIDDEN_PIT, roomdraw.HANDLE, SOLVED, ownrooms.STATUS >> 8,
        roomdraw.BLOCK, roomdraw.PUSH_BLOCK, roomdraw.LIT, roomdraw.FLOOR, roomdraw.CHEST, roomdraw.BUTTON, roomdraw.PRESSED, roomdraw.PULLED) + """
@@ -199,6 +235,11 @@ OBJECTS     := $D711            ; wRoomObjects: rows are 16 apart
     jp   LoadHere               ; +9
     jp   LoadIce                ; +12
     jp   Save                   ; +15
+#IF BIG_ROOMS
+    jp   List                   ; +18
+    jp   Camera                 ; +21
+    jp   Around                 ; +24
+#ENDIF
 
 ; -> [hMultiPurpose0]: 1: the doors here are not for patches/doors.py
 Frame:
@@ -231,6 +272,11 @@ Run:
     ldh  a, [OWN_ROOM]
     ld   [R_FROM + 1], a
 .started:
+#IF BIG_ROOMS
+    call Watch
+    call Crossed
+    call Hold
+#ENDIF
     call Lever
     call Underfoot
     call Ice
@@ -318,6 +364,15 @@ Rule:
 ; a: an object, e: a cell -> it is there, on the screen, too. Keeps nothing
 Put:
     ld   c, a
+#IF BIG_ROOMS
+    ld   a, [R_BUILD]           ; (not a screen that he sees)
+    and  a
+    jr   z, .here
+    call Object
+    ld   [hl], c
+    ret
+.here:
+#ENDIF
     ld   a, e
     and  $0F
     swap a
@@ -326,8 +381,9 @@ Put:
     and  $F0
     ldh  [$FFCD], a
     call Object
+    ld   [hl], c
+.at:                            ; c: the object, its place in hIntersectedObjectLeft, Top
     ld   a, c
-    ld   [hl], a
     ld   [$DDD8], a
     ld   l, c
     ld   h, $00
@@ -408,7 +464,7 @@ LoadHere:
     push hl
     call Clear
     pop  hl
-    jr   .own
+    jp   .own
 .big:
     ld   b, a
     ld   a, [R_STAY]
@@ -442,6 +498,9 @@ LoadHere:
     pop  hl
     ld   a, b
     ld   [R_GROUP], a
+    ldh  a, [$FFF8]
+    and  SOLVED
+    ld   [R_WAS], a
     push hl
     inc  hl
     inc  hl
@@ -474,17 +533,41 @@ LoadHere:
     jr   nz, .where
     ld   de, $0010
     add  hl, de
+    ld   de, R_BESIDE
+    ld   b, $04
+.beside:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  e
+    dec  b
+    jr   nz, .beside
+    ld   a, $FF
+    ld   [R_PUT], a
     ld   a, l
     ld   [R_ROOMS], a
     ld   a, h
     ld   [R_ROOMS + 1], a
+    inc  hl
+    inc  hl
+    ld   a, [hl-]
+    ld   [R_EYE], a
+    and  a
+    call nz, Bright
+    dec  hl
     ld   a, [R_SCREENS]
-    add  a, a
     ld   e, a
+    ld   d, $00
     add  hl, de
+    add  hl, de
+    add  hl, de
+    ld   a, [hl+]
+    ld   [R_CAM], a
+    ld   a, [hl+]
+    ld   [R_CAM + 1], a
 .own:
     ld   de, R_ON
     ld   a, $5A
+    ld   [R_LIVE], a
     ld   [de], a
     inc  e
     ld   b, $04                 ; R_FLAGS, R_LEVER, R_COUNT, R_ALL
@@ -531,6 +614,11 @@ LoadHere:
     ld   a, [R_GROUP]
     and  a
     call nz, Board
+#IF BIG_ROOMS
+    ld   a, [R_CAM + 1]
+    and  a
+    call nz, Came
+#ENDIF
     ; the rolling blocks: from what is in the room now
     ld   bc, $5000
     ld   de, R_DICE
@@ -567,7 +655,13 @@ LoadHere:
     ret  z
     ldh  a, [$FFF8]             ; hRoomStatus
     and  SOLVED
+    jr   z, .notAll
+    call AsLeft
     jr   nz, .solved
+    xor  a
+    ld   [R_DOOR], a
+    ret
+.notAll:
     ld   a, [R_STARTED]         ; (a big room: another screen of it)
     and  a
     jr   nz, .again
@@ -593,6 +687,7 @@ LoadHere:
     ld   [R_DO + 1], a
     ld   a, $01
     ld   [R_SOLVED], a
+Looked:                         ; what all rules did, at once
     ld   b, $00
 .rule:
     ld   a, [R_COUNT]
@@ -708,7 +803,17 @@ Does:
     inc  hl
     jr   .do
 .path:
+    ld   a, [R_BUILD]
+    and  a
+    jr   nz, .noRaft
     call StartRaft
+    jr   .do
+.noRaft:
+    ld   c, [hl]
+    inc  hl
+    ld   b, $00
+    add  hl, bc
+    add  hl, bc
     jr   .do
 .elsewhere:
     ld   c, [hl]
@@ -724,6 +829,11 @@ Does:
     scf
     ret
 .chest:
+#IF BIG_ROOMS
+    ld   a, [R_BUILD]
+    and  a
+    jr   nz, .chestThere
+#ENDIF
     ldh  a, [$FFF8]
     and  $10                    ; (he has what was in it: the game shows it open)
     jr   nz, .do
@@ -734,6 +844,20 @@ Does:
     ld   [hl], CHEST
     pop  hl
     jr   .do
+#IF BIG_ROOMS
+.chestThere:
+    push hl
+    ld   a, [R_SPOT]
+    ld   e, a
+    call Object
+    ld   a, [hl]
+    cp   $A1
+    jr   z, .open
+    ld   [hl], CHEST
+.open:
+    pop  hl
+    jp   .do
+#ENDIF
 
 Clear:
     ld   hl, R_ON
@@ -744,19 +868,40 @@ Clear:
     dec  b
     jr   nz, .one
     ld   l, LOW(R_GROUP)
-    ld   b, $30
+    ld   b, $38
 .two:
     ld   [hl+], a
     dec  b
     jr   nz, .two
+#IF BIG_ROOMS
+    ld   [R_EYE], a
+    ld   [R_CROSS], a
+#ENDIF
     ret
 
 ; ---- A big room
 ; This screen as he left it, and what rules did here since
+Bright:                         ; wC3CD: how dark the unlit torches make it. Here each screen would have its own light
+    xor  a
+    ld   [$C3CD], a
+    ret
+; -> z: a big room that he solved just now. It is as it is until he leaves it
+AsLeft:
+    ld   a, [R_GROUP]
+    and  a
+    ld   a, $01
+    jr   z, .single
+    ld   a, [R_WAS]
+.single:
+    and  a
+    ret
 Board:
     ldh  a, [$FFF8]             ; (all is done: as any other room)
     and  SOLVED
+    jr   z, .build
+    call AsLeft
     ret  nz
+.build:
     call .where
     ld   a, l
     or   $0C
@@ -782,8 +927,13 @@ Board:
     ld   l, a
     ld   a, [R_DONE]
     ld   b, a
-    ld   a, [hl]
+    ld   c, [hl]
+    ld   a, [R_BUILD]
+    and  a
+    jr   nz, .notHere
     ld   [hl], b
+.notHere:
+    ld   a, c
     cpl
     and  b
     ld   c, a
@@ -974,8 +1124,15 @@ Save:
     ld   a, [R_GROUP]
     and  a
     ret  z
+    ld   a, [R_LIVE]
+    and  a
+    ret  z
+    xor  a
+    ld   [R_LIVE], a
     ld   a, $A5
     ld   [R_STAY], a
+    ld   a, [R_HERE]
+    ld   [R_PREV], a
     ld   hl, R_DICE             ; rolling blocks: with what they show
 .die:
     ld   a, [hl+]
@@ -993,6 +1150,7 @@ Save:
     cp   LOW(R_DICE) + 8
     jr   nz, .die
 .noDie:
+SaveBoard:
     call Board.where
     ld   d, h
     ld   e, l
@@ -1257,8 +1415,17 @@ Text:
     ld   a, $C9
     jp   $2385                  ; OpenDialogInTable0
 
-; -> a: the cell Link is on. Keeps c, de, hl
+; -> a: the cell Link is on ($0F: none: the camera lets him go over the edge). Keeps c, de, hl
 LinkCell:
+#IF BIG_ROOMS
+    ldh  a, [$FF98]
+    cp   $A0
+    jr   nc, .none
+    ldh  a, [$FF99]
+    sub  $08
+    cp   $80
+    jr   nc, .none
+#ENDIF
     ldh  a, [$FF98]
     swap a
     and  $0F
@@ -1268,6 +1435,11 @@ LinkCell:
     and  $F0
     or   b
     ret
+#IF BIG_ROOMS
+.none:
+    ld   a, $0F
+    ret
+#ENDIF
 
 ; ---- A rule has to be done in time
 Hurry:
@@ -1317,6 +1489,8 @@ Hurry:
 Underfoot:
     call LinkCell
     ld   e, a
+    cp   $0F
+    ret  z
     call Object
     ld   a, [hl]
     ld   d, FLOOR
@@ -1915,23 +2089,20 @@ Ice:
     ld   a, [hl]
     cp   ICE
     ret  nz
-    ldh  a, [$FFCB]             ; hPressedButtonsMask: right, left, up, down
-    ld   b, $01
-    rra
-    jr   c, .start
-    inc  b
-    rra
-    jr   c, .start
-    inc  b
-    rra
-    jr   c, .start
-    inc  b
-    rra
-    ret  nc
-.start:
-    ld   c, b
+    ldh  a, [$FFCB]             ; hPressedButtonsMask: right, left, up, down. The first of these that is free
+    ld   b, a
+    ld   c, $00
+.way:
+    inc  c
+    ld   a, c
+    cp   $05
+    ret  z
+    srl  b
+    jr   nc, .way
+    push bc
     call .ahead
-    ret  c
+    pop  bc
+    jr   c, .way
     ld   a, c
     ld   [R_ICE], a
     dec  a
@@ -2023,6 +2194,11 @@ Ice:
     ld   a, [R_GOES]
     and  a
     ret  z
+#IF BIG_ROOMS
+    ld   a, [CAM_ON]            ; the free camera lets him go up to the line
+    and  a
+    jr   nz, .line
+#ENDIF
     ldh  a, [$FF98]
     dec  c
     jr   z, .toRight
@@ -2043,6 +2219,32 @@ Ice:
 .toTop:
     cp   $0E
     ccf
+    jr   .far
+#IF BIG_ROOMS
+.line:
+    ldh  a, [$FF98]
+    dec  c
+    jr   z, .lineRight
+    dec  c
+    jr   z, .lineLeft
+    ldh  a, [$FF99]
+    dec  c
+    jr   z, .lineTop
+    cp   $86
+    jr   .far
+.lineRight:
+    cp   $9E
+    jr   .far
+.lineLeft:
+    sub  $01
+    cp   $E0
+    ccf
+    jr   .farther
+.lineTop:
+    cp   $09
+.farther:
+    ccf
+#ENDIF
 .far:
     ld   a, [R_ICE]
     ld   c, a
@@ -2079,6 +2281,9 @@ Ice:
     ld   a, [hl]
     pop  de
     pop  hl
+#IF BIG_ROOMS
+    jp   IsSolid
+#ELSE
     cp   $01
     jr   z, .wall
     cp   $10
@@ -2096,11 +2301,28 @@ Ice:
 .wall:
     scf
     ret
-.beyond:
+#ENDIF
+.beyond:                        ; what is behind the line: solid?
+    ld   a, e
+    add  a, LOW(OBJECTS)
+    ld   l, a
+    ld   h, HIGH(OBJECTS)
+    ld   a, [hl]
     pop  de
     pop  hl
+    cp   $FF
+    ret  z
+#IF BIG_ROOMS
+    push hl
+    ld   l, a
+    ld   h, HIGH(SOLID)
+    ld   a, [hl]
+    pop  hl
+    jp   IsSolid
+#ELSE
     and  a
     ret
+#ENDIF
 .steps:
     db   $01, $FF, $F0, $10
 
@@ -2558,6 +2780,38 @@ Everywhere:
     ret  z
     dec  e
     jr   nz, .screen
+#IF BIG_ROOMS
+    ld   a, [R_EYE]             ; K with the free camera: none that came over from another screen, either
+    and  a
+    scf
+    ret  z
+    call Rule
+    inc  hl
+    ld   a, [hl]
+    and  a
+    scf
+    ret  nz
+    ld   l, $80                 ; wEntitiesStatusTable
+.alive:
+    ld   h, $C2
+    ld   a, [hl]
+    and  a
+    jr   z, .none
+    push hl
+    ld   h, $C4                 ; wEntitiesOptions1Table: ENTITY_OPT1_EXCLUDED_FROM_KILL_ALL
+    ld   a, l
+    sub  $50
+    ld   l, a
+    ld   a, [hl]
+    pop  hl
+    and  $02
+    ret  z
+.none:
+    inc  l
+    ld   a, l
+    cp   $90
+    jr   nz, .alive
+#ENDIF
     scf
     ret
 WIDE:                           ; K, B, T, G, H, W, I, V, Q, J
@@ -2793,6 +3047,13 @@ Test:
     ld   a, [hl]
     and  a
     jr   z, .beaten
+#IF BIG_ROOMS
+    ld   hl, $C3E0              ; wEntitiesRoomTable: one of a screen next to this one
+    add  hl, bc
+    ldh  a, [$FFF6]
+    cp   [hl]
+    jr   nz, .beaten
+#ENDIF
     ld   hl, $C430              ; wEntitiesOptions1Table: ENTITY_OPT1_EXCLUDED_FROM_KILL_ALL
     add  hl, bc
     ld   a, [hl]
@@ -2901,6 +3162,1307 @@ Test:
     call Object
     ld   a, [hl]
     pop  hl
+    ret
+
+#IF BIG_ROOMS
+; ---- The free camera
+; hOwnMap, hOwnRoom: where Link goes (hOwnMap 0: a room of the game). The slots of a big room's screens get their status, and none of
+; their enemies is beaten. The rooms that these numbers are for the game get theirs back once he leaves (or the game is saved)
+Camera:
+    call $27D0
+    ldh  a, [OWN_MAP]
+    and  a
+    jr   z, .world
+    and  $01
+    ld   h, a
+    ldh  a, [OWN_ROOM]
+    ld   l, a
+    ld   de, CAMERA_OF
+    add  hl, de
+    ld   a, [hl]
+.world:
+    ld   c, a
+    ld   a, [CAMERA_NOW]
+    cp   c
+    ret  z
+    and  a
+    jr   z, .in
+    push bc
+    call .list
+.back:
+    ld   a, [hl+]
+    and  a
+    jr   z, .out
+    call .places                ; bc: the room's status, de: the slot's
+    push hl
+    ld   a, [de]
+    ld   [bc], a
+    call .kept
+    ld   a, [hl]
+    ld   [de], a
+    ld   a, l
+    add  a, $10
+    ld   l, a
+    ld   d, $CF                 ; wEntitiesClearedRooms
+    ld   a, [hl]
+    ld   [de], a
+    pop  hl
+    jr   .back
+.out:
+    pop  bc
+.in:
+    ld   a, c
+    ld   [CAMERA_NOW], a
+    and  a
+    ret  z
+    call .list
+.give:
+    ld   a, [hl+]
+    and  a
+    ret  z
+    call .places
+    push hl
+    call .kept
+    ld   a, [de]
+    ld   [hl], a
+    ld   a, [bc]
+    ld   [de], a
+    ld   a, l
+    add  a, $10
+    ld   l, a
+    ld   d, $CF
+    ld   a, [de]
+    ld   [hl], a
+    xor  a
+    ld   [de], a
+    pop  hl
+    jr   .give
+.list:                          ; a: a world -> hl: its screens
+    sub  FIRST_WORLD
+    add  a, a
+    ld   e, a
+    ld   d, $00
+    ld   hl, CAMERA_LISTS
+    add  hl, de
+    ld   a, [hl+]
+    ld   h, [hl]
+    ld   l, a
+    xor  a
+    ldh  [$FFD7], a             ; (how many were looked at)
+    ret
+.places:                        ; a, [hl]...: -> bc: where the room's status is, de: the slot's
+    ld   b, a
+    ld   a, [hl+]
+    ld   c, a
+    ld   a, [hl+]
+    ld   e, a
+    ld   a, [hl+]
+    ld   d, a
+    ret
+.kept:                          ; -> hl: where the status of the slot was kept
+    ldh  a, [$FFD7]
+    ld   l, a
+    inc  a
+    ldh  [$FFD7], a
+    ld   a, l
+    add  a, LOW(CAMERA_NOW) + 8
+    ld   l, a
+    ld   h, HIGH(CAMERA_NOW)
+    ret
+
+; The entities of the screen in hMapRoom, which is next to Link's (as he comes near, the camera has the game load them)
+List:
+    call $27D0
+    ldh  a, [$FFF6]
+    call ScreenOf
+    ret  nc
+    call Entry
+    ld   a, [hl+]
+    ld   h, [hl]
+    ld   l, a
+    ld   de, $0050              ; (behind its objects)
+    add  hl, de
+    ld   de, R_LIST
+    ld   a, e
+    ld   [R_ENTITIES], a
+    ld   a, d
+    ld   [R_ENTITIES + 1], a
+.byte:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    inc  a
+    jr   nz, .byte
+    ret
+
+; a: a slot -> carry: a: its screen. Keeps c, de
+ScreenOf:
+    ld   b, a
+    ld   a, [R_ROOMS]
+    ld   l, a
+    ld   a, [R_ROOMS + 1]
+    ld   h, a
+    push de
+    ld   a, [R_SCREENS]
+    ld   d, a
+    ld   e, $00
+.next:
+    inc  hl
+    inc  hl
+    ld   a, [hl+]
+    cp   b
+    jr   z, .found
+    inc  e
+    ld   a, e
+    cp   d
+    jr   nz, .next
+    pop  de
+    and  a
+    ret
+.found:
+    ld   a, e
+    pop  de
+    scf
+    ret
+
+; a: a screen -> hl: its 6 bytes in R_CAM. Keeps bc
+Entry:
+    ld   e, a
+    add  a, a
+    add  a, e
+    add  a, a
+    ld   e, a
+    ld   d, $00
+    ld   a, [R_CAM]
+    ld   l, a
+    ld   a, [R_CAM + 1]
+    ld   h, a
+    add  hl, de
+    ret
+
+; Each frame: one of the 9 rooms of the camera's window, once something could be different there. And once the game was saved: the slots again
+Watch:
+    ld   a, [R_EYE]
+    and  a
+    jr   nz, .eye
+    ld   a, [R_LOOK]            ; without the camera: only what is behind the lines
+    and  a
+    ret  nz
+    ld   a, $09
+    ld   [R_LOOK], a
+    ld   a, [R_GROUP]
+    and  a
+    ret  z
+    jp   Edges
+.eye:
+    call Bright
+    ld   a, [CAMERA_NOW]
+    and  a
+    call z, Again
+    call Fasten
+    ld   a, [CAM_ON]
+    dec  a
+    ret  nz
+    ld   a, [$C124]
+    and  a
+    ret  nz
+    ld   a, [R_LOOK]
+    cp   $09
+    jp   nc, Beaten
+    ld   c, a
+    ld   a, $01
+    ld   [R_DRAWS], a
+    call Look
+    ret  c                      ; (not all of it: again)
+    ld   hl, R_LOOK
+    inc  [hl]
+    ret
+Again:
+    ld   a, BANK_SELF
+    push af
+    ld   hl, $4015              ; Camera, in the first bank
+    ld   a, FIRST_BANK
+    jp   $3FF5
+
+; The camera starts here: all rooms around, before it draws them
+Around:
+    call $27D0
+    ld   a, [R_EYE]
+    and  a
+    ret  z
+    ld   c, $00
+.next:
+    xor  a
+    ld   [R_DRAWS], a
+    push bc
+    call Look
+    pop  bc
+    inc  c
+    ld   a, c
+    cp   $09
+    jr   nz, .next
+    ret
+
+; Link came from another screen: what that one is like now, from here on the camera has to know
+Came:
+    xor  a
+    ld   [R_LOOK], a
+    ld   a, [R_EYE]
+    and  a
+    jp   z, Edges
+    ld   a, [R_STARTED]
+    and  a
+    ret  z
+    ld   a, [CAM_ON]
+    and  a
+    ret  z
+    xor  a
+    ld   [R_DRAWS], a
+    ld   a, [R_PREV]
+    jr   Build
+
+; Each frame one room of the window: he can beat all enemies there from here. Then K needs nothing there any more
+Beaten:
+    ldh  a, [$FFE7]             ; hFrameCounter
+    and  $0F
+    cp   $09
+    ret  nc
+    cp   $04
+    ret  z
+    ld   c, a
+    ld   b, $00
+    ld   hl, CAM_OPEN
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    ret  z
+    ld   hl, CAM_ROOMS
+    add  hl, bc
+    ld   a, [hl]
+    ld   c, a
+    call ScreenOf
+    ret  nc
+    ld   b, a
+    call Entry
+    ld   de, $0005
+    add  hl, de
+    ld   d, [hl]                ; a bit for each of them
+    ld   h, $CF                 ; wEntitiesClearedRooms
+    ld   l, c
+    ld   a, d
+    and  a
+    ret  z
+    and  [hl]
+    cp   d
+    ret  nz
+    ld   a, b
+    add  a, LOW(R_MET)
+    ld   l, a
+    ld   h, HIGH(R_MET)
+    push hl
+    ld   bc, $0000              ; -> c: a bit for each K
+.rule:
+    ld   a, [R_COUNT]
+    cp   b
+    jr   z, .end
+    push bc
+    call Rule
+    pop  bc
+    inc  hl
+    ld   a, [hl]
+    and  a
+    jr   nz, .next
+    call BitOf
+    or   c
+    ld   c, a
+.next:
+    inc  b
+    jr   .rule
+.end:
+    pop  hl
+    ld   a, [hl]
+    or   c
+    ld   [hl], a
+    ret
+
+; c: a room of the window -> carry: there is more to draw
+Look:
+    ld   a, c
+    cp   $04
+    ret  z                      ; (Link's, no carry)
+    ld   hl, CAM_OPEN
+    ld   b, $00
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    ret  z
+    ld   hl, CAM_ROOMS
+    add  hl, bc
+    ld   a, [hl]
+    call ScreenOf
+    ret  nc
+; a: a screen, c: its place in the window
+Build:
+    ldh  [$FFDB], a             ; hMultiPurpose4, 5
+    ld   a, c
+    ldh  [$FFDC], a
+    ld   hl, R_ON               ; the state, and Link's objects, are back afterwards
+    ld   de, KEEP_STATE
+    ld   b, $70
+    call CopyBytes
+    ld   hl, OBJECTS
+    ld   de, KEEP_OBJECTS
+    call PackObjects
+    ld   a, $01
+    ld   [R_BUILD], a
+    ldh  a, [$FFDB]
+    ld   [R_HERE], a
+    call Entry
+    ld   a, [hl+]
+    ld   e, a
+    ld   a, [hl+]
+    ld   d, a
+    ld   a, [hl+]
+    ld   [R_RULES], a
+    ld   a, [hl+]
+    ld   [R_RULES + 1], a
+    ld   a, [hl]
+    ld   [R_GOES], a
+    push de
+    ldh  a, [$FFDB]             ; its status
+    ld   e, a
+    ld   d, $00
+    ld   a, [R_ROOMS]
+    ld   l, a
+    ld   a, [R_ROOMS + 1]
+    ld   h, a
+    add  hl, de
+    add  hl, de
+    add  hl, de
+    inc  hl
+    inc  hl
+    ld   a, [hl]
+    ldh  [$FFDD], a             ; hMultiPurpose6: its slot
+    ld   l, a
+    call SlotPage
+    ld   c, [hl]
+    pop  hl
+    ld   de, KEEP_BASE          ; as the ROM has it, and the game shows it with this status
+    ld   b, $50
+.base:
+    ld   a, [hl+]
+    cp   CHEST
+    jr   z, .chest
+    cp   $A1
+    jr   nz, .put
+    ld   a, b
+    ld   [R_SPOT], a
+    ld   a, $A1
+    bit  4, c
+    jr   nz, .put
+    ld   a, FLOOR
+    jr   .put
+.chest:
+    bit  4, c
+    jr   z, .put
+    inc  a                      ; (open)
+.put:
+    ld   [de], a
+    inc  de
+    dec  b
+    jr   nz, .base
+    push bc
+    ld   a, [R_SPOT]            ; 80 less it -> y, x
+    cpl
+    add  a, $51
+    ld   b, $FF
+.ten:
+    inc  b
+    sub  $0A
+    jr   nc, .ten
+    add  a, $0A
+    swap b
+    or   b
+    ld   [R_SPOT], a
+    ld   hl, KEEP_BASE
+    ld   de, OBJECTS
+    call SpreadObjects
+    pop  bc
+    ld   a, [R_WAS]
+    and  c
+    and  SOLVED
+    jr   nz, .solved
+    call Board.build
+    jr   .built
+.solved:
+    call Looked
+.built:
+    ld   a, [R_PUT]
+    cp   $FF
+    call nz, Placed
+    ld   a, [R_EYE]
+    and  a
+    jr   nz, .compare
+    ldh  a, [$FFDC]             ; (Edges: which side)
+    call Edge
+    and  a
+    jr   .done
+.compare:
+    call Compare
+.done:
+    push af
+    ld   hl, KEEP_OBJECTS
+    ld   de, OBJECTS
+    call SpreadObjects
+    ld   hl, KEEP_STATE
+    ld   de, R_ON
+    ld   b, $70
+    call CopyBytes
+    xor  a
+    ld   [R_BUILD], a
+    pop  af
+    ret
+
+CopyBytes:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    dec  b
+    jr   nz, CopyBytes
+    ret
+PackObjects:                    ; hl: rows 16 apart -> de: 80 bytes
+    ld   c, $08
+.row:
+    ld   b, $0A
+    call CopyBytes
+    ld   a, l
+    add  a, $06
+    ld   l, a
+    dec  c
+    jr   nz, .row
+    ret
+SpreadObjects:                  ; and back
+    ld   c, $08
+.row:
+    ld   b, $0A
+    call CopyBytes
+    ld   a, e
+    add  a, $06
+    ld   e, a
+    dec  c
+    jr   nz, .row
+    ret
+
+; What is in OBJECTS now, against what the camera has for this slot: its record, or KEEP_BASE. What is different goes into the record (a
+; new one if there is none), and on the screen. Carry: the rest has to wait for the next frame
+Compare:
+    call FindRecord
+    jr   c, .record
+    ld   a, $FF
+.record:
+    ldh  [$FFDE], a             ; hMultiPurpose7: the record, $FF: none
+    ld   e, $00                 ; the cell: y, x
+    ld   c, $00                 ; and 0 to 79
+.cell:
+    call Object
+    ld   b, [hl]
+    call Recorded
+    cp   b
+    jr   z, .same
+    push bc
+    push de
+    ld   a, [R_DRAWS]
+    and  a
+    jr   z, .keep
+    call IsDrawn
+    jr   nc, .keep
+    ld   a, [$DC90]             ; wDrawCommandsVRAM1Size, wDrawCommandsSize: is there space?
+    cp   $2C - 10
+    jr   nc, .full
+    ld   a, [$D600]
+    cp   $F4 - 10
+    jr   nc, .full
+    pop  de
+    pop  bc
+    push bc
+    push de
+    ld   a, b
+    call DrawAway
+.keep:
+    pop  de
+    pop  bc
+    push bc
+    push de
+    call Record
+    pop  de
+    pop  bc
+.same:
+    inc  c
+    inc  e
+    ld   a, e
+    and  $0F
+    cp   $0A
+    jr   nz, .cell
+    ld   a, e
+    add  a, $06
+    ld   e, a
+    cp   $80
+    jr   nz, .cell
+    and  a
+    ret
+.full:
+    pop  de
+    pop  bc
+    scf
+    ret
+
+; Blocks of the screens around that Link can touch over the line are not for pushing: only from there
+Fasten:
+    ld   hl, OBJECTS - $11
+    ld   b, $0C
+    ld   de, $0001
+    call .row
+    ld   hl, OBJECTS + $80 - 1
+    ld   b, $0C
+    call .row
+    ld   hl, OBJECTS - 1
+    ld   b, $08
+    ld   de, $0010
+    call .row
+    ld   hl, OBJECTS + $0A
+    ld   b, $08
+.row:
+    ld   a, [hl]
+    cp   PUSH_BLOCK
+    jr   nz, .no
+    ld   [hl], BLOCK
+.no:
+    add  hl, de
+    dec  b
+    jr   nz, .row
+    ret
+
+; Without the camera: what is right behind each line, so that Link does not walk into something
+Edges:
+    xor  a
+.side:
+    ld   c, a
+    add  a, LOW(R_BESIDE)
+    ld   l, a
+    ld   h, HIGH(R_BESIDE)
+    ld   a, [hl]
+    cp   $FF
+    jr   z, .next
+    push bc
+    call Build
+    pop  bc
+.next:
+    ld   a, c
+    inc  a
+    cp   $04
+    jr   nz, .side
+    ret
+; a: a side: the row or column of the screen there that is in OBJECTS -> what is solid of it is behind the line (in KEEP_OBJECTS' place: OBJECTS' borders)
+Edge:
+    add  a, a
+    add  a, a
+    ld   e, a
+    ld   d, $00
+    ld   hl, .table
+    add  hl, de
+    ld   a, [hl+]               ; how many, from, to, step
+    ld   b, a
+    ld   a, [hl+]
+    ld   e, a
+    ld   a, [hl+]
+    ld   c, a
+    ld   a, [hl]
+    ld   d, a
+.cell:
+    push bc
+    push de
+    call Object
+    ld   l, [hl]
+    ld   h, HIGH(SOLID)
+    ld   a, [hl]
+    pop  de
+    pop  bc
+    call IsSolid
+    ld   a, $FF
+    jr   nc, .free
+    ld   a, $03                 ; (a wall)
+.free:
+    ld   l, c
+    ld   h, HIGH(OBJECTS)
+    ld   [hl], a
+    ld   a, e
+    add  a, d
+    ld   e, a
+    ld   a, c
+    add  a, d
+    ld   c, a
+    dec  b
+    jr   nz, .cell
+    ret
+.table:
+    db   $0A, $70, LOW(OBJECTS) - $10, $01
+    db   $0A, $00, LOW(OBJECTS) + $80, $01
+    db   $08, $09, LOW(OBJECTS) - 1, $10
+    db   $08, $00, LOW(OBJECTS) + $0A, $10
+
+; a: how solid an object is -> carry: Link can't go there
+IsSolid:
+    cp   $01
+    jr   z, .yes
+    cp   $10
+    ccf
+    ret  nc
+    and  $F0                    ; pits, open doors, spikes, belts let him on
+    cp   $50
+    ret  z
+    cp   $70
+    ret  z
+    cp   $E0
+    jr   c, .yes
+    and  a
+    ret
+.yes:
+    scf
+    ret
+
+; While a block goes over the line, Link waits (he could be on that screen before it lies there)
+Hold:
+    ld   a, [R_EYE]
+    and  a
+    ret  z
+    ld   c, $0F
+.next:
+    ld   b, $C2
+    ld   h, $C3
+    ld   a, c
+    add  a, $A0                 ; wEntitiesTypeTable
+    ld   l, a
+    ld   a, [hl]
+    cp   $06                    ; ENTITY_PUSHED_BLOCK
+    jr   nz, .no
+    ld   h, b
+    ld   a, c
+    add  a, $80                 ; wEntitiesStatusTable
+    ld   l, a
+    ld   a, [hl]
+    and  a
+    jr   z, .no
+    ld   l, c                   ; x, y
+    ld   a, [hl]
+    sub  $08
+    cp   $91
+    jr   nc, .over
+    ld   a, l
+    add  a, $10
+    ld   l, a
+    ld   a, [hl]
+    sub  $10
+    cp   $71
+    jr   nc, .over
+    ld   h, $C3                 ; wEntitiesRoomTable
+    ld   a, c
+    add  a, $E0
+    ld   l, a
+    ld   a, [REC_ROOM]
+    cp   [hl]
+    jr   z, .no
+.over:
+    ld   a, $02                 ; hLinkInteractiveMotionBlocked
+    ldh  [$FFA1], a
+    ret
+.no:
+    dec  c
+    bit  7, c
+    jr   z, .next
+    ret
+
+; A block was pushed over the line (03:51EB): it is on the screen there now
+Crossed:
+    ld   a, [R_CROSS]
+    and  a
+    ret  z
+    xor  a
+    ld   [R_CROSS], a
+    ld   a, [R_EYE]
+    and  a
+    ret  z
+    ld   a, [R_CROSS + 1]       ; x
+    ld   b, a
+    ld   a, [R_CROSS + 2]
+    ld   c, a
+    ld   a, [R_CROSS + 3]       ; the free camera has it there already?
+    ld   hl, REC_ROOM
+    cp   [hl]
+    jr   z, .line
+    ld   hl, CAM_ROOMS + 1
+    ld   de, $0001
+    cp   [hl]
+    jr   z, .cell
+    ld   l, LOW(CAM_ROOMS + 7)
+    ld   de, $0107
+    cp   [hl]
+    jr   z, .cell
+    ld   l, LOW(CAM_ROOMS + 3)
+    ld   de, $0203
+    cp   [hl]
+    jr   z, .cell
+    ld   de, $0305
+    jr   .cell
+.line:
+    ld   de, $0305              ; the side, its place in the window
+    ld   a, b
+    cp   $A0
+    jr   c, .rows
+    sub  $A0
+    cp   $20
+    jr   c, .x
+    ld   de, $0203
+    ld   a, b
+    add  a, $A0
+.x:
+    ld   b, a
+    jr   .cell
+.rows:
+    ld   de, $0107
+    ld   a, c
+    sub  $80
+    cp   $20
+    jr   c, .y
+    ld   de, $0001
+.y:
+    and  $7F
+    ld   c, a
+.cell:                          ; b, c: where it is on that screen
+    ld   a, b
+    swap a
+    and  $0F
+    ld   b, a
+    ld   a, c
+    and  $F0
+    or   b
+    ld   [R_PUT], a
+    ; was it a rolling block?
+    push de
+    ld   e, a
+    ld   a, d
+    ld   hl, .back
+    add  a, l
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   a, e
+    add  a, [hl]
+    ld   e, a                   ; where it was
+    ld   b, PUSH_BLOCK
+    ld   hl, R_DICE
+.die:
+    ld   a, [hl]
+    cp   $FF
+    jr   z, .noDie
+    cp   e
+    jr   z, .rolls
+    inc  l
+    inc  l
+    ld   a, l
+    cp   LOW(R_DICE) + 8
+    jr   nz, .die
+    jr   .noDie
+.rolls:
+    pop  de
+    push de
+    push hl
+    inc  l
+    ld   c, [hl]
+    ld   a, d
+    ld   hl, Dice.down
+    cp   $02
+    jr   c, .roll
+    ld   hl, Dice.across
+.roll:
+    ld   b, $00
+    add  hl, bc
+    ld   a, [hl]
+    add  a, DICE
+    ld   b, a
+    pop  hl                     ; it is none of this screen's any more
+.shift:
+    ld   a, l
+    cp   LOW(R_DICE) + 6
+    jr   z, .last
+    inc  l
+    inc  l
+    ld   a, [hl+]
+    ld   c, [hl]
+    dec  l
+    dec  l
+    dec  l
+    ld   [hl+], a
+    ld   [hl], c
+    inc  l
+    jr   .shift
+.last:
+    ld   [hl], $FF
+.noDie:
+    ld   a, b
+    ld   [R_PUT + 1], a
+    pop  de
+    ld   a, $01
+    ld   [R_DRAWS], a
+    ld   c, e
+    ld   a, d
+    add  a, LOW(R_BESIDE)
+    ld   l, a
+    ld   h, HIGH(R_BESIDE)
+    ld   a, [hl]
+    cp   $FF
+    call nz, Build
+    ld   a, $FF
+    ld   [R_PUT], a
+    xor  a
+    ld   [R_LOOK], a
+    ret
+.back:                          ; from the cell there to the one here
+    db   256 - $70, $70, 256 - $09, $09
+
+; Build: the block is put there, and the screen kept like this. What do the rules say?
+Placed:
+    ld   e, a
+    call Object
+    ld   a, [R_PUT + 1]
+    ld   [hl], a
+    call Board.where            ; (never seen: the blocks there that nobody can push are not known yet)
+    ld   a, l
+    or   $0C
+    ld   l, a
+    di
+    ld   a, BOARDS
+    ld   [$4000], a
+    ld   b, [hl]
+    xor  a
+    ld   [$4000], a
+    ei
+    ld   a, b
+    cp   $A5
+    call nz, .fixed
+    call SaveBoard
+    ld   b, $00
+.rule:
+    ld   a, [R_COUNT]
+    cp   b
+    ret  z
+    call BitOf
+    ld   c, a
+    ld   a, [R_DONE]
+    and  c
+    jr   nz, .next
+    call Rule
+    inc  hl
+    ld   a, [hl+]
+    ld   d, a
+    cp   $01                    ; B, U, H, Q
+    jr   z, .test
+    cp   $02
+    jr   z, .test
+    cp   $08
+    jr   z, .test
+    cp   $0F
+    jr   nz, .next
+.test:
+    inc  hl
+    inc  hl
+    inc  hl
+    ld   a, [hl+]
+    ld   [R_FULL], a
+    ld   a, [hl+]
+    ld   [R_LOCAL], a
+    push bc
+    push de
+    ld   c, a
+    ld   a, [R_LOCAL]
+    and  a
+    call nz, Test
+    pop  de
+    pop  bc
+    push af
+    ld   a, d
+    cp   $02                    ; U: the block is on a button there. That stays (KEEP_STATE comes back)
+    jr   nz, .met
+    pop  af
+    ld   a, b
+    add  a, LOW(R_PRESSED)
+    ld   l, a
+    ld   h, HIGH(R_PRESSED)
+    ld   d, [hl]
+    add  a, LOW(KEEP_STATE) - LOW(R_ON)
+    ld   l, a
+    ld   h, HIGH(KEEP_STATE)
+    ld   [hl], d
+    jr   .next
+.met:
+    pop  af
+    ld   a, [R_HERE]
+    push af
+    add  a, LOW(R_MET)
+    ld   l, a
+    ld   h, HIGH(R_MET)
+    pop  af
+    ld   a, [R_LOCAL]
+    jr   nc, .no
+    and  a
+    jr   z, .next
+    ld   a, [hl]
+    or   c
+    ld   [hl], a
+    jr   .next
+.no:
+    and  a
+    jr   z, .next
+    ld   a, c
+    cpl
+    and  [hl]
+    ld   [hl], a
+.next:
+    inc  b
+    jr   .rule
+.fixed:                         ; R_FIXED: a bit for each block of KEEP_BASE
+    ld   hl, KEEP_BASE
+    ld   de, R_FIXED
+    ld   c, $08
+.row:
+    push bc
+    ld   bc, $0000
+    push de
+    ld   de, $0A00
+.column:
+    ld   a, [hl+]
+    cp   BLOCK
+    jr   nz, .noBlock
+    scf
+    jr   .bit
+.noBlock:
+    and  a
+.bit:
+    rr   b
+    rr   c
+    dec  d
+    jr   nz, .column
+    ld   d, $06                 ; (the 10 bits are the upper ones of 16)
+.down:
+    srl  b
+    rr   c
+    dec  d
+    jr   nz, .down
+    pop  de
+    ld   a, c
+    ld   [de], a
+    inc  de
+    ld   a, b
+    ld   [de], a
+    inc  de
+    pop  bc
+    dec  c
+    jr   nz, .row
+    ret
+
+; c: a cell (0-79) -> a: the object the camera has there. Keeps bc, de
+Recorded:
+    ldh  a, [$FFDE]
+    inc  a
+    jr   z, .base
+    push de
+    call RecordAt
+    ld   b, $00
+    add  hl, bc
+    ld   a, $06
+    ldh  [$FF70], a
+    ld   d, [hl]
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, d
+    pop  de
+    push af
+    call Object
+    ld   b, [hl]
+    pop  af
+    ret
+.base:
+    ld   a, LOW(KEEP_BASE)
+    add  a, c
+    ld   l, a
+    ld   h, HIGH(KEEP_BASE)
+    ld   a, [hl]
+    ret
+
+; -> hl: the record. Keeps bc
+RecordAt:
+    ldh  a, [$FFDE]
+    ld   hl, $D000
+    ld   de, $01E0              ; REC_SIZE
+.next:
+    and  a
+    ret  z
+    add  hl, de
+    dec  a
+    jr   .next
+
+; -> carry: a: the record of the slot in hMultiPurpose6
+FindRecord:
+    ld   b, $00
+    ld   a, $07
+    ldh  [$FF70], a
+.next:
+    ld   a, LOW(REC_USED)
+    add  a, b
+    ld   l, a
+    ld   h, HIGH(REC_USED)
+    ld   a, [hl]
+    and  a
+    jr   z, .no
+    ld   a, l
+    sub  $08                    ; REC_ROOM
+    ld   l, a
+    ldh  a, [$FFDD]
+    cp   [hl]
+    jr   z, .found
+.no:
+    inc  b
+    ld   a, b
+    cp   $08
+    jr   nz, .next
+    ld   a, $01
+    ldh  [$FF70], a
+    and  a
+    ret
+.found:
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, b
+    scf
+    ret
+
+; b: an object, c: its cell (0-79) -> it is in the record
+Record:
+    ldh  a, [$FFDE]
+    inc  a
+    call z, NewRecord
+    call RecordAt
+    ld   d, b
+    ld   b, $00
+    add  hl, bc
+    ld   b, d
+    call .write                 ; the object, and the one shown
+    ld   de, $0050
+    add  hl, de
+    call .write
+    ld   a, l                   ; its 4 attributes: $A0 + 4 * the cell
+    sub  c
+    ld   l, a
+    jr   nc, .page
+    dec  h
+.page:
+    add  hl, de
+    ld   d, $00
+    ld   e, c
+    add  hl, de
+    add  hl, de
+    add  hl, de
+    add  hl, de
+    ld   a, b                   ; from ATTR_CACHE (WRAM bank 7)
+    ld   d, $00
+    add  a, a
+    rl   d
+    add  a, a
+    rl   d
+    ld   e, a
+    ld   a, d
+    add  a, $D4
+    ld   d, a
+    ld   c, $04
+.attribute:
+    ld   a, $07
+    ldh  [$FF70], a
+    ld   a, [de]
+    inc  de
+    ld   b, a
+    ld   a, $06
+    ldh  [$FF70], a
+    ld   a, b
+    ld   [hl+], a
+    dec  c
+    jr   nz, .attribute
+    ld   a, $01
+    ldh  [$FF70], a
+    ret
+.write:
+    ld   a, $06
+    ldh  [$FF70], a
+    ld   [hl], b
+    ld   a, $01
+    ldh  [$FF70], a
+    ret
+
+; A record of the slot in hMultiPurpose6, as KEEP_BASE. Keeps bc
+NewRecord:
+    push bc
+    ld   a, $07
+    ldh  [$FF70], a
+    ld   hl, REC_USED
+    ld   c, $00
+.free:
+    ld   a, [hl+]
+    and  a
+    jr   z, .found
+    inc  c
+    ld   a, c
+    cp   $08
+    jr   nz, .free
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   a, [REC_NEXT]
+    inc  a
+    and  $07
+    ld   [REC_NEXT], a
+    ld   c, a
+.found:
+    ld   a, $07
+    ldh  [$FF70], a
+    ldh  a, [$FFDD]
+    ld   b, a
+    ld   a, c
+    ldh  [$FFDE], a
+    add  a, LOW(REC_USED) - 8
+    ld   l, a
+    ld   h, HIGH(REC_USED)
+    ld   [hl], b                ; REC_ROOM
+    add  a, $08
+    ld   l, a
+    ld   [hl], $01
+    add  a, $08
+    ld   l, a
+    ld   [hl], $00              ; REC_DOOR
+    ld   a, $01
+    ldh  [$FF70], a
+    ld   c, $00
+.cell:
+    ld   a, LOW(KEEP_BASE)
+    add  a, c
+    ld   l, a
+    ld   h, HIGH(KEEP_BASE)
+    ld   b, [hl]
+    push bc
+    call Record
+    pop  bc
+    inc  c
+    ld   a, c
+    cp   $50
+    jr   nz, .cell
+    pop  bc
+    ret
+
+; e: a cell (y, x) of the window's room in hMultiPurpose5 -> carry: it is in the part of the map that is drawn
+IsDrawn:
+    ldh  a, [$FFDC]
+    call Away
+    ld   a, e
+    and  $0F
+    add  a, a
+    ld   l, a
+    ld   a, b                   ; 20 tiles for each room
+    add  a, a
+    add  a, a
+    add  a, b
+    add  a, a
+    add  a, a
+    add  a, l
+    ld   hl, CAM_X0
+    add  a, [hl]
+    ld   hl, CAM_DRAWN
+    call .between
+    ret  nc
+    ld   a, c                   ; 16
+    swap a
+    and  $F0
+    ld   b, a
+    ld   a, e
+    swap a
+    and  $0F
+    add  a, a
+    add  a, b
+    ld   hl, CAM_X0 + 1
+    add  a, [hl]
+    ld   hl, CAM_DRAWN + 2
+.between:                       ; a or a + 1 from [hl] to [hl + 1]: carry
+    inc  a
+    ld   b, a
+    sub  [hl]
+    add  a, a
+    ccf
+    ret  nc
+    inc  hl
+    dec  b
+    ld   a, [hl]
+    sub  b
+    add  a, a
+    ccf
+    ret
+
+; a: a room of the window (0-8) -> b, c: how many rooms it is to the right and below. Keeps de
+Away:
+    ld   c, $FF
+.row:
+    cp   $03
+    jr   c, .column
+    sub  $03
+    inc  c
+    jr   .row
+.column:
+    dec  a
+    ld   b, a
+    ret
+
+; a: an object, e: its cell in the window's room in hMultiPurpose5: on the screen
+DrawAway:
+    ld   d, a
+    ldh  a, [$FFDC]
+    call Away
+    ld   a, b                   ; 160 for each room to the right, 128 down
+    and  a
+    jr   z, .x
+    ld   b, $A0
+    dec  a
+    jr   z, .x
+    ld   b, $60
+.x:
+    ld   a, e
+    swap a
+    and  $F0
+    add  a, b
+    ldh  [$FFCE], a
+    ld   a, c
+    and  $01
+    rrca
+    ld   c, a
+    ld   a, e
+    and  $F0
+    add  a, c
+    ldh  [$FFCD], a
+    ld   c, d
+    jp   Put.at
+#ENDIF
+
+; h, l: a slot's low byte in l -> hl: its status
+SlotPage:
+    ld   a, [REC_MAP]
+    cp   $06
+    ld   h, $D9                 ; wIndoorARoomStatus, B
+    ret  c
+    inc  h
     ret
 
 ; ---- What it does, a bit in each frame
@@ -3030,6 +4592,7 @@ Act:
 .end:
     xor  a
     ld   [R_DO + 1], a
+    ld   [R_LOOK], a
     ld   a, [R_DONE]
     ld   b, a
     ld   a, [R_ALL]
@@ -3073,8 +4636,17 @@ Act:
     inc  de
     ld   l, a
     set  5, [hl]
+    ld   a, [de]                ; (its slot has it now)
+    inc  de
+    and  a
+    jr   z, .noSlot
+    ld   l, a
+    call SlotPage
+    set  5, [hl]
+.noSlot:
     dec  b
     jr   nz, .screen
+    ld   [R_LOOK], a
     ret
 .done:                          ; hl: what comes next
     ld   a, l
@@ -3094,6 +4666,7 @@ Act:
     ld   b, a
     xor  a
     ld   [R_DOOR], a
+    ld   [R_LOOK], a
     ld   a, b
     cp   $02
     jr   nz, .done
@@ -3281,21 +4854,40 @@ def cellOf(cell):
 MASKED = "UOPXAN"       # rules that remember each of their squares by a bit
 
 
-def compiled(drawing, at, group=0, rooms=()):
-    """The bytes for the game, which go to this address, and where in them those of each screen start. group: a big room's number, rooms: its screens'"""
+def compiled(drawing, at, group=0, rooms=(), camera=None):
+    """The bytes for the game, which go to this address, and where in them those of each screen start. group: a big room's number, rooms: its screens',
+    camera: with the free camera its patches/ownrooms.py CameraRoom, else None, and for each screen its objects and entities in the ROM"""
     from patches.font import encode
     texts = [encode(text) for text in drawing.texts]
     starts = [at + sum(map(len, texts[:n])) for n in range(len(texts))]
-    result, places = b"".join(texts), []
+    result, places, fixes, rules_at = b"".join(texts), [], [], []
     for part in drawing.parts():
         places.append(at + len(result))
         if group:
             goes = sum(1 << n for n, side in enumerate("NSWE") if side in part.goes_on)
             met = [sum(1 << n for n, rule in enumerate(drawing.rules) if not _waits(drawing, rule, screen)) for screen in range(len(rooms))]
-            result += bytes((group, part.n, len(rooms), goes, *met, *([0xFF] * (16 - len(rooms))))) + b"".join(bytes((ownrooms.mapOf(room), room & 0xFF)) for room in rooms)
+            result += bytes((group, part.n, len(rooms), goes, *met, *([0xFF] * (16 - len(rooms)))))
+            beside = [drawing._beyond(part.n, side) for side in "NSWE"]
+            result += bytes(0xFF if n is None else n for n in beside)
+            result += b"".join(bytes((ownrooms.mapOf(room), room & 0xFF, camera[0].slots[n] & 0xFF if camera[0] else 0)) for n, room in enumerate(rooms))
+            fixes.append((len(result), goes))
+            result += b"\0\0"
         else:
             result += b"\0"
-        result += _screen(drawing, part, starts)
+        data, rules = _screen(drawing, part, starts)
+        rules_at.append(at + len(result) + rules)
+        result += data
+    if group:
+        table, blocks = b"", b""
+        brought = {drawing.screen[cell] for rule in drawing.rules for _, cells in rule.enemies for cell in cells}  # (there he has to go)
+        fights = iter([0 if part.n in brought else sum(1 << n for n, (enemy, _) in enumerate(part.enemies) if roomdraw.ENEMIES[enemy][1]) for part in drawing.parts()])
+        blocks_at = at + len(result) + 6 * len(rooms)
+        for (_, goes), rules, (objects, entities) in zip(fixes, rules_at, camera[1]):
+            table += (blocks_at + len(blocks)).to_bytes(2, "little") + rules.to_bytes(2, "little") + bytes((goes, next(fights)))
+            blocks += bytes(objects) + bytes(entities)
+        for place, _ in fixes:
+            result = result[:place] + (at + len(result)).to_bytes(2, "little") + result[place + 2:]
+        result += table + blocks
     return result, places
 
 
@@ -3307,7 +4899,7 @@ def _waits(drawing, rule, screen):
 
 
 def _screen(drawing, part, starts):
-    """starts: the addresses of the texts"""
+    """Its bytes, and where in them the rules start. starts: the addresses of the texts"""
     tile = lambda cell: drawing.tiles[cell]
     where = lambda cells: [cellOf(part.local(cell)) for cell in cells if part.has(cell)]
     fixed = b"".join(sum(1 << x for x in range(10) if part.tiles[y * 10 + x] == roomdraw.BLOCK).to_bytes(2, "little") for y in range(8))
@@ -3316,8 +4908,9 @@ def _screen(drawing, part, starts):
     lever = part.tiles.index(roomdraw.LEVER) if roomdraw.LEVER in part.tiles else None
     arrow = any(rule.when == "S" and part.has(rule.cells[0]) for rule in rules)
     data = bytearray((bool(rules) | shut << 1 | arrow << 2 | bool(part.exits) << 3, 0xFF if lever is None else cellOf(lever), len(rules), sum(1 << n for n, rule in enumerate(rules) if rule.counts))) + fixed
-    later = [(cell, number) for cell, number in enumerate(part.tiles) if number in roomdraw.LATER]
+    later = [(cell, number) for cell, number in enumerate(part.tiles) if drawing.isLater(number)]
     data += bytes((len(later), *(number for cell, tile in later for number in (cellOf(cell), tile))))
+    first = len(data)
     for rule in rules:
         cells = [cell for cell in rule.cells if part.has(cell)] if rule.when not in "KZ" else []
         head = bytes((roomrules.WHEN.index(rule.when), 1 << rule.after if rule.after is not None else 0))
@@ -3347,7 +4940,7 @@ def _screen(drawing, part, starts):
                 does += bytes((number, len(here), *here))
         does += b"\0"
         data += bytes((len(body) + len(does) + 4,)) + head + bytes((len(body) + 4,)) + body + does
-    return bytes(data)
+    return bytes(data), first
 
 
 def _picture(text):
@@ -3416,6 +5009,11 @@ def _setDrawer(rom):
     rom.banks[3][0x02F1 + roomdraw.GEM_DRAWER] = 0x02  # not one of "all enemies"
 
 
+def isOurs(number):
+    """An object that the game does not have, or not like this"""
+    return number in OBJECTS
+
+
 def tileList(rom):
     """The 4 tiles of each object inside, with ours"""
     data = bytearray(rom.banks[FOR_METATILES[0]][FOR_METATILES[1]:FOR_METATILES[1] + OBJECTS_THERE * 4].ljust(0x400, b"\0"))
@@ -3466,7 +5064,19 @@ def addRules(rom):
     from patches.doors import STUB_ADDR
     addObjects(rom)
     _setDrawer(rom)
+    from patches import freecamera
     first, number, at, there, groups = rom.banks[BANK], BANK - 1, PICTURES, {}, 0
+    cameras = {one.screens[0]: one for one in getattr(rom, "camera_rooms", ())}
+    lists = 0
+    for n, one in enumerate(cameras.values()):
+        places = b"".join(bytes(((ownrooms.STATUS >> 8) + (room - ownrooms.FIRST >> 8), room & 0xFF, slot & 0xFF, 0xD8 + (slot >> 8))) for room, slot in zip(one.screens, one.slots)) + b"\0"
+        start = CAMERA_LISTS + 2 * ownrooms.MOST_CAMERAS + lists
+        first[CAMERA_LISTS - 0x4000 + 2 * n:CAMERA_LISTS - 0x4000 + 2 * n + 2] = start.to_bytes(2, "little")
+        first[start - 0x4000:start - 0x4000 + len(places)] = places
+        lists += len(places)
+        assert start + len(places) <= DATA_THEN
+        for room in one.screens:
+            first[CAMERA_OF - 0x4000 + room - ownrooms.FIRST] = one.world
     for room, here in rom.own_rooms.items():
         if not here.drawing or here.screen or not roomdraw.read(here.drawing).engine():
             continue
@@ -3476,12 +5086,13 @@ def addRules(rom):
             rooms, group = [other for other, its in rom.own_rooms.items() if (its.id & 0xFF, its.number) == (here.id, here.number) and its.drawing], groups
         key = here.drawing, group  # (a room that is there twice has its rules once, but not a big one)
         if key not in there:
-            data, places = compiled(drawing, at, group, rooms)
+            camera = (cameras.get(room), [(freecamera.ownObjects(rom, one), rom.own_rooms[one].entities) for one in rooms]) if group else None
+            data, places = compiled(drawing, at, group, rooms, camera)
             if at + len(data) > PICTURES - 0x100:
-                number, at = number + 1, DATA
+                number, at = number + 1, DATA_THEN if cameras and number + 1 == BANK else DATA
                 assert number < banks.ROOM_RULES_END, "too many rules"
                 _setEngine(rom, number)
-                data, places = compiled(drawing, at, group, rooms)
+                data, places = compiled(drawing, at, group, rooms, camera)
                 assert at + len(data) <= PICTURES - 0x100, "too many rules"
             rom.banks[number][at - 0x4000:at - 0x4000 + len(data)] = data
             there[key] = number, places
@@ -3493,6 +5104,46 @@ def addRules(rom):
             rom.banks[where][place:place + 2] = start.to_bytes(2, "little")
     if groups:
         rom.banks[0][0x149] = 0x04  # (BOARDS: 128 KB)
+        # A block that was pushed is an object of the room again. Over the line to the next screen: Crossed (else that would be some other memory)
+        _stub(rom, 0x03, PUSHED, """
+            ld   d, a
+            push hl
+            ldh  a, [$%04X]         ; hOwnMap
+            and  a
+            jr   z, here
+            call $27D0
+            ldh  a, [$FFF6]         ; (over the line the free camera has it in the other screen, with a place there)
+            ld   hl, $%04X          ; REC_ROOM
+            cp   [hl]
+            jr   nz, away
+            ldh  a, [$FFCE]         ; hIntersectedObjectLeft, Top
+            cp   $A0
+            jr   nc, away
+            ldh  a, [$FFCD]
+            cp   $80
+            jr   nc, away
+        here:
+            pop  hl
+            ld   [hl], d
+            ld   a, d
+            ld   [$DDD8], a
+            ret
+        away:
+            ld   hl, $BFD2          ; R_CROSS
+            ld   [hl], h
+            inc  l
+            ldh  a, [$FFCE]
+            ld   [hl+], a
+            ldh  a, [$FFCD]
+            ld   [hl+], a
+            ldh  a, [$FFF6]
+            ld   [hl], a
+            pop  hl
+            pop  hl                 ; (nothing to draw: not back there)
+            pop  de
+            ret
+        """ % (0xFF00 | ownrooms.HRAM, ownrooms.RECORD + 1))
+        rom.patch(0x03, 0x11EB, ASM("pop af\nld [hl], a\nld [$DDD8], a"), ASM("pop af\ncall $%04X" % PUSHED), fill_nop=True)
     # In each frame, before the doors (patches/doors.py has a stub there)
     _stub(rom, 0x02, STUB, """
         ldh  a, [$%04X]         ; hOwnMap

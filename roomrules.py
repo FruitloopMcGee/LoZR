@@ -350,7 +350,7 @@ class Player:
         from roomdraw import FREE
         tiles = self.drawing.tiles
         changed = {cell for rule in self.rules for _, cells in rule.changes() for cell in cells} | {cell for rule in self.rules if rule.when == "G" for cell in rule.cells}
-        near, inside = self.drawing.near, lambda cell: cell is not None and cell not in self.drawing.border
+        near, over, inside = self.drawing.near, self.drawing.over, lambda cell: cell is not None and cell not in self.drawing.border
         goes = lambda cell: inside(cell) and (tiles[cell] in FREE or isBlock(tiles[cell]) or cell in changed)
         doors = self.drawing.doors
         stands = lambda cell: cell in doors or goes(cell) or inside(cell) and self.drawing.stands(tiles, cell, items) or inside(cell) and self.drawing.opens(tiles[cell], items)
@@ -358,7 +358,7 @@ class Player:
         while todo:
             cell = todo.pop()
             for step in self.drawing.steps:
-                if cell - step not in found and goes(near(cell, -step)) and stands(near(cell - step, -step)):
+                if cell - step not in found and goes(over(cell, -step)) and stands(near(cell - step, -step)):
                     found.add(cell - step)
                     todo.append(cell - step)
         return found
@@ -390,12 +390,12 @@ class Player:
     def _next(self, state, pushes=True):
         from roomdraw import FLOOR, FREE
         tiles, done, marks, alive, free, region = state
-        near, border = self.drawing.near, self.drawing.border
+        near, over, border = self.drawing.near, self.drawing.over, self.drawing.border
         result = []
         for cell in self._blocks(tiles) if pushes else ():
             tile = tiles[cell]
             for step in self.drawing.steps:
-                if near(cell, -step) in region and near(cell, step) is not None and tiles[cell + step] in FREE and cell + step not in border:
+                if near(cell, -step) in region and over(cell, step) is not None and tiles[cell + step] in FREE and cell + step not in border:
                     now = list(tiles)
                     now[cell], now[cell + step] = FLOOR, rolled(tile, step)
                     pressed = {cell + step} if any(rule.when == "U" and cell + step in rule.cells for rule in self.rules) else set()

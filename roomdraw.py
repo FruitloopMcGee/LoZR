@@ -257,6 +257,11 @@ class Drawing:
         there = cell + step
         return there if 0 <= there < self.size and self.screen[there] == self.screen[cell] is not None and (abs(step) != 1 or there // self.wide == cell // self.wide) else None
 
+    def over(self, cell, step):
+        """The cell where a block that is pushed goes, None: it can't. Only with the free camera it can go to another screen"""
+        there = cell + step
+        return there if self.camera and 0 <= there < self.size and self.screen[there] is not None and (abs(step) != 1 or there // self.wide == cell // self.wide) else self.near(cell, step)
+
     def isTop(self, cell):
         """Is this in the upper wall?"""
         return self.at(cell % self.wide, cell // self.wide) is not None and self.at(cell % self.wide, cell // self.wide - 1) is None
@@ -364,9 +369,19 @@ class Drawing:
         return self.tiles[self.openings[side][0] - dx - dy * self.wide] in (*WALK, ICE)
 
     def inRom(self):
-        """Its tiles as the ROM has them. (With hidden floor, no pit shows where it begins)"""
+        """Its tiles as the ROM has them. (With hidden floor, no pit shows where it begins. With the free camera, no torch makes it dark:
+        each screen would have its own light)"""
         dark = HIDDEN_FLOOR in self.tiles
+        if self.camera:
+            return [LIT if tile == UNLIT else there for tile, there in zip(self.tiles, self._inRom(dark))]
+        return self._inRom(dark)
+
+    def _inRom(self, dark):
         return [HIDDEN_CHEST if tile == CHEST and self.appears else PITS[0] if dark and tile in PITS else LATER.get(tile, tile) for tile in self.tiles]
+
+    def isLater(self, tile):
+        """Can the ROM's room not have this one? (patches/roomrules.py puts it there)"""
+        return tile in LATER or tile == UNLIT and self.camera
 
     def enemiesOn(self, screen, enemies):
         return [(enemy, cell) for enemy, cell in enemies if self.screen[cell] == screen]
@@ -476,7 +491,7 @@ class Drawing:
         elif self.trigger == "P":
             for cell in find(PUSH_BLOCK):
                 for step in self.steps:
-                    if self.near(cell, -step) in seen and self.near(cell, step) is not None and self.tiles[cell + step] in WALK:
+                    if self.near(cell, -step) in seen and self.over(cell, step) is not None and self.tiles[cell + step] in WALK:
                         now = list(self.tiles)
                         now[cell], now[cell + step] = FLOOR, BLOCK
                         regions.append(go(cell - step, now))
@@ -491,7 +506,7 @@ class Drawing:
     def _solves(self, seen):
         beside = lambda tile: [cell for cell, there in enumerate(self.tiles) if there == tile and any(other in seen for other in self.around(cell))]
         if self.trigger == "P":
-            return any(self.near(cell, -step) in seen and self.near(cell, step) is not None and self.tiles[cell + step] in WALK for cell in beside(PUSH_BLOCK) for step in self.steps)
+            return any(self.near(cell, -step) in seen and self.over(cell, step) is not None and self.tiles[cell + step] in WALK for cell in beside(PUSH_BLOCK) for step in self.steps)
         if self.trigger == "T":
             return len(beside(UNLIT)) >= 2
         if self.trigger == "S":

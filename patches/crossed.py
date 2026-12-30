@@ -345,6 +345,9 @@ SetDungeon:
     scf
     ret
 .game:
+#IF CAMERA_ROOMS
+    call CameraRoom
+#ENDIF
 #ENDIF
     ldh  a, [hMapId]
     ld   h, HIGH(OWNERS)
@@ -513,7 +516,17 @@ EnterRoom:
     ld   a, [REC_ROOM]
     ld   e, a
     ld   a, [REC_MAP]
+#IF CAMERA_ROOMS
+    jr   .there
 .game:
+    push de
+    call CameraRoom
+    pop  de
+    ldh  a, [CELL_MAP]
+.there:
+#ELSE
+.game:
+#ENDIF
 #ENDIF
     ldh  [hMapId], a
     ret

@@ -431,7 +431,7 @@ def roomKit():
                         pictures.putpixel((n * ENEMY_BOX + x + 12 + column, y + 12 + row), (*palettes[attribute & 7][color], 255))
         enemies.append({"id": "%02X" % enemy, "name": name, "beat": requirement is not None, "sheets": {slot: sorted(values) for slot, values in roomdraw.spritesOf(enemy).items()}})
     return json.dumps({"tiles": ["%02X" % tile for tile in TILE_ORDER], "sheet": png(sheet), "enemies": enemies, "pictures": png(pictures), "box": ENEMY_BOX,
-                       "groups": {"%02X" % tile: group for tile, group in roomdraw.GROUPS.items()}, "looks": roomdraw.LOOKS, "most": roomdraw.MOST_ENEMIES, "rules": roomrules.MOST, "cells": roomrules.MOST_CELLS, "screens": roomdraw.MOST_SCREENS, "camera": False, "many": roomrules.MANY})
+                       "groups": {"%02X" % tile: group for tile, group in roomdraw.GROUPS.items()}, "looks": roomdraw.LOOKS, "most": roomdraw.MOST_ENEMIES, "rules": roomrules.MOST, "cells": roomrules.MOST_CELLS, "screens": roomdraw.MOST_SCREENS, "camera": True, "many": roomrules.MANY})
 
 
 def _drawnPicture(part):

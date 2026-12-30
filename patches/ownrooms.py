@@ -12,12 +12,18 @@ Room status: STATUS, and STATUS_SAVED once the game is saved. The one Link is in
 Leave and Sync copy it back. The game's code runs on it as on any other.
 The enemies he beat: the game keeps them by the slot's number. CLEARED has those of the last rooms."""
 from assembler import ASM
+from ownrooms import MOST_CAMERAS
 from patches import banks
 
 OWN_PAGES, OWN_PAGES_END = banks.OWN_PAGES, banks.OWN_PAGES_END
 OWN_MAPS = 0xE0
 FIRST = 0x400
 SLOTS = {1: (0x1ED, 0x1DF), 2: (0x22F, 0x279)}  # by the hundred of the dungeon's rooms
+# For big rooms with the free camera, which needs a number for each screen: more such rooms, that have no check either
+CAMERA_SLOTS = {1: (0x15D, 0x17E, 0x1AD, 0x1AE, 0x1AF, 0x1E5, 0x1E6, 0x1E7, 0x1F1, 0x1F3, 0x1F7, 0x1F9, 0x1FB, 0x1FC),
+                2: (0x233, 0x26C, 0x26D, 0x272, 0x273, 0x276, 0x281, 0x286, 0x291, 0x294, 0x29E, 0x2D4, 0x2DC, 0x2E7)}
+FIRST_WORLD = 17       # (patches/freecamera.py: a world each, from OWN_WORLD on)
+CAMERA = 0xAFA0        # save memory: the WORLD of the big room Link is in with the free camera, 0: none. Then what its slots' rooms had: their status, beaten enemies
 STATUS, STATUS_SAVED, RECORD, KEPT, CLEARED = 0xAD00, 0xB100, 0xAF00, 0xAF40, 0xAF88  # save memory: nothing else uses it
 SIGN = 0xDDFA          # the status of a room that the Color Dungeon does not have: $A5 once a game has STATUS_SAVED
 HRAM = 0xFF81          # hOwnMap, hOwnRoom, OLD_MAP, OLD_ROOM
@@ -68,6 +74,25 @@ class OwnRoom:
         head = text + len(text).to_bytes(2, "little") + (self.source or DRAWN + self.id).to_bytes(2, "little") + bytes((self.number,))
         record = bytes((self.map_nr, self.slot & 0xFF, self.event, self.tileset, *self.sheets, self.chest, spot % 10 | spot // 10 << 4, len(self.entities))) + self.entities
         return head + record + (addr + len(head) + len(record) + 2).to_bytes(2, "little") + self.objects, len(head)
+
+
+class CameraRoom:
+    """A big room with the free camera. screens: the full numbers of its rooms, slots: the game's rooms that these are for the game, by their place there"""
+    def __init__(self, world, drawing, screens, slots):
+        self.world, self.drawing, self.screens, self.slots = world, drawing, screens, slots
+
+
+class CameraSlot(int):
+    """The number of a slot, as the room that has it now: own (its full number). Two of them are never the same"""
+    def __new__(cls, slot, own):
+        self = int.__new__(cls, slot)
+        self.own = own
+        return self
+
+    __hash__ = object.__hash__
+
+    def __eq__(self, other):
+        return self is other
 
 
 class OwnRooms(dict):
@@ -132,10 +157,13 @@ def create(rom, doors):
     from patches import doors as doors_patch
     from roomEditor import Object, ObjectWarp, RoomEditor
     cells = {room: n for layout in doors.layouts.values() for n, room in enumerate(layout) if room >= FIRST}
+    rom.camera_rooms, camera_slots = _cameras(doors, cells), {}
+    for one in rom.camera_rooms:
+        camera_slots.update({slot.own: int(slot) for slot in one.slots})
     for name in ownrooms.names:
         room, source = ownrooms.numberOf(name), ownrooms.source(name)
         cell, home = cells[room], ownrooms.lookOf(name)
-        slot = SLOTS[2 if home >= 7 else 1][(cell + cell // 8) % 2]
+        slot = camera_slots.get(room) or SLOTS[2 if home >= 7 else 1][(cell + cell // 8) % 2]
         drawing = ownrooms.drawingOf(name)
         if drawing:
             part = drawing.parts()[ownrooms.screenOf(name)]
@@ -161,6 +189,31 @@ def create(rom, doors):
             side = "NSWE".index(side)  # (TOP, BOTTOM, LEFT, RIGHT)
             if not doors_patch._hasDoor(rom, room, side, doorrando.OPEN):
                 doors_patch._setDoor(rom, room, side, at, doorrando.OPEN, False, floor)
+
+
+def _cameras(doors, cells):
+    """[CameraRoom]: the big rooms with the free camera"""
+    import ownrooms
+    found, taken = [], {}  # (taken: {(dungeon, its cell): slot})
+    where = {room: (dungeon, n) for dungeon, layout in doors.layouts.items() for n, room in enumerate(layout) if room >= FIRST}
+    for name in ownrooms.names:
+        drawing = ownrooms.drawingOf(name)
+        if not drawing or not drawing.camera or ownrooms.screenOf(name):
+            continue
+        rooms, hundred = ownrooms.screensOf(name), 2 if drawing.look >= 7 else 1
+        there = doors.layouts[where[rooms[0]][0]]
+        left = sorted(CAMERA_SLOTS[hundred], key=lambda slot: slot in there)  # (first those that this dungeon's map does not show)
+        slots, usual = {}, {room: SLOTS[hundred][(cells[room] + cells[room] // 8) % 2] for room in rooms}
+        if len(rooms) > 10:  # two have the slots that any other room of our own has
+            slots = {room: slot for slot, room in {slot: room for room, slot in usual.items()}.items()}
+        near = {room: {taken.get((where[room][0], where[room][1] + step)) for step in (1, -1, 8, -8)} for room in rooms}  # (rooms beside each other have different ones)
+        for room in sorted(set(rooms) - set(slots), key=lambda room: (-len(near[room] - {None}), room)):
+            slots[room] = next(slot for slot in left if slot not in near[room])
+            left.remove(slots[room])
+        taken.update((where[room], slots[room]) for room in rooms)
+        found.append(CameraRoom(FIRST_WORLD + len(found), drawing, rooms, [CameraSlot(slots[room], room) for room in rooms]))
+    assert len(found) <= MOST_CAMERAS
+    return found
 
 
 def _draw(rom, room, drawing, part):
@@ -204,6 +257,13 @@ def setConstants(doors):
     assembler.const("OWN_ROOMS", 1 if any(room >= FIRST for layout in (doors.layouts.values() if doors else ()) for room in layout) else 0)
     assembler.const("ROOM_RULES", 1 if patches.roomrules.wanted() else 0)
     assembler.const("BIG_ROOMS", 1 if patches.roomrules.wanted(big=True) else 0)
+    assembler.const("CAMERA_ROOMS", 1 if cameraWanted() else 0)
+
+
+def cameraWanted():
+    """Is there a big room with the free camera?"""
+    import ownrooms
+    return any(ownrooms.drawingOf(name) and ownrooms.drawingOf(name).camera for name in ownrooms.names)
 
 
 CONSTANTS = """
@@ -230,8 +290,12 @@ REC_OBJECTS := $%04X            ; the address where its page has the address of 
 REC_LIST    := $%04X            ; the address of
 REC_ENTITIES := $%04X
 ROOM_RULES_BANK := $%02X
+CAMERA_NOW  := $%04X            ; the big room Link is in with the free camera (patches/roomrules.py Camera), 0: none
+R_BANK      := $%04X            ; the bank of this room's rules
+R_ENTITIES  := $%04X            ; where the address of the entities is that List found
+R_STAY      := $%04X            ; $A5: he left a screen of a big room just now
 """ % (OWN_MAPS, HRAM, HRAM + 1, HRAM + 2, HRAM + 3, DIRECTORY, OWNERS, STATUS, STATUS_SAVED, SIGN, KEPT, CLEARED,
-       RECORD, RECORD + 1, RECORD + 2, RECORD + 3, RECORD + 4, RECORD + CHEST, RECORD + 11, RECORD + 12, RECORD + 14, RECORD + 16, banks.ROOM_RULES)
+       RECORD, RECORD + 1, RECORD + 2, RECORD + 3, RECORD + 4, RECORD + CHEST, RECORD + 11, RECORD + 12, RECORD + 14, RECORD + 16, banks.ROOM_RULES, CAMERA, 0xBF5F, 0xBF96, 0xBF66)
 
 # At the start of each page. de: a room's record -> RECORD, de: where the address of its objects is
 FETCH = """
@@ -285,6 +349,14 @@ Enter:
     call $27D0                  ; EnableSRAM (the game turns it off in each frame)
     ld   a, b
     ld   [REC_BANK], a
+#IF CAMERA_ROOMS
+    push bc
+    push de
+    call CameraRoom
+    pop  de
+    pop  bc
+    ld   a, b
+#ENDIF
     call .fetch
     ld   hl, REC_OBJECTS
     ld   a, e
@@ -308,6 +380,23 @@ Enter:
     ld   hl, $4000
     ld   a, b
     jp   $3FF5
+
+#IF CAMERA_ROOMS
+; Link goes to hOwnMap, hOwnRoom (0: a room of the game): the slots of a big room with the free camera
+CameraRoom:
+    ld   a, [$DBAF]             ; wCurrentBank
+    push af
+    call .far
+    pop  af
+    ld   [$DBAF], a
+    ret
+.far:
+    ld   a, BANK_SELF
+    push af
+    ld   hl, $4015              ; patches/roomrules.py Camera
+    ld   a, ROOM_RULES_BANK
+    jp   $3FF5
+#ENDIF
 
 ; -> hl: the status of the room Link is in, de: that of its slot
 Places:
@@ -343,7 +432,16 @@ Leave:
     ldh  a, [OWN_MAP]
     ldh  [OLD_MAP], a
     and  a
+#IF BIG_ROOMS
+    jr   nz, .own
+    call $27D0
+    xor  a
+    ld   [R_STAY], a            ; (a room of the game: a big room begins anew)
+    ret
+.own:
+#ELSE
     ret  z
+#ENDIF
     push de
     call Sync
 #IF BIG_ROOMS
@@ -352,6 +450,11 @@ Leave:
     call .save
     pop  af
     ld   [$DBAF], a
+#ENDIF
+#IF CAMERA_ROOMS
+    ld   a, [CAMERA_NOW]        ; (its slots stay as they are)
+    and  a
+    jr   nz, .left
 #ENDIF
     ldh  a, [OWN_ROOM]
     ld   b, a
@@ -378,6 +481,7 @@ Leave:
     xor  a
 .put:
     ld   [de], a
+.left:
     xor  a
     ldh  [OWN_MAP], a
     pop  de
@@ -411,6 +515,12 @@ Recent:
 
 ; As RecentRoom without rooms of our own, which count by their own numbers
 RecentRoom:
+#IF CAMERA_ROOMS
+    call $27D0
+    ld   a, [CAMERA_NOW]
+    and  a
+    ret  nz
+#ENDIF
     ldh  a, [OWN_ROOM]
     ld   b, a
     ldh  a, [OWN_MAP]
@@ -522,6 +632,9 @@ LoadRooms:
     xor  a
     ldh  [OWN_MAP], a
     call $27D0
+#IF CAMERA_ROOMS
+    ld   [CAMERA_NOW], a
+#ENDIF
     ld   hl, SIGN
     ld   a, [hl]
     cp   $A5
@@ -546,6 +659,15 @@ LoadRooms:
 SaveRooms:
     call Sync
     call $27D0
+#IF CAMERA_ROOMS
+    ldh  a, [OWN_MAP]           ; (Watch gives them their status again)
+    push af
+    xor  a
+    ldh  [OWN_MAP], a
+    call CameraRoom
+    pop  af
+    ldh  [OWN_MAP], a
+#ENDIF
     ld   hl, STATUS
     ld   de, STATUS_SAVED
 .next:
@@ -611,6 +733,38 @@ Entities:
     ld   h, $44
     ret
 .own:
+#IF CAMERA_ROOMS
+    call $27D0
+    ld   a, [CAMERA_NOW]
+    and  a
+    jr   z, .mine
+    ldh  a, [hMapRoom]
+    ld   hl, REC_ROOM
+    cp   [hl]
+    jr   z, .mine
+    push bc                     ; a screen next to Link's
+    ld   a, [$DBAF]
+    push af
+    call .list
+    pop  af
+    ld   [$DBAF], a
+    pop  bc
+    call $27D0
+    ld   a, LOW(R_ENTITIES)
+    sub  c
+    ld   l, a
+    ld   a, HIGH(R_ENTITIES)
+    sbc  b
+    ld   h, a
+    ret
+.list:
+    ld   a, BANK_SELF
+    push af
+    ld   hl, $4012              ; patches/roomrules.py List
+    ld   a, [R_BANK]
+    jp   $3FF5
+.mine:
+#ENDIF
 #IF ROOM_RULES
     push bc
     ld   a, [$DBAF]             ; wCurrentBank

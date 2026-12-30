@@ -213,7 +213,7 @@ def drawBig(r):
             rules.append("%s%s%s>%s" % (when, ".".join("%02d" % number(*cell) for cell in cells), "@%d" % r.randint(1, n) if n and r.random() < .5 else "", "+".join(does)))
         looks = wallsOf(tiles)
         text = "".join("%02X" % looks[sx * 10 + x, sy * 8 + y] for sx, sy in screens for y in range(8) for x in range(10))
-        code = "/".join((str(r.randint(1, 8)), "R", ",".join(exits), text, ",".join(enemies), "BIG %d" % r.randint(1, 999), ",".join(rules), "", ".".join("%d%d" % place for place in screens)))
+        code = "/".join((str(r.randint(1, 8)), "R", ",".join(exits), text, ",".join(enemies), "BIG %d" % r.randint(1, 999), ",".join(rules), "", ".".join("%d%d" % place for place in screens) + "C" * (r.random() < .5)))
         try:
             roomdraw.Drawing(code).check()
             return code
