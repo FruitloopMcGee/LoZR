@@ -145,7 +145,7 @@ def checkNames(wanted, drawn):
         raise ChoiceError("At most %d big rooms can have the free camera" % MOST_CAMERAS)
 
 
-MOST_CAMERAS = 11  # (patches/freecamera.py has so many tables for them)
+MOST_CAMERAS = 128  # (more than there is space for on the dungeon maps, but for very small ones)
 _numbers, _names = {}, {}
 
 

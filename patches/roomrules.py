@@ -13,16 +13,16 @@ Look works out what is on the screens around him now, for the camera's records o
 import roomdraw
 import roomrules
 from assembler import ASM, Assembler
-from patches import banks, ownrooms
+from patches import banks, custombanks, ownrooms
 
 BANK = banks.ROOM_RULES
 # In it: the code, the 4 tiles of each object, how solid each is, which bank each room's rules are in (0: none), where there, the rules, the pictures.
-# With more rules than fit, the next banks have all of that again, but for the rooms' banks and the pictures
+# The rules themselves are in patches/custombanks.py, in banks that have all of that again, but for the rooms' banks and the pictures
 CODE, TILES, SOLID, ROOM_BANKS, DIRECTORY, DATA, PICTURES = 0x4000, 0x5C00, 0x6000, 0x6200, 0x6400, 0x6880, 0x7F00
 ICE_ITEMS = 0x6800                               # and the items' tiles, then the ice's (128 bytes, in the first bank)
 # In the first bank, with the free camera: for each room of our own the camera's world, 0: none. Then for each of these worlds the address of its screens'
 # places: of the room's status (high byte, low), of its slot's (low, high), then 0
-CAMERA_OF, CAMERA_LISTS, DATA_THEN = 0x6880, 0x6A80, 0x6D80
+CAMERA_OF, CAMERA_LISTS = 0x6880, 0x6A80
 STATE = 0xBF00                                   # save memory: nothing else uses it. How it stands in the room Link is in
 PUSHED = 0x5AE0                                  # free: bank 3 (patches/heartPiece.py made space; patches/freecamera.py has 5AB0-5ADF)
 STUB, TILE_STUB = 0x7E94, 0x0D36                 # free: bank 2, bank 0 (where patches/ownrooms.py made space)
@@ -173,6 +173,10 @@ R_LIVE      := R_ON + $D6       ; not 0: OBJECTS has this screen (a warp has Lin
 R_LIST      := R_ON + $98       ; up to 49 bytes: the entities of a screen next to Link's
 BOARDS      := $04
 FIRST_BANK  := $%02X
+ENTER       := $%04X            ; patches/custombanks.py
+LEAVE       := $%04X
+OUT         := $%04X
+BACK        := $%04X
 CAMERA_NOW  := $%04X            ; patches/ownrooms.py CAMERA: the world, then for each screen what its slot had: 16 status, 16 beaten enemies
 CAMERA_OF   := $%04X
 CAMERA_LISTS := $%04X
@@ -225,7 +229,7 @@ OBJECTS     := $D711            ; wRoomObjects: rows are 16 apart
 ; A rule: 0 its length, 1 WHEN, 2 the bits of the rules it waits for, 3 where in it is what it does, 4 within how many seconds, 5 how many cells,
 ; 6 the cells (y, x: a digit each), for G also what is there at first. Then what it does: 1 D, 2 C, 3 L, 4 F (tile, how many, cells), 5 E,
 ; 6 Y (how many, each cell and what is under it), 7 M (the text's address), 8 R, 0: the end
-""" % (BANK, ICE_ITEMS, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, BANK, ownrooms.CAMERA, CAMERA_OF, CAMERA_LISTS, ownrooms.FIRST_WORLD, ownrooms.HRAM + 2, ownrooms.CLEARED, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
+""" % (BANK, ICE_ITEMS, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, BANK, custombanks.ENTER, custombanks.LEAVE, custombanks.OUT, custombanks.BACK, ownrooms.CAMERA, CAMERA_OF, CAMERA_LISTS, ownrooms.FIRST_WORLD, ownrooms.HRAM + 2, ownrooms.CLEARED, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
        roomdraw.PAD, roomdraw.PAD_LIT, roomdraw.ICE, roomdraw.SWITCH, roomdraw.SWITCHED, roomdraw.STONE, roomdraw.RAFT,
        roomdraw.GEM, roomdraw.ICE_GEM, roomdraw.HIDDEN_FLOOR, roomdraw.HIDDEN_PIT, roomdraw.HANDLE, SOLVED, ownrooms.STATUS >> 8,
        roomdraw.BLOCK, roomdraw.PUSH_BLOCK, roomdraw.LIT, roomdraw.FLOOR, roomdraw.CHEST, roomdraw.BUTTON, roomdraw.PRESSED, roomdraw.PULLED) + """
@@ -422,8 +426,12 @@ Put:
     cp   $02
     jr   nz, .half
     ld   [hl], $00
+    ld   hl, BACK
+    push hl
+    ld   hl, $091D              ; (its colors)
+    push hl
     ld   a, BANK_SELF
-    jp   $091D                  ; (its colors)
+    jp   OUT
 
 ; ---- Link comes in
 Load:
@@ -435,14 +443,14 @@ Load:
     ld   [R_BANK], a
     and  a
     jp   z, Clear
-    cp   BANK_SELF
-    jr   z, LoadHere
     ld   b, a
     ld   a, BANK_SELF
     push af
-    ld   hl, $4009              ; LoadHere, there
+    ld   hl, LEAVE
+    push hl
+    ld   de, $4009              ; LoadHere, there
     ld   a, b
-    jp   $3FF5
+    jp   ENTER
 .room:
     ldh  a, [OWN_MAP]
     and  $01
@@ -3378,11 +3386,15 @@ Watch:
     inc  [hl]
     ret
 Again:
+    ld   hl, BACK
+    push hl
     ld   a, BANK_SELF
     push af
+    ld   hl, $3FF5
+    push hl
     ld   hl, $4015              ; Camera, in the first bank
     ld   a, FIRST_BANK
-    jp   $3FF5
+    jp   OUT
 
 ; The camera starts here: all rooms around, before it draws them
 Around:
@@ -4787,6 +4799,12 @@ Act:
     ld   [hl], a
     pop  de
     ret
+.spawn:
+    ld   hl, BACK
+    push hl
+    ld   hl, $3B86              ; SpawnNewEntity_trampoline: de
+    push hl
+    jp   OUT
 ; E: an enemy in each frame
 .enemies:
     call .which
@@ -4796,7 +4814,7 @@ Act:
     push de
     ld   a, d
     ld   bc, $0000
-    call $3B86                  ; SpawnNewEntity_trampoline: de
+    call .spawn
     pop  bc
     ret  c
     ld   hl, $C460              ; wEntitiesLoadOrderTable: (the game does not remember whether it was beaten)
@@ -5028,7 +5046,7 @@ def finish(rom):
         return
     _loadIce(rom)
     tiles, bank, at = tileList(rom), rom.banks[banks.OBJECT_TILES], NEW_LIST - 0x4000
-    for number in range(banks.ROOM_RULES, banks.ROOM_RULES_END):
+    for number in (BANK, *range(custombanks.FIRST + custombanks.RULES, custombanks.FIRST + custombanks.RULES_END)):
         if any(rom.banks[number][:0x10]):
             rom.banks[number][TILES - 0x4000:TILES - 0x4000 + 0x400] = tiles
     bank[:] = rom.banks[FOR_METATILES[0]]
@@ -5048,7 +5066,7 @@ def wanted(big=False):
 def _setEngine(rom, number):
     """The code in this bank"""
     asm = Assembler()
-    asm.process(CODE_ASM.replace("BANK_SELF   := $%02X" % BANK, "BANK_SELF   := $%02X" % number), base_address=CODE, bank=number)
+    asm.process(CODE_ASM.replace("BANK_SELF   := $%02X" % BANK, "BANK_SELF   := $%02X" % (number & 0xFF)), base_address=CODE, bank=number)
     asm.link()
     code, bank = list(asm.getSections())[0].data, rom.banks[number]
     assert not any(bank[:TILES - 0x4000]) and CODE + len(code) <= TILES, len(code)
@@ -5065,7 +5083,8 @@ def addRules(rom):
     addObjects(rom)
     _setDrawer(rom)
     from patches import freecamera
-    first, number, at, there, groups = rom.banks[BANK], BANK - 1, PICTURES, {}, 0
+    _setEngine(rom, BANK)
+    first, number, at, there, groups = rom.banks[BANK], custombanks.FIRST + custombanks.RULES - 1, 0x8000, {}, 0
     cameras = {one.screens[0]: one for one in getattr(rom, "camera_rooms", ())}
     lists = 0
     for n, one in enumerate(cameras.values()):
@@ -5074,7 +5093,7 @@ def addRules(rom):
         first[CAMERA_LISTS - 0x4000 + 2 * n:CAMERA_LISTS - 0x4000 + 2 * n + 2] = start.to_bytes(2, "little")
         first[start - 0x4000:start - 0x4000 + len(places)] = places
         lists += len(places)
-        assert start + len(places) <= DATA_THEN
+        assert start + len(places) <= PICTURES - 0x100
         for room in one.screens:
             first[CAMERA_OF - 0x4000 + room - ownrooms.FIRST] = one.world
     for room, here in rom.own_rooms.items():
@@ -5088,18 +5107,18 @@ def addRules(rom):
         if key not in there:
             camera = (cameras.get(room), [(freecamera.ownObjects(rom, one), rom.own_rooms[one].entities) for one in rooms]) if group else None
             data, places = compiled(drawing, at, group, rooms, camera)
-            if at + len(data) > PICTURES - 0x100:
-                number, at = number + 1, DATA_THEN if cameras and number + 1 == BANK else DATA
-                assert number < banks.ROOM_RULES_END, "too many rules"
+            if at + len(data) > 0x8000:
+                number, at = number + 1, DATA
+                assert number < custombanks.FIRST + custombanks.RULES_END, "too many rules"
                 _setEngine(rom, number)
                 data, places = compiled(drawing, at, group, rooms, camera)
-                assert at + len(data) <= PICTURES - 0x100, "too many rules"
+                assert at + len(data) <= 0x8000, "too many rules"
             rom.banks[number][at - 0x4000:at - 0x4000 + len(data)] = data
             there[key] = number, places
             at += len(data)
         where, places = there[key]
         for one, start in zip(rooms, places):
-            first[ROOM_BANKS - 0x4000 + one - ownrooms.FIRST] = where
+            first[ROOM_BANKS - 0x4000 + one - ownrooms.FIRST] = where & 0xFF
             place = DIRECTORY - 0x4000 + (one - ownrooms.FIRST) * 2
             rom.banks[where][place:place + 2] = start.to_bytes(2, "little")
     if groups:
@@ -5161,12 +5180,9 @@ def addRules(rom):
         ld   a, [$C18E]         ; (what was at 02:5D4F)
         ret
     far:
-        ld   a, $02
-        push af
-        ld   hl, $4000
-        ld   a, [$%04X]
-        jp   $3FF5
-    """ % (ownrooms.HRAM, STUB_ADDR, STATE + 0x5F, BANK, banks.ROOM_RULES_END - BANK, STUB_ADDR, STUB_ADDR, STATE + 0x5F))
+        %s
+    """ % (ownrooms.HRAM, STUB_ADDR, STATE + 0x5F, custombanks.RULES, custombanks.RULES_END - custombanks.RULES, STUB_ADDR, STUB_ADDR,
+           custombanks.enter(0x4000, "ld a, [$%04X]" % (STATE + 0x5F), "$02")))
     rom.patch(0x02, 0x1D4F, ASM("call $%04X" % STUB_ADDR), ASM("call $%04X" % STUB))
     # The pictures: tileset $2F is in this bank (00:062F, 00:2F60)
     assert not any(rom.banks[0][TILE_STUB:TILE_STUB + 15]), "bank 0 in use"

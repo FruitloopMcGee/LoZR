@@ -53,6 +53,7 @@ import patches.mapnotes
 import patches.eggpath
 import patches.signmaze
 import patches.freecamera
+import patches.custombanks
 import patches.lostchecks
 import patches.lostwoods
 import patches.seashellsensor
@@ -147,6 +148,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     crossed_layouts = patches.crossed.crossedLayouts(logic.world_setup.doors)
     patches.crossed.setConstants(crossed_layouts)
     patches.ownrooms.setConstants(logic.world_setup.doors)
+    patches.custombanks.expand(rom)
     camera = bool(settings.freecamera or patches.ownrooms.cameraWanted())  # (rooms that somebody drew can want it, too)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)

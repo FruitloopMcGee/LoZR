@@ -44,7 +44,8 @@ picked          bosses, pots...     which item    there are       where they fit
 | Rooms that players draw | `www/js/plandoroom.js` (as text, in a plan) | `roomdraw.py`: what a room can have, and what Link needs in it | `patches/ownrooms.py` (`_draw`), `patches/doors.py` |
 | Big rooms: up to 16 screens that stay together | the same: one drawing, `R1.1`, `R1.2`... are its screens | `roomdraw.py`, `roomrules.py`: all screens as one board | a room for each screen, `patches/roomrules.py` remembers those Link is not in |
 | ... with the free camera (a check mark on the room, whatever the setting says) | the same, a `C` at the end of its text | `roomdraw.py`: blocks can go over the lines, no torch makes it dark | `patches/ownrooms.py` (`_cameras`: a number for each screen), `patches/freecamera.py`, `patches/roomrules.py` (`Watch`: what the screens around look like) |
-| Their own rules ("when Link does this, that happens") and the lever that starts a room over | `www/js/plandoroom.js` | `roomrules.py`: plays the room to find out what Link needs | `patches/roomrules.py` (in as many banks as the rules take) |
+| Their own rules ("when Link does this, that happens") and the lever that starts a room over | `www/js/plandoroom.js` | `roomrules.py`: plays the room to find out what Link needs | `patches/roomrules.py` |
+| Where all of that is: 2 MB more, only in a seed with such rooms | - | - | `patches/custombanks.py` |
 | New stairs | `crossed.py` | `logic/crossed.py` | `patches/stairs.py` |
 | Slides between different rooms | - | - | `patches/slide.py`, `slidecolors.py` |
 | Insane Mode | `fights.py` | `logic/doors.py` (fights) | `patches/fights.py`, `bossfights.py`, `sidefights.py` (fish, eagle) |

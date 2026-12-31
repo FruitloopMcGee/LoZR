@@ -10,8 +10,9 @@ class ROM:
         self.banks = []
         for n in range(0x40):
             self.banks.append(bytearray(filestream.read(0x4000)))
-        # A randomized 4 MB ROM (patches/freecamera.py expandRom; 2 MB up to v0.16): its other banks too (the pot table, for a dump)
-        while len(self.banks) < 0x100:
+        # A randomized 4 MB ROM (patches/freecamera.py expandRom; 2 MB up to v0.16; 6 MB with patches/custombanks.py): its other banks too (the pot
+        # table, for a dump)
+        while len(self.banks) < 0x180:
             data = filestream.read(0x4000)
             if len(data) < 0x4000:
                 break

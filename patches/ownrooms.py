@@ -1,7 +1,8 @@
 """Rooms of our own (ownrooms.py) in the ROM, for Crossed doors: more than the game has numbers for.
 
 A room is in a page: a bank from OWN_PAGES on, and as many of those as the seed's rooms take. On a dungeon's map
-(patches/crossed.py LOWS, ORIGINS) it has a map number from OWN_MAPS on, one for each 256 rooms.
+(patches/crossed.py LOWS, ORIGINS) it has a map number from OWN_MAPS on, one for each 256 rooms. Once there is a room that somebody drew,
+all pages are in patches/custombanks.py, and the objects of the room Link is in come into the save memory.
 
 The game never sees that number. While Link is in the room, hMapId is the dungeon with its walls and colors, and hMapRoom one
 of SLOTS: rooms that nothing in the game leads to. HOOKS then give the game this room's objects, enemies, sprites and tiles
@@ -13,7 +14,7 @@ Leave and Sync copy it back. The game's code runs on it as on any other.
 The enemies he beat: the game keeps them by the slot's number. CLEARED has those of the last rooms."""
 from assembler import ASM
 from ownrooms import MOST_CAMERAS
-from patches import banks
+from patches import banks, custombanks
 
 OWN_PAGES, OWN_PAGES_END = banks.OWN_PAGES, banks.OWN_PAGES_END
 OWN_MAPS = 0xE0
@@ -28,6 +29,8 @@ STATUS, STATUS_SAVED, RECORD, KEPT, CLEARED = 0xAD00, 0xB100, 0xAF00, 0xAF40, 0x
 SIGN = 0xDDFA          # the status of a room that the Color Dungeon does not have: $A5 once a game has STATUS_SAVED
 HRAM = 0xFF81          # hOwnMap, hOwnRoom, OLD_MAP, OLD_ROOM
 DIRECTORY, OWNERS = 0x7400, 0x7A00  # in crossed.py's bank: each room's bank and address, and as OWNERS and CELLS there
+CUSTOM_SIZE = 0x40     # and that code in patches/custombanks.py, where all rooms are once there is one that somebody drew
+OBJECTS = 0xBB10       # save memory: the objects of the room Link is in (240 bytes: their address, then these): the game can't read them there
 FETCH_SIZE, FORMAT = 0x20, 2  # (the last of those bytes says how the rooms are stored: test builds before 0.29 had another way)
 NOT_COPIED = {0x42, 0x61, 0x66, 0x86, 0xE5}  # entities that a copy goes without: owl statue, portal, switch, floating items
 CHESTS = (0xA0, 0xA1)
@@ -66,13 +69,16 @@ class OwnRoom:
         import roomdraw
         return "R%d" % (self.id & 0xFF) + (".%d" % (self.screen + 1) if len(roomdraw.read(self.drawing).screens) > 1 else "") + ("+%d" % self.number if self.number else "")
 
-    def export(self, addr):
+    def export(self, addr, custom=False):
         """(its bytes, where in them its record starts). Before that what it is: the drawing, its length, the room it is a copy of or DRAWN + its id, and
-        which copy. After it its entities, the address of its objects, and those. (Of a big room only the first screen has the drawing)"""
+        which copy. After it its entities, the address of its objects, and those. (Of a big room only the first screen has the drawing. custom: in patches/custombanks.py. Then their length)"""
         assert len(self.entities) <= 0x30
         text, spot = self.drawing.encode("ascii") if not self.screen else b"", (self.chestCell() if self.drawing else None) or 0
         head = text + len(text).to_bytes(2, "little") + (self.source or DRAWN + self.id).to_bytes(2, "little") + bytes((self.number,))
         record = bytes((self.map_nr, self.slot & 0xFF, self.event, self.tileset, *self.sheets, self.chest, spot % 10 | spot // 10 << 4, len(self.entities))) + self.entities
+        if custom:
+            assert len(self.objects) <= 0xF0 - 2, "%s has too many objects" % self.name()
+            return head + record + bytes((len(self.objects),)) + self.objects, len(head)
         return head + record + (addr + len(head) + len(record) + 2).to_bytes(2, "little") + self.objects, len(head)
 
 
@@ -102,15 +108,16 @@ class OwnRooms(dict):
         from patches import crossed
         layouts = crossed.readLayouts(rom)
         bank = rom.banks[banks.CROSSED] if layouts else None
-        old = bool(bank) and rom.banks[OWN_PAGES][FETCH_SIZE - 1] != FORMAT  # (those had no drawn rooms)
+        custom = len(rom.banks) > 0x100
+        old = bool(bank) and not custom and rom.banks[OWN_PAGES][FETCH_SIZE - 1] != FORMAT  # (those had no drawn rooms)
         for room in sorted({room for layout in layouts.values() for room in layout if room >= FIRST}):
             page, low, high = bank[DIRECTORY - 0x4000 + (room - FIRST) * 3:][:3]
-            data, at = rom.banks[page], (low | high << 8) - 0x4000
+            data, at = rom.banks[page + custombanks.FIRST if custom else page], (low | high << 8) - 0x4000
             source, number, size = data[at - 3] | data[at - 2] << 8, data[at - 1], 0 if old else data[at - 5] | data[at - 4] << 8
             map_nr, slot, event, tileset = data[at:at + 4]
             sheets, chest, start = data[at + 4:at + 8], NO_CHEST if old else data[at + CHEST], at + (9 if old else 11)
             count = data[start - 1]
-            objects = start + count + 2
+            objects = start + count + (1 if custom else 2)
             end = objects + 2
             while data[end] != 0xFE:
                 end += {0xE: 5, 0x8: 3, 0xC: 3}.get(data[end] >> 4, 2)
@@ -124,21 +131,23 @@ class OwnRooms(dict):
         """As many pages as they need"""
         if not self:
             return
-        bank, page, at = rom.banks[banks.CROSSED], OWN_PAGES, 0x4000
-        code = bytes.fromhex(ASM(FETCH, 0x4000).decode())
-        assert len(code) < FETCH_SIZE
-        code = code.ljust(FETCH_SIZE - 1, b"\0") + bytes((FORMAT,))
-        for n in range(OWN_PAGES, OWN_PAGES_END):
-            rom.banks[n][:] = bytes(0x4000)
+        custom = any(own.drawing for own in self.values())
+        first, page, end, size = (custombanks.FIRST, custombanks.PAGES, custombanks.PAGES_END, CUSTOM_SIZE) if custom else (0, OWN_PAGES, OWN_PAGES_END, FETCH_SIZE)
+        bank, at = rom.banks[banks.CROSSED], 0x4000
+        code = bytes.fromhex(ASM(FETCH_CUSTOM if custom else FETCH, 0x4000).decode())
+        assert len(code) < size
+        code = code.ljust(size - 1, b"\0") + bytes((FORMAT,))
+        for n in range(page, end):
+            rom.banks[first + n][:] = bytes(0x4000)
         for room, own in sorted(self.items()):
-            if at == 0x4000 or at + len(own.export(at)[0]) > 0x8000:
+            if at == 0x4000 or at + len(own.export(at, custom)[0]) > 0x8000:
                 if at != 0x4000:
                     page += 1
-                assert page < OWN_PAGES_END, "too many rooms"
-                rom.banks[page][:len(code)] = code
-                at = 0x4000 + FETCH_SIZE
-            data, record = own.export(at)
-            rom.banks[page][at - 0x4000:at - 0x4000 + len(data)] = data
+                assert page < end, "too many rooms"
+                rom.banks[first + page][:len(code)] = code
+                at = 0x4000 + size
+            data, record = own.export(at, custom)
+            rom.banks[first + page][at - 0x4000:at - 0x4000 + len(data)] = data
             bank[DIRECTORY - 0x4000 + (room - FIRST) * 3:DIRECTORY - 0x4000 + (room - FIRST) * 3 + 3] = bytes((page, at + record & 0xFF, at + record >> 8))
             at += len(data)
 
@@ -256,6 +265,7 @@ def setConstants(doors):
     import patches.roomrules
     assembler.const("OWN_ROOMS", 1 if any(room >= FIRST for layout in (doors.layouts.values() if doors else ()) for room in layout) else 0)
     assembler.const("ROOM_RULES", 1 if patches.roomrules.wanted() else 0)
+    assembler.const("CUSTOM", 1 if custombanks.wanted() else 0)
     assembler.const("BIG_ROOMS", 1 if patches.roomrules.wanted(big=True) else 0)
     assembler.const("CAMERA_ROOMS", 1 if cameraWanted() else 0)
 
@@ -294,8 +304,11 @@ CAMERA_NOW  := $%04X            ; the big room Link is in with the free camera (
 R_BANK      := $%04X            ; the bank of this room's rules
 R_ENTITIES  := $%04X            ; where the address of the entities is that List found
 R_STAY      := $%04X            ; $A5: he left a screen of a big room just now
+OBJECTS     := $%04X
+ENTER       := $%04X            ; patches/custombanks.py
+LEAVE       := $%04X
 """ % (OWN_MAPS, HRAM, HRAM + 1, HRAM + 2, HRAM + 3, DIRECTORY, OWNERS, STATUS, STATUS_SAVED, SIGN, KEPT, CLEARED,
-       RECORD, RECORD + 1, RECORD + 2, RECORD + 3, RECORD + 4, RECORD + CHEST, RECORD + 11, RECORD + 12, RECORD + 14, RECORD + 16, banks.ROOM_RULES, CAMERA, 0xBF5F, 0xBF96, 0xBF66)
+       RECORD, RECORD + 1, RECORD + 2, RECORD + 3, RECORD + 4, RECORD + CHEST, RECORD + 11, RECORD + 12, RECORD + 14, RECORD + 16, banks.ROOM_RULES, CAMERA, 0xBF5F, 0xBF96, 0xBF66, OBJECTS, custombanks.ENTER, custombanks.LEAVE)
 
 # At the start of each page. de: a room's record -> RECORD, de: where the address of its objects is
 FETCH = """
@@ -317,6 +330,39 @@ two:
     jr   nz, two
     ret
 """ % (RECORD, RECORD + 16)
+FETCH_CUSTOM = """
+    ld   hl, $%04X
+    ld   d, $0B
+one:
+    ld   a, [bc]
+    inc  bc
+    ld   [hl+], a
+    dec  d
+    jr   nz, one
+    ld   d, a
+    ld   hl, $%04X
+two:
+    ld   a, [bc]
+    inc  bc
+    ld   [hl+], a
+    dec  d
+    jr   nz, two
+    ld   a, [bc]
+    inc  bc
+    ld   d, a
+    ld   hl, $%04X
+    ld   a, $%02X
+    ld   [hl+], a
+    ld   a, $%02X
+    ld   [hl+], a
+three:
+    ld   a, [bc]
+    inc  bc
+    ld   [hl+], a
+    dec  d
+    jr   nz, three
+    ret
+""" % (RECORD, RECORD + 16, OBJECTS, OBJECTS + 2 & 0xFF, OBJECTS + 2 >> 8)
 
 # Part of patches/crossed.py CODE_ASM. The table there jumps to these
 CODE_ASM = """
@@ -347,7 +393,11 @@ Enter:
     ld   e, a
     ld   d, [hl]
     call $27D0                  ; EnableSRAM (the game turns it off in each frame)
+#IF CUSTOM
+    ld   a, BANK_SELF           ; (the objects are in the save memory: any bank does)
+#ELSE
     ld   a, b
+#ENDIF
     ld   [REC_BANK], a
 #IF CAMERA_ROOMS
     push bc
@@ -359,10 +409,17 @@ Enter:
 #ENDIF
     call .fetch
     ld   hl, REC_OBJECTS
+#IF CUSTOM
+    ld   a, LOW(OBJECTS)
+    ld   [hl+], a
+    ld   a, HIGH(OBJECTS)
+    ld   [hl+], a
+#ELSE
     ld   a, e
     ld   [hl+], a
     ld   a, d
     ld   [hl+], a
+#ENDIF
     ld   a, LOW(REC_ENTITIES)   ; (REC_LIST)
     ld   [hl+], a
     ld   [hl], HIGH(REC_ENTITIES)
@@ -375,11 +432,23 @@ Enter:
     ld   [KEPT], a
     ret
 .fetch:
+#IF CUSTOM
+    ld   a, BANK_SELF           ; patches/custombanks.py
+    push af
+    ld   hl, LEAVE
+    push hl
+    ld   a, b
+    ld   b, d
+    ld   c, e
+    ld   de, $4000
+    jp   ENTER
+#ELSE
     ld   a, BANK_SELF
     push af
     ld   hl, $4000
     ld   a, b
     jp   $3FF5
+#ENDIF
 
 #IF CAMERA_ROOMS
 ; Link goes to hOwnMap, hOwnRoom (0: a room of the game): the slots of a big room with the free camera
@@ -760,9 +829,11 @@ Entities:
 .list:
     ld   a, BANK_SELF
     push af
-    ld   hl, $4012              ; patches/roomrules.py List
+    ld   hl, LEAVE
+    push hl
+    ld   de, $4012              ; patches/roomrules.py List
     ld   a, [R_BANK]
-    jp   $3FF5
+    jp   ENTER
 .mine:
 #ENDIF
 #IF ROOM_RULES
@@ -917,8 +988,10 @@ def addHooks(rom, bank, objects, entities, tileset, sheets, save_rooms):
     from patches.crossed import _stub
     call = lambda address: "ld a, $%02X\nld [$2100], a\ncall $%04X\n" % (bank, address)
     rom.patch(0x00, 0x31A6, 0x31BF, ASM(call(objects) + "ldh [$FFE8], a\nld [$2100], a\njr $6F"), fill_nop=True)  # (hRoomBank. To 00:3224)
-    rom.patch(0x00, 0x3850, 0x3868, ASM(call(entities) + "ld a, $16\nld [$2100], a"), fill_nop=True)
+    rom.patch(0x00, 0x3850, 0x3868, ASM(call(entities) + "ld a, $16\nld [$2100], a" + ("\njr $%02X" % (0x3868 - custombanks.LEAVE) if custombanks.wanted() else "")), fill_nop=True)
     rom.patch(0x00, 0x0D29, 0x0D45, ASM(call(tileset) + "ld a, $20\nld [$2100], a"), fill_nop=True)
+    if custombanks.wanted():
+        custombanks.addHelpers(rom)
     _stub(rom, 0x00, STUB_0, "add hl, de\n" + call(sheets) + "ld a, $20\nld [$2100], a\nret")
     rom.patch(0x00, 0x0DFD, ASM("add hl, de\nld d, $00\nld bc, $C193"), ASM("call $%04X" % STUB_0), fill_nop=True)
     if not any(rom.banks[0x01][0x1E0C:0x1E0F]):  # (the 5 hit challenge: the game saves nothing but deaths)
