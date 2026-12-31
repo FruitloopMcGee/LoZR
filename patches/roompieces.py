@@ -488,7 +488,13 @@ Cart:
     ld   d, a
     ld   a, $01                 ; hLinkInteractiveMotionBlocked, and he is above the ground: no pit takes him
     ldh  [$FFA1], a
-    ld   [$C146], a             ; wIsLinkInTheAir
+    ld   a, d                   ; wIsLinkInTheAir: he jumps, or stands there
+    cp   $02
+    ld   a, $01
+    jr   nz, .jumps
+    xor  a
+.jumps:
+    ld   [$C146], a
     xor  a
     ldh  [$FF9A], a             ; hLinkSpeedX, Y, his speed up
     ldh  [$FF9B], a
