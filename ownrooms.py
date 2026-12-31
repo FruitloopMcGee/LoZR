@@ -183,7 +183,7 @@ def lacking(codes, settings):
         ways = _lacks(code, off) if works(code) else ()
         if ways:
             what = " or ".join(" and ".join("the " + _NAMES[item] for item in sorted(way)) for way in ways)
-            found.append("Your room %s needs %s. Turn that item on, or leave the room out" % (roomdraw.read(code).name.title(), what))
+            found.append("Your room %s needs %s. Turn %s on, or leave the room out" % (roomdraw.read(code).name.title(), what, "one of them" if len(ways) > 1 else "that item" if len(ways[0]) == 1 else "them"))
     return found
 
 

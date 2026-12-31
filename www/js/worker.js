@@ -106,6 +106,9 @@ self.onmessage = async (event) => {
         var ext = ".gbc";
         self.postMessage({type: "done", id: event.data.id, success: true, seed: seed, seedName: seedName, romFilename: "LADXR_" + seed + ext, rom: pyodide.FS.readFile("/output.gbc"), spoiler: pyodide.FS.readFile("/spoiler.txt", {"encoding": "utf8"})});
     } catch (error) {
-        self.postMessage({type: "done", id: event.data.id, success: false, message: stdout + "\n" + error.message});
+        // (it stopped by itself and said why: main.py)
+        const why = [].concat(stdout).map(String).filter((line) => !line.startsWith("Short settings string"));
+        const message = /SystemExit[^\n]*\s*$/.test(error.message) && why.length ? why[why.length - 1] : stdout + "\n" + error.message;
+        self.postMessage({type: "done", id: event.data.id, success: false, message: message});
     }
 };

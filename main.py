@@ -174,7 +174,7 @@ def main(mainargs: Optional[List[str]] = None) -> None:
                 print("This plan can't be made with these settings: %s" % e)
                 sys.exit(1)
             if isinstance(e, ChoiceError):
-                print(e)
+                print("%s." % e)
                 sys.exit(1)
             if retry_count > 100:
                 print("Randomization keeps failing, abort!")

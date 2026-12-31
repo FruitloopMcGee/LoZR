@@ -25,7 +25,7 @@ SWIM = 0x4F6D                                   # bank 2: in LinkMotionSwimmingH
 CODE_ASM = """
 BANK_SELF   := $%(bank)02X
 N_RIDE      := $%(state)04X     ; 1: he is on the raft, 2: he left it to dive
-N_PLATFORM  := N_RIDE + 1       ; the cell of the cane's platform, 0: there is none (patches/roompieces.py)
+N_PLATFORM  := N_RIDE + 1       ; the cell of the cane's platform + 1, 0: there is none (patches/roompieces.py)
 N_HIT       := N_RIDE + 2       ; a shot of its block hit this cell (+ 1), 0: none (patches/roompieces.py, patches/roomrules.py)
 N_ICE       := N_RIDE + 3       ; not 0: Link swings the Ice Rod
 OBJECTS     := $D711            ; wRoomObjects: rows are 16 apart
@@ -39,7 +39,7 @@ A_ICE_SHOT  := $02
 A_FROZEN    := $03              ; the ice around an enemy
 A_SHOT      := $04              ; what the block bursts into
 A_RAFT      := $05
-CELL        := $C2B0            ; (tables of the game for its entities) the cell where it stands (y, x: a digit each), 0: nowhere. A shot: what it hit, + 1
+CELL        := $C2B0            ; (tables of the game for its entities) the cell where it stands (y, x: a digit each) + 1, 0: nowhere. A shot: what it hit
 UNDER       := $C2C0            ; what is under it
 ENEMY       := $C2D0            ; who is in the ice
 WAY         := $C380            ; as hLinkDirection: right, left, up, down
@@ -100,6 +100,30 @@ Give:
 
 ; ---- In each frame of the world, once all is drawn (patches/bank3e.asm/multiworld.asm)
 Frame:
+#IF FREE_CAMERA
+    ; (what is still there of ours in another room goes)
+    ld   bc, $000F
+    ldh  a, [$FFF6]             ; hMapRoom
+    ld   d, a
+.other:
+    ld   hl, $C3A0              ; wEntitiesTypeTable, wEntitiesRoomTable
+    add  hl, bc
+    ld   a, [hl]
+    cp   OURS
+    jr   nz, .mine
+    ld   hl, $C3E0
+    add  hl, bc
+    ld   a, [hl]
+    cp   d
+    jr   z, .mine
+    ld   hl, $C280
+    add  hl, bc
+    ld   [hl], b
+.mine:
+    dec  c
+    bit  7, c
+    jr   z, .other
+#ENDIF
 #IF ICE_ROD
     call Rod
 #ENDIF
@@ -329,6 +353,8 @@ Use:
     pop  de
 .block:
 #ENDIF
+    call Leaves                 ; (it would be gone at once)
+    jr   c, .cannot
     call Ahead
     call MayStand
     jr   nc, .cannot
@@ -347,8 +373,9 @@ Use:
 #IF ROOM_PIECES
 .platform:
     pop  hl                     ; (h: the old one's)
-    ld   a, h
-    cp   e
+    ld   a, e
+    inc  a
+    cp   h
     ret  z
     ld   d, A_PLATFORM
     call Make
@@ -386,6 +413,7 @@ Make:
     ld   hl, CELL
     add  hl, bc
     ld   [hl], e
+    inc  [hl]
     call Middle
     call Looks
     and  a
@@ -678,6 +706,7 @@ Enter:
     ld   hl, CELL
     add  hl, bc
     ld   [hl], e
+    inc  [hl]
     call Object
     ld   d, [hl]
     call Solid
@@ -702,6 +731,7 @@ Leave:
     ret  z
     push de
     ld   [hl], b
+    dec  a
     ld   e, a
     ld   hl, UNDER
     add  hl, bc
@@ -771,7 +801,7 @@ Leaves:
     ret  c
     ldh  a, [$FF99]
     sub  $0C
-    cp   $7F
+    cp   $79
     ccf
     ret
 
@@ -797,17 +827,18 @@ Block:
 .picture:
     db   $%(block)02X, $0A, $%(block)02X, $2A
 .elsewhere:
-    db   $%(elsewhere)02X, $0A, $%(elsewhere)02X, $2A
+    db   $%(elsewhere)02X, $02, $%(elsewhere)02X, $22
 
 Platform:
 #IF ROOM_PIECES
     ld   a, [N_PLATFORM]
     and  a
     jp   z, $3F8D
-    ld   e, a
     ld   hl, CELL
     add  hl, bc
-    ld   [hl], e
+    ld   [hl], a
+    dec  a
+    ld   e, a
     call Middle
     ld   a, [C_ON]
     and  a
@@ -845,6 +876,7 @@ Stands:
     ld   a, [hl]
     and  a
     ret  z
+    dec  a
     ld   e, a
     ; (a rule put something else there)
     call Solid
@@ -1182,6 +1214,8 @@ Freeze:
     and  $F0
     or   l
     ld   e, a                   ; the cell it is on: is there space for a block?
+    call Leaves
+    jr   c, .stays
     call Here
     cp   e
     jr   z, .stays
@@ -1250,7 +1284,7 @@ Frozen:
 .picture:
     db   $%(ice)02X, $0B, $%(ice)02X, $2B
 .elsewhere:
-    db   $%(elsewhere)02X, $0B, $%(elsewhere)02X, $2B
+    db   $%(elsewhere)02X, $03, $%(elsewhere)02X, $23
 #ENDIF
 
 #IF RAFT_ITEM
@@ -1410,6 +1444,11 @@ Colors:
     ld   hl, $5C14
     cp   2 * $11
     jr   c, .game
+    ldh  a, [$FF7A]             ; (their pictures are in the ROM: another core than LoZR's shows the Magic Rod)
+    cp   $01
+    ld   a, c
+    ld   hl, $5C14 + 2 * $07
+    ret  nz
     ld   hl, .new - 2 * $11
 .game:
     add  hl, bc
@@ -1427,6 +1466,11 @@ Upper:
     ld   hl, $5C36
     cp   6 * $11
     jr   c, .game
+    ldh  a, [$FF7A]
+    cp   $01
+    ld   a, c
+    ld   hl, $5C36 + 6 * $07
+    ret  nz
     ld   hl, .new - 6 * $11
 .game:
     add  hl, bc
@@ -1500,7 +1544,7 @@ def _addToGame(rom):
     code = bytes(jumps[:0x1E]) + rooster.to_bytes(2, "little") + use.to_bytes(2, "little") * 3 + bytes((0x3E, 0x4D, 0xCF, 0xC9)) + bytes(rom.banks[0][0x12C0:0x12CD])
     assert 0x129E + len(code) <= 0x12D8
     rom.banks[0][0x129E:0x12D8] = code.ljust(0x12D8 - 0x129E, b"\0")
-    # Their pictures in the inventory: the game's tables go on elsewhere. Another core than LoZR's shows the Magic Rod in blue and brown
+    # Their pictures in the inventory: the game's tables go on elsewhere
     icons, asm = pieceart.pool().icons, Assembler()
     colors = ["%d, %d" % ((ICON_COLORS[name] | 0x18,) * 2) for name in ("somaria", "icerod")]
     tiles = ["%d, $7F, $7F, %d, $7F, $7F" % (icons[name], icons[name] + 1) for name in ("somaria", "icerod")]

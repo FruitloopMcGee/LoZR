@@ -77,7 +77,7 @@ SOLID       := $%(solid)02X     ; (a page) how solid each object is
 POINTS      := $%(points)02X    ; the first of 4, each as the one before turned right
 STATION     := $%(station)02X
 CART        := $%(cart)02X
-N_PLATFORM  := $%(platform)04X  ; patches/newitems.py: the cell of the cane's platform, 0: none
+N_PLATFORM  := $%(platform)04X  ; patches/newitems.py: the cell of the cane's platform + 1, 0: none
 N_HIT       := $%(hit)04X       ; a shot of its block hit this cell (+ 1), 0: none did
 
     jp   Frame                  ; +0
@@ -525,6 +525,7 @@ Cart:
     ld   a, [N_PLATFORM]
     and  a
     jr   z, .noPlatform
+    dec  a
     ld   e, a
     ldh  a, [$FFA2]
     ld   b, a
@@ -870,6 +871,7 @@ Cart:
     and  a
     jr   z, .hopsOff
     ld   a, e                   ; (he stays on the platform)
+    inc  a
     ld   [N_PLATFORM], a
     xor  a
     ld   [C_ON], a

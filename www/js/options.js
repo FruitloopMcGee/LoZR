@@ -734,6 +734,36 @@ var options =
   "default": true
  },
  {
+  "key": "somaria",
+  "category": "Items",
+  "short_key": "_J",
+  "label": "Add the Cane of Somaria",
+  "description": "A new item. It makes a block in front of Link: push it, let it hold down a button. Used again, the block bursts into 4 shots that hurt enemies and hit switches. At an empty station of the rails it makes a platform that he rides on. No magic needed.",
+  "aesthetic": false,
+  "default": false,
+  "needs_core": true
+ },
+ {
+  "key": "icerod",
+  "category": "Items",
+  "short_key": "_R",
+  "label": "Add the Ice Rod",
+  "description": "A new item. It freezes enemies for a few seconds: push the ice, let it hold down a button. Bosses do not freeze. No magic needed.",
+  "aesthetic": false,
+  "default": false,
+  "needs_core": true
+ },
+ {
+  "key": "raft",
+  "category": "Items",
+  "short_key": "_Y",
+  "label": "Add the raft",
+  "description": "A new item. It carries Link over all deep water outside by itself, much faster than he swims. The Flippers are still needed to dive, and inside dungeons and caves.",
+  "aesthetic": false,
+  "default": false,
+  "needs_core": true
+ },
+ {
   "key": "boomerang",
   "category": "Items",
   "short_key": "Z",
