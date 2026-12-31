@@ -280,13 +280,33 @@ function customRoomsOn() {
     return typeof lozrPlan != "undefined" && !!e && !!e.value && !e.parentNode.parentNode.classList.contains("hidden");
 }
 
+// Under the setting: which rooms it uses, all or those of some lists (js/plandolists.js)
+function showRoomLists() {
+    var box = ID("roomsnote"), chosen = lozrPlan.chosen().map(function (list) { return list.id; }), rooms = lozrPlan.rooms().length, all = lozrPlan.stored("lozrRooms").length;
+    box.style.color = rooms ? "inherit" : "";
+    box.textContent = !all ? "You have no rooms yet. Draw some in the plando maker: World, Your rooms." : !rooms ? "There are no rooms in that." : (chosen.length ? "Uses " : "Uses all ") + rooms + (rooms == 1 ? " room" : " rooms") + (chosen.length ? " of yours." : ".");
+    if (!all || !lozrPlan.lists().length) return;
+    var row = document.createElement("div");
+    row.className = "roomlists";
+    [{id: "", name: "All rooms"}].concat(lozrPlan.lists()).forEach(function (list) {
+        var button = document.createElement("button"), on = list.id ? chosen.includes(list.id) : !chosen.length;
+        button.textContent = list.name;
+        button.className = "small" + (on ? " on" : "");
+        button.setAttribute("aria-pressed", on);
+        button.onclick = function () {
+            lozrPlan.choose(!list.id ? [] : on ? chosen.filter(function (id) { return id != list.id; }) : chosen.concat(list.id));
+            showRoomLists();
+        };
+        row.append(button);
+    });
+    box.append(row);
+}
+
 // Settings that need the LoZR core (the custom SameBoy) for their full effect (settings.py needs_core): a note under them
 function updateCoreNotes() {
     if (ID("roomsnote") && typeof lozrPlan != "undefined") {
-        var rooms = lozrPlan.rooms().length;
         ID("roomsnote").classList.toggle("hidden", !customRoomsOn());
-        ID("roomsnote").style.color = rooms ? "inherit" : "";
-        ID("roomsnote").textContent = rooms ? "You have " + rooms + (rooms == 1 ? " room." : " rooms.") : "You have no rooms yet. Draw some in the plando maker: World, Your rooms.";
+        showRoomLists();
     }
     if (typeof updatePreviews === "function") updatePreviews();
     for (var s of options) {
@@ -658,7 +678,7 @@ async function startRomGeneration()
         return;
     }
     if (customRoomsOn() && !planned && !lozrPlan.rooms().length) {
-        alert("Custom rooms is on, but you have no rooms yet. Draw some in the plando maker: World, Your rooms.");
+        alert(lozrPlan.stored("lozrRooms").length ? "Custom rooms is on, but the lists you chose have no rooms." : "Custom rooms is on, but you have no rooms yet. Draw some in the plando maker: World, Your rooms.");
         return;
     }
     ID("generatingdialog").checked = true;

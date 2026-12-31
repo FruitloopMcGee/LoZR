@@ -205,13 +205,6 @@ function thumbStyle(code, part) {
 }
 const waitKit = () => { askRoomKit(); return `<div class="wait"><p>Getting the pieces</p><progress></progress></div>`; };
 
-function roomsPage() {
-    let html = `<button class="back" data-back="1">&lsaquo; World</button><p class="here">Your rooms</p>`;
-    if (!R.kit) return html + waitKit();
-    const list = library();
-    html += `<p class="note">Draw rooms of your own and put them in the dungeons you build (Dungeon doors, Build this dungeon yourself). Or leave it to the seed: the setting Custom rooms mixes them in. They stay here for your next plans.</p><div class="mix"><button class="go" data-room8="new">Draw a room</button><button data-room8="paste">Add one from text</button></div>`;
-    return html + `<div class="kit big3">${list.map((x) => ownCard(`data-own="${x.id}"`, x.code)).join("")}</div>` + (list.length ? "" : `<p class="wait">No rooms yet.</p>`);
-}
 function toolButton(id, name, kind) {
     if (id[0] === "e") { kind = "e"; id = id.slice(1); }
     const on = R.tool === kind + id, sprite = kind ? `<i class="foe" style="background-position:${-R.enemy[id].n * 80 - 12}px -18px"></i>` :
@@ -541,14 +534,7 @@ function roomTap(d) {
     if (d.section === "rooms") { W.page = "rooms"; window.scrollTo(0, 0); return true; }
     if (d.own && W.page === "rooms") { const x = library().find((y) => y.id === d.own), room = roomFrom(x.code, x.raw); room.id = x.id; openRoom(room, "rooms"); return true; }
     if (d.room8 === "new") { openRoom(blankRoom(), W.page === "kit" ? "kit" : "rooms"); return true; }
-    if (d.room8 === "paste") { W.pick = ["paste"]; return true; }
-    if (d.room8 === "add") {
-        const room = roomFrom($("#roomtext").value);
-        if (!room) { W.wrong = "That is not a room."; return true; }
-        W.pick = null; R.room = room; keepRoom(); R.room = null;
-        return true;
-    }
-    if (d.room8 === "copytext") { const box = $("#roomtext"); box.select(); if (navigator.clipboard) navigator.clipboard.writeText(box.value).catch(() => document.execCommand("copy")); else document.execCommand("copy"); R.copied = true; return true; }
+    if (listTap(d)) return true;
     if (W.page !== "draw" || !r) return false;
     if (d.room8 === "done") { W.page = R.back; R.room = null; window.scrollTo(0, 0); return true; }
     if (d.pickdone) { R.pick = null; return true; }
@@ -569,9 +555,8 @@ function roomTap(d) {
         return true;
     }
     if (d.own8) { R.pick = null; if (d.own8 === "1") toRules(); else if (r.trigger === "R") r.trigger = r.shuts || r.appears ? "K" : null; if (before !== snapshot()) roomChanged(before); return true; }
-    if (d.room8 === "share") { R.copied = false; W.pick = ["share"]; return true; }
     if (d.room8 === "delete") { W.pick = ["drop"]; return true; }
-    if (d.room8 === "drop") { W.pick = null; keep(library().filter((x) => x.id !== r.id)); W.page = R.back; R.room = null; return true; }
+    if (d.room8 === "drop") { W.pick = null; keep(library().filter((x) => x.id !== r.id)); outOfLists(r.id); W.page = R.back; R.room = null; return true; }
     if (d.room8 === "twin") { const twin = roomFrom(codeOf(r), rawOf(r)); twin.name = (r.name + " 2").slice(0, 24); openRoom(twin, R.back); keepRoom(); return true; }
     if (d.room8 === "update") {
         const next = JSON.parse(JSON.stringify(world())), now = codeOf(r), old = placedOf(r.id);
@@ -601,6 +586,5 @@ function roomUndo() {
 }
 function roomSheet() {
     if (W.pick[0] === "drop") return `<p class="warning">It will be gone from your rooms. Plans that have it keep it.</p><div class="answers"><button data-close="1">Keep it</button><button class="go" data-room8="drop">Delete it</button></div>`;
-    if (W.pick[0] === "paste") return `<textarea id="roomtext" rows="5" placeholder="The room's text"></textarea>${W.wrong ? `<p class="wrongtext">${esc(W.wrong)}</p>` : ""}<div class="answers"><button data-close="1">Cancel</button><button class="go" data-room8="add">Add it</button></div>`;
-    return `<p class="warning">Send this text to someone. They add it under Your rooms.</p><textarea id="roomtext" rows="5" readonly>${esc(codeOf(R.room))}</textarea><div class="answers"><button data-close="1">Close</button><button class="go" data-room8="copytext">${R.copied ? "Copied" : "Copy it"}</button></div>`;
+    return listSheet();
 }

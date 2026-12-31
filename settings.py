@@ -317,7 +317,7 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
 [Random] Each dungeon has its own amount, from none to many.""",
                 visible_if=['crossdoors', 'contained', 'stairs']),
             Setting('customrooms', 'Entrances', '_U', 'Custom rooms (test)', options=[('', '', 'Off'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('random', 'a', 'Random')], default='',
-                description="""Puts rooms that you made into the dungeons. Make them in the plando maker: World, Your rooms. Rooms that don't work yet are left out. With a plan, you place them yourself.
+                description="""Puts rooms that you drew or got from others into the dungeons: all of them, or some of your lists. They are in the plando maker: World, Your rooms. Rooms that don't work yet are left out. With a plan, you place them yourself.
 [Rare] About one screen for each dungeon.
 [Common] About three screens for each dungeon.
 [Many] About eight screens for each dungeon. A room can come up to three times.

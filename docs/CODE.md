@@ -46,6 +46,7 @@ picked          bosses, pots...     which item    there are       where they fit
 | ... with the free camera (a check mark on the room, whatever the setting says) | the same, a `C` at the end of its text | `roomdraw.py`: blocks can go over the lines, no torch makes it dark | `patches/ownrooms.py` (`_cameras`: a number for each screen), `patches/freecamera.py`, `patches/roomrules.py` (`Watch`: what the screens around look like) |
 | Their own rules ("when Link does this, that happens") and the lever that starts a room over | `www/js/plandoroom.js` | `roomrules.py`: plays the room to find out what Link needs | `patches/roomrules.py` |
 | The player's rooms in any seed (setting `customrooms`) | `ownrooms.py` (`mix`), `worldSetup.py` (`_mixRooms`). The rooms: `main.py --rooms`, from `www/js/plan.js` | as above | as above |
+| Lists of rooms; rooms from and for others (text, file, zip) | `www/js/plandolists.js`, `www/js/zip.js`; which lists a seed uses: `lozrPlan.chosen` in `www/js/plan.js`, `showRoomLists` in `www/js/ui.js` | - | - |
 | Where all of that is: 2 MB more, only in a seed with such rooms | - | - | `patches/custombanks.py` |
 | New stairs | `crossed.py` | `logic/crossed.py` | `patches/stairs.py` |
 | Slides between different rooms | - | - | `patches/slide.py`, `slidecolors.py` |

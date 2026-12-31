@@ -165,7 +165,7 @@ function doorPage() {
 function worldSheet() {
     const c = D.choices, find = S.find.trim().toLowerCase(), [name, id] = W.pick;
     if (name === "save") return `<button class="any" data-save="open"><b>Plan</b><br>A text file. You can open it here again.</button><button class="any" data-save="secret"${S.state && S.state.refuse ? " disabled" : ""}><b>Secret plan</b><br>For a friend. They can make the seed with it, but the app does not show them what is where.</button>`;
-    if (["paste", "share", "drop"].includes(name)) return roomSheet();
+    if (name === "drop" || LIST_SHEETS[name]) return roomSheet();
     if (name === "fill") return `<p class="warning">The maker goes on from the rooms you placed. Undo and try again if you don't like it.</p>` + [[18, "Small", "about 18 rooms"], [32, "Medium", "about 32 rooms"], [50, "Big", "about 50 rooms"]].map(([size, text, about]) => `<button class="any" data-fill="${size}"><b>${text}</b>, ${about}</button>`).join("");
     if (name === "add") {
         const list = D.items.filter((item) => !inSeed(item) && (!find || item.name.toLowerCase().includes(find)));
@@ -199,8 +199,7 @@ function worldSheet() {
 function worldTitle() {
     const [name, id] = W.pick, c = D.choices;
     if (name === "save") return ["Save", ""];
-    if (name === "paste") return ["Add a room", "From someone's text"];
-    if (name === "share") return ["Share this room", ""];
+    if (LIST_SHEETS[name]) return LIST_SHEETS[name];
     if (name === "drop") return ["Delete this room?", ""];
     if (name === "fill") return ["Fill in the rest", ""];
     if (name === "add") return ["Add an item", "It takes the place of some junk"];

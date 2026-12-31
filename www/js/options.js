@@ -1504,7 +1504,7 @@ var options =
   "category": "Entrances",
   "short_key": "_U",
   "label": "Custom rooms (test)",
-  "description": "Puts rooms that you made into the dungeons. Make them in the plando maker: World, Your rooms. Rooms that don't work yet are left out. With a plan, you place them yourself.\n[Rare] About one screen for each dungeon.\n[Common] About three screens for each dungeon.\n[Many] About eight screens for each dungeon. A room can come up to three times.\n[Random] Each seed picks one of these.",
+  "description": "Puts rooms that you drew or got from others into the dungeons: all of them, or some of your lists. They are in the plando maker: World, Your rooms. Rooms that don't work yet are left out. With a plan, you place them yourself.\n[Rare] About one screen for each dungeon.\n[Common] About three screens for each dungeon.\n[Many] About eight screens for each dungeon. A room can come up to three times.\n[Random] Each seed picks one of these.",
   "aesthetic": false,
   "default": "",
   "options": [

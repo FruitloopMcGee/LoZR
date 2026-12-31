@@ -114,6 +114,20 @@ html.dark img.pixelart, html.dark canvas {
 html.dark .corenote {
     color: #ff6b6b;
 }
+.roomlists {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 4px 0;
+}
+.roomlists button {
+    margin: 0;
+    font-size: 1em;
+}
+.roomlists button.on {
+    background: #1e88e5;
+    color: #fff;
+}
 .preview {
     padding: 0 6px 6px;
     font-size: 0.8em;

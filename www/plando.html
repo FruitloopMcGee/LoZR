@@ -13,6 +13,7 @@
 <header>
     <div class="title"><h1>Plando maker</h1><button id="undo" disabled>Undo</button><label for="planfile" role="button" tabindex="0">Load</label><button id="save">Save</button><a href="index.html" id="back">Settings</a></div>
     <input type="file" id="planfile" accept=".txt" hidden>
+    <input type="file" id="roomfile" accept=".txt,.zip" hidden>
     <p class="sub">Pick what is where. The randomizer fills in the rest.</p>
     <div class="tabs"><button data-tab="places">Places</button><button data-tab="map">Map</button><button data-tab="items">Items</button><button data-tab="world">World</button></div>
 </header>
@@ -26,6 +27,8 @@
 <script src="js/plandoworld.js"></script>
 <script src="js/plandobuild.js"></script>
 <script src="js/plandoroom.js"></script>
+<script src="js/zip.js"></script>
+<script src="js/plandolists.js"></script>
 <script src="js/plando.js"></script>
 </body>
 </html>

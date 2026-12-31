@@ -682,7 +682,7 @@ public class MainActivity extends Activity {
                 send.setType("text/plain");
                 send.putExtra(Intent.EXTRA_TEXT, text);
                 try {
-                    startActivity(Intent.createChooser(send, "Share settings"));
+                    startActivity(Intent.createChooser(send, "Share"));
                 } catch (ActivityNotFoundException e) {
                     Toast.makeText(MainActivity.this, "No app to share with", Toast.LENGTH_SHORT).show();
                 }

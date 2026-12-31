@@ -22,9 +22,20 @@ var lozrPlan = {
             return sum + (name == "rooms" ? new Set(keys.map(function (key) { return key.slice(0, 2); })).size : keys.length);
         }, 0);
     },
-    // The rooms that he drew (js/plandoroom.js), for the setting customrooms: one in each line
+    stored: function (key) {
+        try { var list = JSON.parse(localStorage.getItem(key)); return Array.isArray(list) ? list : []; } catch (e) { return []; }
+    },
+    // His lists of rooms (js/plandolists.js), and which of them the setting customrooms uses (their ids; none: all rooms)
+    lists: function () { return lozrPlan.stored("lozrRoomLists"); },
+    chosen: function () {
+        var some = lozrPlan.stored("lozrRoomMix");
+        return lozrPlan.lists().filter(function (list) { return some.includes(list.id); });
+    },
+    choose: function (ids) { try { localStorage.setItem("lozrRoomMix", JSON.stringify(ids)); } catch (e) {} },
+    // The rooms that he drew or got (js/plandoroom.js), for that setting
     rooms: function () {
-        try { return (JSON.parse(localStorage.getItem("lozrRooms")) || []).map(function (room) { return room.code; }).filter(Boolean); } catch (e) { return []; }
+        var some = lozrPlan.chosen(), ids = new Set([].concat.apply([], some.map(function (list) { return list.rooms; })));
+        return lozrPlan.stored("lozrRooms").filter(function (room) { return room.code && (!some.length || ids.has(room.id)); }).map(function (room) { return room.code; });
     },
     size: function (plan) { return lozrPlan.count(plan) + lozrPlan.choices(plan); },
     // The plan as a file (plan.py). names: {place: its name}, for whoever reads it

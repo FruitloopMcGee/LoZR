@@ -174,7 +174,7 @@ def mix(rnd, amount, dungeons):
     screens, most = MIX[amount]
     codes = [code for code in dict.fromkeys(saved) if works(code)]
     if not codes:
-        raise ChoiceError("Custom rooms: " + ("none of your saved rooms works yet" if saved else "you have no saved rooms"))
+        raise ChoiceError("Custom rooms: " + ("none of the rooms works yet" if saved else "there are no rooms"))
     drawn = {"R%d" % (n + 1): code for n, code in enumerate(rnd.sample(codes, min(len(codes), MOST_SAVED)))}
     left, wanted, cameras, picks = screens * dungeons, [], 0, []
     for again in range(most):  # (each once before one comes again)
