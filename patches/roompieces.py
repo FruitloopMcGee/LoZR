@@ -499,6 +499,20 @@ Cart:
     ldh  [$FF9A], a             ; hLinkSpeedX, Y, his speed up
     ldh  [$FF9B], a
     ldh  [$FFA3], a
+    ld   a, [C_WAY]             ; he looks where he goes
+    ldh  [$FF9E], a             ; hLinkDirection, hLinkAnimationState
+    ld   hl, .looks
+    add  a, l
+    ld   l, a
+    jr   nc, .page6
+    inc  h
+.page6:
+    ld   a, d
+    cp   $02
+    ld   a, [hl]
+    jr   nz, .hops
+    ldh  [$FF9D], a
+.hops:
     ld   a, [C_WAY]
     ld   hl, .moves
     add  a, a
@@ -521,7 +535,7 @@ Cart:
     ld   e, a
     ld   a, d
     cp   $02
-    ld   a, $08                 ; (he stands in it)
+    ld   a, $06                 ; (he stands in it)
     jr   z, .high
     ld   a, e                   ; (up fast as he hops in, down fast as he hops off)
     srl  a
@@ -664,10 +678,12 @@ Cart:
     ld   a, [hl]
     sub  $01
     ret
+.looks:
+    db   $0A, $06, $04, $00
 .moves:
     db   $02, $00, $FE, $00, $00, $FE, $00, $02
 .arc:
-    db   $00, $04, $08, $0B, $0C, $0C, $0B, $0A
+    db   $00, $04, $08, $0B, $0C, $0C, $0A, $08
 
 ; a: an object, e: a cell -> it is there, on the screen, too (as patches/roomrules.py Put)
 Put:
@@ -809,7 +825,7 @@ def addColors(rom):
         info = RoomInfo(rom, ownrooms.SLOTS[2 if map_nr >= 6 else 1][0], map_nr, False)
         attributes, start = rom.banks[info.attribute_bank], info.attribute_addr & 0x3FFF
         for number, those in pieceart.pool().objects.items():
-            like = pieceart.LIKE.get(number, pieceart.OTHERS_LIKE)
+            like = pieceart.LIKE.get(number, pieceart.OTHERS_LIKE) if number != roomdraw.CART or map_nr not in pieceart.STONE_CARTS else pieceart.OTHERS_LIKE
             mark = bossdoors.MARK if number in (*roomdraw.BEAMS, *roomdraw.PIT_BEAMS) else 0
             attributes[start + number * 4:start + number * 4 + 4] = bytes(attributes[start + like * 4 + n] & 0x07 | flip | bossdoors.VRAM1 | mark for n, (_, flip) in enumerate(those))
 

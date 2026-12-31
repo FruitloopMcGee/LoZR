@@ -200,6 +200,7 @@ SUN_LIT     := $%02X
 PIECES_BANK := $%02X            ; patches/roompieces.py
 CART_ON     := $%04X
 CART_TILE   := $%02X
+CART_FRONT  := $%02X
 TARGETS     := $FC
 SOLID       := $%04X
 STEP        := $%02X
@@ -235,7 +236,7 @@ OBJECTS     := $D711            ; wRoomObjects: rows are 16 apart
 ; A rule: 0 its length, 1 WHEN, 2 the bits of the rules it waits for, 3 where in it is what it does, 4 within how many seconds, 5 how many cells,
 ; 6 the cells (y, x: a digit each), for G also what is there at first. Then what it does: 1 D, 2 C, 3 L, 4 F (tile, how many, cells), 5 E,
 ; 6 Y (how many, each cell and what is under it), 7 M (the text's address), 8 R, 0: the end
-""" % (BANK, ICE_ITEMS, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, BANK, custombanks.ENTER, custombanks.LEAVE, custombanks.OUT, custombanks.BACK, ownrooms.CAMERA, CAMERA_OF, CAMERA_LISTS, ownrooms.FIRST_WORLD, ownrooms.HRAM + 2, ownrooms.CLEARED, roomdraw.MIRRORS[0], roomdraw.SUN_LIT, banks.ROOM_PIECES, roompieces.STATE + 12, pieceart.pool().sprites["cart"], SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
+""" % (BANK, ICE_ITEMS, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, BANK, custombanks.ENTER, custombanks.LEAVE, custombanks.OUT, custombanks.BACK, ownrooms.CAMERA, CAMERA_OF, CAMERA_LISTS, ownrooms.FIRST_WORLD, ownrooms.HRAM + 2, ownrooms.CLEARED, roomdraw.MIRRORS[0], roomdraw.SUN_LIT, banks.ROOM_PIECES, roompieces.STATE + 12, pieceart.pool().sprites["cart"], pieceart.pool().sprites["front"], SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
        roomdraw.PAD, roomdraw.PAD_LIT, roomdraw.ICE, roomdraw.SWITCH, roomdraw.SWITCHED, roomdraw.STONE, roomdraw.RAFT,
        roomdraw.GEM, roomdraw.ICE_GEM, roomdraw.HIDDEN_FLOOR, roomdraw.HIDDEN_PIT, roomdraw.HANDLE, SOLVED, ownrooms.STATUS >> 8,
        roomdraw.BLOCK, roomdraw.PUSH_BLOCK, roomdraw.LIT, roomdraw.FLOOR, roomdraw.CHEST, roomdraw.BUTTON, roomdraw.PRESSED, roomdraw.PULLED) + """
@@ -1703,7 +1704,36 @@ RidesCart:
     ldh  [$FFEC], a
     push bc
     ld   de, .cart
+    ldh  a, [$FFF7]             ; (the first dungeon has no sprite palette for wood)
+    and  a
+    jr   nz, .wood
+    ld   de, .stone
+.wood:
+    ld   a, [$C3C0]             ; wOAMNextAvailableSlot
+    push af
     call $3BC0                  ; RenderActiveEntitySpritesPair
+    pop  af
+    ; its front once more, before Link: the two sprites that come first are his sword's
+    ld   e, a
+    ld   d, $00
+    ld   hl, $C030              ; wDynamicOAMBuffer
+    add  hl, de
+    ld   de, $C000
+    ld   c, $08
+.front:
+    ld   a, [hl+]
+    ld   b, a
+    ld   a, c
+    and  $03
+    cp   $02                    ; (the tile)
+    ld   a, b
+    jr   nz, .same
+    add  a, CART_FRONT - CART_TILE
+.same:
+    ld   [de], a
+    inc  e
+    dec  c
+    jr   nz, .front
     pop  bc
     pop  af
     ldh  [$FFEC], a
@@ -1711,7 +1741,9 @@ RidesCart:
     ldh  [$FFEE], a
     ret
 .cart:
-    db   CART_TILE, $0A, CART_TILE, $2A
+    db   CART_TILE, $0E, CART_TILE, $2E
+.stone:
+    db   CART_TILE, $0F, CART_TILE, $2F
 #ENDIF
 
 ; ---- Handles in the wall (the game's own): pulled far enough?

@@ -18,17 +18,15 @@ LAMP_DOWN = """
 SUN_ART = """
     33333333 32222222 32222222 32220222 32222022 32222211 32222110 32202100
 """
+# One cart: as it stands there (. is black then), as a sprite (. is nothing), and its front once more, which is drawn before Link
 CART_ART = """
-    33333333 33333333 33222222 32111111 31333333 31322222 31322222 31333333
-    32111111 32212221 32212221 32212221 33222222 33333333 33310333 33331333
+    ........ ..333333 .3311111 .3133333 31333333 31322222 31322222 33111111
+    31111111 33333333 32212222 32212222 32212222 33333333 .3113333 ..33....
 """
+CART_FRONT = 7                                   # the row it starts at
 
 
 # (as sprites: 0 is nothing)
-CART_SPRITE = """
-    00000000 00000000 00000000 00000000 00000000 00000000 03333333 31111111
-    32222222 33333333 32232222 32232222 32232222 33333333 03113311 00330033
-"""
 PLATFORM_SPRITE = """
     00333333 03111111 31133333 31322222 31322111 31321122 31321222 31321221
     31321222 31321122 31322111 31322222 31133333 03111111 00333333 00000000
@@ -122,13 +120,14 @@ def pictures():
     curves = {"ES": curve, "SW": flipX(curve), "EN": flipY(curve), "NW": flipY(flipX(curve))}
     found.update({roomdraw.TRACKS["EW"]: level, roomdraw.TRACKS["NS"]: turned(level), **{roomdraw.TRACKS[ends]: rows for ends, rows in curves.items()},
                   **{roomdraw.POINTS[ends]: rows for ends, rows in curves.items()},
-                  roomdraw.STATION: _draw(_station), roomdraw.CART: _halves(CART_ART)})
+                  roomdraw.STATION: _draw(_station), roomdraw.CART: _halves(CART_ART.replace(".", "3"))})
     return found
 
 
 # {object: the one of the game with the same colors}
 LIKE = {**dict.fromkeys(roomdraw.BEAMS, roomdraw.FLOOR), roomdraw.SUN_LIT: 0xAA, **dict.fromkeys(roomdraw.POINTS.values(), 0xAA), roomdraw.CART: 0xAA}
 OTHERS_LIKE = 0xA7
+STONE_CARTS = {0}                               # in these dungeons (by map) no sprite can have the colors of wood
 
 
 def overFloor(picture, floor):
@@ -153,7 +152,8 @@ class Pool:
         # Last, as sprites (8x16, from an even number on): the left half of the cart and of the cane's platform
         self.tiles += [["3" * 8] * 8] * (len(self.tiles) % 2)
         self.sprites = {}
-        for name, rows in (("cart", _halves(CART_SPRITE)), ("platform", _halves(PLATFORM_SPRITE))):
+        cart = _halves(CART_ART.replace(".", "0"))
+        for name, rows in (("cart", cart), ("front", ["0" * 16] * CART_FRONT + cart[CART_FRONT:]), ("platform", _halves(PLATFORM_SPRITE))):
             self.sprites[name] = FIRST_TILE + len(self.tiles)
             self.tiles += [[row[:8] for row in rows[y:y + 8]] for y in (0, 8)]
         assert len(self.tiles) <= 64
