@@ -237,7 +237,7 @@ def _draw(rom, room, drawing, part):
     re.objects = [Object(n % 10, n // 10, tile) for n, tile in enumerate(tiles) if tile != walls[n]]
     doors_patch._shorten(re)
     re.entities = [(cell % 10, cell // 10, enemy) for enemy, cell in part.enemies]
-    if any(tile in (roomdraw.GEM, roomdraw.ICE_GEM) for tile in part.tiles):
+    if any(tile in roomdraw.DRAWN for tile in part.tiles):
         re.entities.append((0, 0, roomdraw.GEM_DRAWER))
     re.store(rom)
     for side, at in part.exits.items():
@@ -263,8 +263,10 @@ def follow(rom):
 def setConstants(doors):
     import assembler
     import patches.roomrules
+    import patches.roompieces
     assembler.const("OWN_ROOMS", 1 if any(room >= FIRST for layout in (doors.layouts.values() if doors else ()) for room in layout) else 0)
     assembler.const("ROOM_RULES", 1 if patches.roomrules.wanted() else 0)
+    assembler.const("ROOM_PIECES", 1 if patches.roompieces.wanted() else 0)
     assembler.const("CUSTOM", 1 if custombanks.wanted() else 0)
     assembler.const("BIG_ROOMS", 1 if patches.roomrules.wanted(big=True) else 0)
     assembler.const("CAMERA_ROOMS", 1 if cameraWanted() else 0)

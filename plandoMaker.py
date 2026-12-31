@@ -388,7 +388,7 @@ def _kit():
 
 
 TILE_ORDER = (*range(0x21, 0x2D), 0x03, *range(0x35, 0x3D), 0x43, 0x44, 0x8C, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0F, 0xDF, 0x01, 0xAE, 0xAF, 0xB0, 0x0E, 0x1B, 0x06, 0xD4, 0xCF, 0xD0,
-              0xD1, 0xD2, 0x20, 0xA6, 0xA7, 0xA9, 0x4F, 0xC0, 0xAB, 0xAC, 0xA0, 0x02, 0x55, 0xC3, 0xEB, 0xED, 0xEF, 0xF1, 0xF2, 0xF4, *range(0xF6, 0xFF), 0xD5, 0xD6, 0x66, 0xD8)  # what the room builder shows: roomdraw.TILES, and exits
+              0xD1, 0xD2, 0x20, 0xA6, 0xA7, 0xA9, 0x4F, 0xC0, 0xAB, 0xAC, 0xA0, 0x02, 0x55, 0xC3, 0xEB, 0xED, 0xEF, 0xF1, 0xF2, 0xF4, *range(0xF6, 0xFF), 0xD5, 0xD6, 0x66, 0xD8, 0x99, 0x90, 0xC5, 0xC6, 0x86, 0x87, 0xCE, 0x5F, 0x52, 0x58, 0x7D, 0x7F, 0x05, 0x4E, 0xCD, 0xD3, *range(0xE6, 0xEA), 0x7C, 0xEA)  # what the room builder shows: roomdraw.TILES, and exits
 ENEMY_BOX = 40  # its pictures: the enemy's cell starts at 12, 12
 
 
@@ -396,6 +396,7 @@ def roomKit():
     """What rooms can be drawn with, as JSON: a picture with a row for each look (1-8) and these tiles in it, 16x16 each, and one with the enemies"""
     import PIL.Image
     import roomdraw
+    import patches.roompieces
     import patches.roomrules
     import roomrules
     import trackerData
@@ -415,7 +416,7 @@ def roomKit():
             tiles = info.getTileset(roomdraw.ANIMATED.get(roomdraw.GROUPS.get(tile), 0x04))
             for part in range(4):
                 number = objects[tile * 4 + part]
-                export.drawSubtile(sheet, n * 16 + part % 2 * 8, (look - 1) * 16 + part // 2 * 8, tiles[number], attributes[tile * 4 + part], info.palette_addr)
+                export.drawSubtile(sheet, n * 16 + part % 2 * 8, (look - 1) * 16 + part // 2 * 8, patches.roompieces.tileAt(number, look - 1) if patches.roompieces.isPiece(tile) else tiles[number], attributes[tile * 4 + part], info.palette_addr)
             _drawOurs(sheet, n * 16, (look - 1) * 16, tile)
     enemies, pictures = [], PIL.Image.new("RGBA", (len(roomdraw.ENEMIES) * ENEMY_BOX, ENEMY_BOX))
     for n, (enemy, (name, requirement, sprites)) in enumerate(roomdraw.ENEMIES.items()):
@@ -431,13 +432,14 @@ def roomKit():
                         pictures.putpixel((n * ENEMY_BOX + x + 12 + column, y + 12 + row), (*palettes[attribute & 7][color], 255))
         enemies.append({"id": "%02X" % enemy, "name": name, "beat": requirement is not None, "sheets": {slot: sorted(values) for slot, values in roomdraw.spritesOf(enemy).items()}})
     return json.dumps({"tiles": ["%02X" % tile for tile in TILE_ORDER], "sheet": png(sheet), "enemies": enemies, "pictures": png(pictures), "box": ENEMY_BOX,
-                       "groups": {"%02X" % tile: group for tile, group in roomdraw.GROUPS.items()}, "looks": roomdraw.LOOKS, "most": roomdraw.MOST_ENEMIES, "rules": roomrules.MOST, "cells": roomrules.MOST_CELLS, "screens": roomdraw.MOST_SCREENS, "camera": True, "many": roomrules.MANY})
+                       "groups": {"%02X" % tile: group for tile, group in roomdraw.GROUPS.items()}, "looks": roomdraw.LOOKS, "most": roomdraw.MOST_ENEMIES, "rules": roomrules.MOST, "cells": roomrules.MOST_CELLS, "screens": roomdraw.MOST_SCREENS, "clear": sorted(roomdraw.SEEN_THROUGH), "camera": True, "many": roomrules.MANY})
 
 
 def _drawnPicture(part):
     """part: a screen of a drawn room (roomdraw.Screen)"""
     import doorrando
     import roomdraw
+    import patches.roompieces
     import patches.roomrules
     import PIL.Image
     from patches import doors
@@ -457,7 +459,8 @@ def _drawnPicture(part):
     image = PIL.Image.new("RGB", (160, 128))
     for n, tile in enumerate(tiles):
         for part in range(4):
-            export.drawSubtile(image, n % 10 * 16 + part % 2 * 8, n // 10 * 16 + part // 2 * 8, parts[objects[tile * 4 + part]], attributes[tile * 4 + part], info.palette_addr)
+            number = objects[tile * 4 + part]
+            export.drawSubtile(image, n % 10 * 16 + part % 2 * 8, n // 10 * 16 + part // 2 * 8, patches.roompieces.tileAt(number, drawing.look - 1) if patches.roompieces.isPiece(tile) else parts[number], attributes[tile * 4 + part], info.palette_addr)
         _drawOurs(image, n % 10 * 16, n // 10 * 16, tile)
     return image
 
@@ -479,10 +482,12 @@ def _drawOurs(image, x, y, tile):
 def _drawingRom():
     """The ROM with what only drawn rooms have (patches/roomrules.py)"""
     import patches.freecamera
+    import patches.roompieces
     import patches.roomrules
     rom = _rom(maker.rom_filename)
     patches.freecamera.expandRom(rom)
     patches.roomrules.addObjects(rom)
+    patches.roompieces.addArt(rom)
     return rom
 
 

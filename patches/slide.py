@@ -553,6 +553,9 @@ MapTiles:
     jr   nz, .floor
     ld   b, $35
 .floor:
+#IF ROOM_PIECES
+    call Beams
+#ENDIF
     push de
     ld   d, $91
     ld   e, 16
@@ -591,6 +594,43 @@ MapTiles:
     db   %(walls)s
 .items:
     db   %(items)s
+
+#IF ROOM_PIECES
+; The light on this floor (patches/roompieces.py). e: its map + 1
+Beams:
+    ldh  a, [$FF4F]         ; (the old room's: it stays)
+    rra
+    ret  c
+    ld   a, e
+    dec  a
+    cp   $08
+    ret  nc
+    push bc
+    push de
+    push hl
+    ld   bc, $00C0
+    ld   hl, $%(beams)04X
+    inc  a
+    jr   .map2
+.map:
+    add  hl, bc
+.map2:
+    dec  a
+    jr   nz, .map
+    ld   a, $01
+    ldh  [$FF4F], a
+    ld   d, $88
+    ld   bc, $%(beams_bank)02X00
+    ld   e, 12
+    call Copy
+    call Music
+    xor  a
+    ldh  [$FF4F], a
+    pop  hl
+    pop  de
+    pop  bc
+    ret
+#ENDIF
 
 ; Point the old room's cells to VRAM bank 1 and to their new palettes. If palettes change, the attributes wait
 ; in ROWS for the VBlank (Colors). FirstRow, RowCount: the visible rows
@@ -1242,7 +1282,8 @@ def addSlides(rom, maps, joints):
     pointers = lambda first, table: ", ".join("$%02X" % byte for byte in (first, *rom.banks[table[0]][table[1]:table[1] + 8]))
     color_rooms = rom.banks[COLOR_ROOMS[0]][COLOR_ROOMS[1]:COLOR_ROOMS[1] + 22 * 2]
     dungeons, ours = sorted(set(maps.values())), any(room >= ownrooms.FIRST for room in maps)
-    sources = {"rules_bank": banks.ROOM_RULES, "dma": DMA_ADDR, "classes": CLASSES, "joints": JOINTS, "bank": BANK, "code": CODE,
+    from patches import roompieces
+    sources = {"rules_bank": banks.ROOM_RULES, "beams": roompieces.FLOOR_ART, "beams_bank": roompieces.BANK, "dma": DMA_ADDR, "classes": CLASSES, "joints": JOINTS, "bank": BANK, "code": CODE,
                "own": OWN, "colors": COLORS, "color_rooms": ", ".join("$%02X" % byte for byte in color_rooms),
                "floors": pointers(COLOR_FLOOR, FLOORS), "walls": pointers(rom.banks[COLOR_WALLS[0]][COLOR_WALLS[1]], WALLS), "items": pointers(COLOR_ITEMS, ITEMS),
                **(OWN_JOINTS if ours else dict.fromkeys(OWN_JOINTS, "")),

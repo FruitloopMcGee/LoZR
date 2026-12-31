@@ -243,7 +243,7 @@ def indoorTiles(rom, map_id, objects):
     else:
         tilemap, bank, base = INDOOR_TILEMAP, indoorAttrBank(map_id), indoorAttrAddress(rom, map_id)
         from patches import roomrules
-        own = roomrules.tileList(rom) if any(roomrules.isOurs(obj) for obj in objects) else None
+        own = roomrules.tileList(rom, map_id < 8) if any(roomrules.isOurs(obj, map_id < 8) for obj in objects) else None
     tiles, attrs = bytearray(ROOM_W * ROOM_H), bytearray(ROOM_W * ROOM_H)
     for n, obj in enumerate(objects):
         x, y = (n % 10) * 2, (n // 10) * 2
@@ -5975,6 +5975,12 @@ EmitLive:
     ld   de, $%(color_tiles)04X   ; (the Color Dungeon's own)
     ld   a, $%(in_tiles_bank)02X
     jr   z, .tiles
+#IF ROOM_PIECES
+    ldh  a, [$FFF7]         ; (patches/roompieces.py: caves and houses have another list)
+    cp   $08
+    sbc  a, a
+    add  a, $%(in_tiles_bank)02X + 1
+#ENDIF
     ld   de, $%(in_tiles)04X
 .tiles:
     add  hl, de

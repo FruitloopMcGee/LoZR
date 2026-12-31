@@ -13,7 +13,7 @@ Look works out what is on the screens around him now, for the camera's records o
 import roomdraw
 import roomrules
 from assembler import ASM, Assembler
-from patches import banks, custombanks, ownrooms
+from patches import banks, custombanks, ownrooms, pieceart, roompieces
 
 BANK = banks.ROOM_RULES
 # In it: the code, the 4 tiles of each object, how solid each is, which bank each room's rules are in (0: none), where there, the rules, the pictures.
@@ -111,7 +111,7 @@ REC_MAP     := $%04X            ; the slot of the game that it is in, and where 
 REC_ROOM    := $%04X
 REC_SPOT    := $%04X
 R_ON        := $%04X            ; $5A: this room has rules or a lever
-R_FLAGS     := R_ON + 1         ; bit 0: it has rules, 1: it shuts as Link comes in, 2: a rule wants an arrow
+R_FLAGS     := R_ON + 1         ; bit 0: it has rules, 1: it shuts as Link comes in, 2: a rule wants an arrow, 4: it has something of patches/roompieces.py
 R_LEVER     := R_ON + 2         ; its cell (y, x: a digit each), $FF: none
 R_COUNT     := R_ON + 3
 R_ALL       := R_ON + 4         ; a bit for each rule
@@ -141,7 +141,8 @@ R_AT        := R_ON + $4A
 R_WAY       := R_ON + $4B
 R_WAIT      := R_ON + $4C
 R_ICE       := R_ON + $4D       ; Link slides: hLinkDirection + 1
-R_DICE      := R_ON + $50       ; the rolling blocks: the cell of each ($FF: none), and which of DICE it is
+R_DICE      := R_ON + $50       ; the rolling blocks and the mirrors to push, up to 7: the cell of each ($FF: none), and which of DICE it is (6, 7: MIRRORS)
+DICE_END    := $5E            ; (the low byte of where they end)
 R_BANK      := $%04X            ; the bank of this room's rules, 0: none
 R_GROUP     := R_ON + $60       ; the number of the big room, 0: it is none
 R_HERE      := R_ON + $61       ; which screen this is, how many there are, on which sides it goes on (up, down, left, right: a bit each)
@@ -194,6 +195,11 @@ KEEP_BASE   := $CD20
 OLD_MAP     := $%04X            ; the map he comes from, 0: one of the game (patches/ownrooms.py)
 CLEARED     := $%04X
 DICE        := $F6
+MIRRORS     := $%02X
+SUN_LIT     := $%02X
+PIECES_BANK := $%02X            ; patches/roompieces.py
+CART_ON     := $%04X
+CART_TILE   := $%02X
 TARGETS     := $FC
 SOLID       := $%04X
 STEP        := $%02X
@@ -229,14 +235,18 @@ OBJECTS     := $D711            ; wRoomObjects: rows are 16 apart
 ; A rule: 0 its length, 1 WHEN, 2 the bits of the rules it waits for, 3 where in it is what it does, 4 within how many seconds, 5 how many cells,
 ; 6 the cells (y, x: a digit each), for G also what is there at first. Then what it does: 1 D, 2 C, 3 L, 4 F (tile, how many, cells), 5 E,
 ; 6 Y (how many, each cell and what is under it), 7 M (the text's address), 8 R, 0: the end
-""" % (BANK, ICE_ITEMS, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, BANK, custombanks.ENTER, custombanks.LEAVE, custombanks.OUT, custombanks.BACK, ownrooms.CAMERA, CAMERA_OF, CAMERA_LISTS, ownrooms.FIRST_WORLD, ownrooms.HRAM + 2, ownrooms.CLEARED, SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
+""" % (BANK, ICE_ITEMS, TILES, ROOM_BANKS, DIRECTORY, ownrooms.HRAM, ownrooms.HRAM + 1, ownrooms.RECORD, ownrooms.RECORD + 1, ownrooms.RECORD + ownrooms.SPOT, STATE, STATE + 0x5F, BANK, custombanks.ENTER, custombanks.LEAVE, custombanks.OUT, custombanks.BACK, ownrooms.CAMERA, CAMERA_OF, CAMERA_LISTS, ownrooms.FIRST_WORLD, ownrooms.HRAM + 2, ownrooms.CLEARED, roomdraw.MIRRORS[0], roomdraw.SUN_LIT, banks.ROOM_PIECES, roompieces.STATE + 12, pieceart.pool().sprites["cart"], SOLID, roomdraw.STEP, roomdraw.STEPPED, roomdraw.LAMP, roomdraw.LAMP_LIT,
        roomdraw.PAD, roomdraw.PAD_LIT, roomdraw.ICE, roomdraw.SWITCH, roomdraw.SWITCHED, roomdraw.STONE, roomdraw.RAFT,
        roomdraw.GEM, roomdraw.ICE_GEM, roomdraw.HIDDEN_FLOOR, roomdraw.HIDDEN_PIT, roomdraw.HANDLE, SOLVED, ownrooms.STATUS >> 8,
        roomdraw.BLOCK, roomdraw.PUSH_BLOCK, roomdraw.LIT, roomdraw.FLOOR, roomdraw.CHEST, roomdraw.BUTTON, roomdraw.PRESSED, roomdraw.PULLED) + """
     jp   Frame                  ; +0
     jp   Load                   ; +3
     jp   Gems                   ; +6
+#IF ROOM_PIECES
+    jp   LoadAll                ; +9
+#ELSE
     jp   LoadHere               ; +9
+#ENDIF
     jp   LoadIce                ; +12
     jp   Save                   ; +15
 #IF BIG_ROOMS
@@ -284,6 +294,17 @@ Run:
     call Lever
     call Underfoot
     call Ice
+#IF ROOM_PIECES
+    ld   c, $00
+    call Pieces
+    ld   a, [R_FLAGS]           ; (without rules, too: blocks and mirrors can be pushed again and again)
+    and  $11
+    cp   $10
+    jr   nz, .rules
+    call Dice
+    jp   Blocks
+.rules:
+#ENDIF
     ld   a, [R_FLAGS]
     rra
     ret  nc
@@ -323,6 +344,57 @@ Run:
     call Buttons
     call Pads
     jp   Rules
+
+#IF ROOM_PIECES
+; With what patches/roompieces.py does. c: what of it (0: Frame, 3: Load)
+LoadAll:
+    call LoadHere
+    ld   c, $03
+Pieces:
+    ld   a, [R_FLAGS]
+    bit  4, a
+    ret  z
+    ld   a, [$DE04]             ; (somebody can be on the way back already)
+    push af
+    call .there
+    pop  af
+    ld   [$DE04], a
+    ret
+.there:
+    ld   hl, BACK
+    push hl
+    ld   hl, $0BD7              ; Farcall
+    push hl
+    ld   hl, $DE01              ; its bank, address (high, low), and this one
+    ld   a, PIECES_BANK
+    ld   [hl+], a
+    ld   a, $40
+    ld   [hl+], a
+    ld   a, c
+    ld   [hl+], a
+    ld   [hl], BANK_SELF
+    jp   OUT
+#ENDIF
+; a: an object -> carry: it can be pushed, with a picture, a: which one (R_DICE). Keeps all else
+DieOf:
+    sub  DICE
+    cp   $06
+    ret  c
+    add  a, DICE - MIRRORS
+    cp   $02
+    ret  nc
+    add  a, $06
+    scf
+    ret
+; and back
+DieObject:
+    cp   $06
+    jr   c, .die
+    add  a, MIRRORS - 6
+    ret
+.die:
+    add  a, DICE
+    ret
 
 ; b -> a: 1 << b. Keeps bc, de, hl
 BitOf:
@@ -615,10 +687,13 @@ LoadHere:
     ld   [R_RULES + 1], a
     ld   a, $FF
     ld   [R_LAST], a
-    ld   [R_DICE], a
-    ld   [R_DICE + 2], a
-    ld   [R_DICE + 4], a
-    ld   [R_DICE + 6], a
+    ld   hl, R_DICE
+    ld   b, $07
+.noDice:
+    ld   [hl+], a
+    inc  l
+    dec  b
+    jr   nz, .noDice
     ld   a, [R_GROUP]
     and  a
     call nz, Board
@@ -633,8 +708,7 @@ LoadHere:
     ld   hl, OBJECTS
 .die:
     ld   a, [hl]
-    sub  DICE
-    cp   $06
+    call DieOf
     jr   nc, .noDie
     push af
     ld   a, l
@@ -759,7 +833,7 @@ Looked:                         ; what all rules did, at once
     inc  b
     jp   .rule
 .looks:
-    db   0, 0, PRESSED, PRESSED, 0, 0, 0, 0, 0, PAD_LIT, STEPPED, LAMP_LIT, FLOOR, SWITCHED, 0, 0, $FF, 0
+    db   0, 0, PRESSED, PRESSED, 0, 0, 0, 0, 0, PAD_LIT, STEPPED, LAMP_LIT, FLOOR, SWITCHED, 0, 0, $FF, 0, SUN_LIT
 
 ; hl: what a rule does -> its squares, chest and moving floor here, at once (before the room is drawn). Carry: there are enemies, too
 Does:
@@ -869,7 +943,7 @@ Does:
 
 Clear:
     ld   hl, R_ON
-    ld   b, $58
+    ld   b, $5E
     xor  a
 .one:
     ld   [hl+], a
@@ -1148,14 +1222,14 @@ Save:
     jr   z, .noDie
     ld   e, a
     ld   a, [hl+]
-    add  a, DICE
+    call DieObject
     ld   d, a
     push hl
     call Object
     ld   [hl], d
     pop  hl
     ld   a, l
-    cp   LOW(R_DICE) + 8
+    cp   DICE_END
     jr   nz, .die
 .noDie:
 SaveBoard:
@@ -1540,11 +1614,26 @@ LoadIce:
     call $2914
     xor  a
     ldh  [$FF4F], a
+#IF ROOM_PIECES
+    ld   hl, $DE01
+    ld   a, PIECES_BANK
+    ld   [hl+], a
+    ld   a, $40
+    ld   [hl+], a
+    ld   a, $06                 ; LoadArt
+    ld   [hl+], a
+    ld   [hl], BANK_SELF
+    jp   $0BD7
+#ELSE
     ret
+#ENDIF
 
 ; An entity of ours, in the room's corner: it draws a rupee on each square with a gem, in silver. (It moves as the room comes in)
 Gems:
     push bc
+#IF ROOM_PIECES
+    call RidesCart
+#ENDIF
     xor  a
     ldh  [$FFF1], a             ; hActiveEntitySpriteVariant
     ldh  [$FFED], a             ; hActiveEntityFlipAttribute
@@ -1586,6 +1675,44 @@ Gems:
     ret
 .rupee:
     db   $A6, $07
+#IF ROOM_PIECES
+; Under Link while he rides (patches/roompieces.py C_ON): two halves
+RidesCart:
+    call $27D0
+    ld   a, [CART_ON]
+    cp   $02
+    ret  nz
+    xor  a
+    ldh  [$FFF1], a
+    ldh  [$FFED], a
+    ldh  a, [$FFEE]
+    push af
+    ldh  a, [$FFEC]
+    push af
+    ldh  a, [$FFEE]             ; (this entity is in the upper left corner)
+    ld   h, a
+    ldh  a, [$FF98]
+    sub  $08
+    add  a, h
+    ldh  [$FFEE], a
+    ldh  a, [$FFEC]
+    ld   h, a
+    ldh  a, [$FF99]
+    sub  $10
+    add  a, h
+    ldh  [$FFEC], a
+    push bc
+    ld   de, .cart
+    call $3BC0                  ; RenderActiveEntitySpritesPair
+    pop  bc
+    pop  af
+    ldh  [$FFEC], a
+    pop  af
+    ldh  [$FFEE], a
+    ret
+.cart:
+    db   CART_TILE, $0A, CART_TILE, $2A
+#ENDIF
 
 ; ---- Handles in the wall (the game's own): pulled far enough?
 Handles:
@@ -1885,9 +2012,7 @@ Dice:
     jr   z, .on
     cp   BLOCK
     jr   z, .on
-    ld   b, a
-    sub  DICE
-    cp   $06
+    call DieOf
     jr   nc, .gone
     ld   [hl], PUSH_BLOCK       ; (it was drawn as what it is)
 .on:
@@ -1895,7 +2020,7 @@ Dice:
     inc  l
     inc  l
     ld   a, l
-    cp   LOW(R_DICE) + 8
+    cp   DICE_END
     jr   nz, .next
     ret
 .gone:                          ; is it beside that now?
@@ -1949,7 +2074,7 @@ Dice:
     ld   a, [hl]
     pop  hl
     ld   [hl], a
-    add  a, DICE
+    call DieObject
     push de
     call Put
     pop  de
@@ -1959,9 +2084,9 @@ Dice:
 .steps:
     db   $01, $FF, $F0, $10
 .across:                        ; (0: 01, 1: 02, 2: 10, 3: 12, 4: 20, 5: 21, top and front)
-    db   $05, $03, $04, $01, $02, $00
+    db   $05, $03, $04, $01, $02, $00, $06, $07  ; (6, 7: a mirror stays as it is)
 .down:
-    db   $02, $04, $00, $05, $01, $03
+    db   $02, $04, $00, $05, $01, $03, $06, $07
 
 ; e: a cell -> nz: there is a block that nobody can push. Keeps de
 IsFixed:
@@ -2822,8 +2947,8 @@ Everywhere:
 #ENDIF
     scf
     ret
-WIDE:                           ; K, B, T, G, H, W, I, V, Q, J
-    db   1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 1, 1, 0
+WIDE:                           ; K, B, T, G, H, W, I, V, Q, J, L
+    db   1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 1, 1, 0, 1
 
 ; d: WHEN, b: the rule, c: how many cells, hl: these -> carry: so it is
 Test:
@@ -2887,6 +3012,11 @@ Test:
     jp   c, .pressed            ; X, A
     jr   z, .symbol
     dec  a
+    cp   $05
+    jr   nz, .noSun
+    ld   d, SUN_LIT             ; L
+    jp   .same
+.noSun:
     cp   $03
     jp   nz, .pressed           ; N
 ; J: no gem is left
@@ -2937,7 +3067,7 @@ Test:
     jr   z, .found
     inc  l
     ld   a, l
-    cp   LOW(R_DICE) + 8
+    cp   DICE_END
     jr   nz, .which
     jr   .noDie
 .found:
@@ -3982,7 +4112,7 @@ Crossed:
     inc  l
     inc  l
     ld   a, l
-    cp   LOW(R_DICE) + 8
+    cp   DICE_END
     jr   nz, .die
     jr   .noDie
 .rolls:
@@ -4000,12 +4130,12 @@ Crossed:
     ld   b, $00
     add  hl, bc
     ld   a, [hl]
-    add  a, DICE
+    call DieObject
     ld   b, a
     pop  hl                     ; it is none of this screen's any more
 .shift:
     ld   a, l
-    cp   LOW(R_DICE) + 6
+    cp   DICE_END - 2
     jr   z, .last
     inc  l
     inc  l
@@ -4925,7 +5055,7 @@ def _screen(drawing, part, starts):
     shut = bool(rules) and roomrules.Player(drawing).locked
     lever = part.tiles.index(roomdraw.LEVER) if roomdraw.LEVER in part.tiles else None
     arrow = any(rule.when == "S" and part.has(rule.cells[0]) for rule in rules)
-    data = bytearray((bool(rules) | shut << 1 | arrow << 2 | bool(part.exits) << 3, 0xFF if lever is None else cellOf(lever), len(rules), sum(1 << n for n, rule in enumerate(rules) if rule.counts))) + fixed
+    data = bytearray((bool(rules) | shut << 1 | arrow << 2 | bool(part.exits) << 3 | drawing.pieces() << 4, 0xFF if lever is None else cellOf(lever), len(rules), sum(1 << n for n, rule in enumerate(rules) if rule.counts))) + fixed
     later = [(cell, number) for cell, number in enumerate(part.tiles) if drawing.isLater(number)]
     data += bytes((len(later), *(number for cell, tile in later for number in (cellOf(cell), tile))))
     first = len(data)
@@ -4948,7 +5078,7 @@ def _screen(drawing, part, starts):
             if kind in "FEY" and not here or kind == "C" and part.chest is None:
                 continue
             does += bytes((roomrules.DO.index(kind) + 1,))
-            if kind == "F" and number == roomdraw.PITS[1] and roomdraw.HIDDEN_FLOOR in drawing.tiles:
+            if kind == "F" and number == roomdraw.PITS[1] and drawing.dark():
                 number = roomdraw.PITS[0]
             if kind == "Y":
                 does += bytes((len(some), *(byte for cell in some for byte in (cellOf(part.local(cell)), drawing.inRom()[cell]))))
@@ -4993,6 +5123,7 @@ def addObjects(rom):
             likes = like if isinstance(like, tuple) else (like,) * 4
             attributes[start + number * 4:start + number * 4 + 4] = bytes([ICE_PALETTES[map_nr] | bossdoors.MARK | bossdoors.VRAM1]) * 4 if tiles == ICE_TILES else \
                 bytes(attributes[start + one * 4 + n] & 0x07 | flip for n, (one, flip) in enumerate(zip(likes, flips)))
+    roompieces.addColors(rom)
 
 
 def icePicture():
@@ -5027,16 +5158,18 @@ def _setDrawer(rom):
     rom.banks[3][0x02F1 + roomdraw.GEM_DRAWER] = 0x02  # not one of "all enemies"
 
 
-def isOurs(number):
+def isOurs(number, dungeon=True):
     """An object that the game does not have, or not like this"""
-    return number in OBJECTS
+    return number in OBJECTS or dungeon and roompieces.isPiece(number)
 
 
-def tileList(rom):
-    """The 4 tiles of each object inside, with ours"""
+def tileList(rom, dungeon=True):
+    """The 4 tiles of each object inside, with ours. (Those of patches/roompieces.py: only in dungeons)"""
     data = bytearray(rom.banks[FOR_METATILES[0]][FOR_METATILES[1]:FOR_METATILES[1] + OBJECTS_THERE * 4].ljust(0x400, b"\0"))
     for number, (tiles, *_) in OBJECTS.items():
         data[number * 4:number * 4 + 4] = bytes(tiles)
+    for number in pieceart.pool().objects if dungeon else ():
+        data[number * 4:number * 4 + 4] = roompieces.tiles(number)
     return bytes(data)
 
 
@@ -5052,6 +5185,8 @@ def finish(rom):
     bank[:] = rom.banks[FOR_METATILES[0]]
     bank[at:at + 0x400] = tiles
     rom.patch(0x00, 0x390F, ASM("ld a, $08"), ASM("ld a, $%02X" % banks.OBJECT_TILES))  # (SwitchToObjectsTilemapBank)
+    if roompieces.wanted():
+        roompieces.addLists(rom, tiles, tileList(rom, False))
     for address in (0x2278, 0x3034):
         rom.patch(0x00, address, ASM("ld hl, $43B0"), ASM("ld hl, $%04X" % NEW_LIST))
 
@@ -5072,6 +5207,8 @@ def _setEngine(rom, number):
     assert not any(bank[:TILES - 0x4000]) and CODE + len(code) <= TILES, len(code)
     bank[0:len(code)] = code
     bank[SOLID - 0x4000:SOLID - 0x4000 + 0x100] = rom.banks[8][PHYSICS:PHYSICS + 0x100]
+    for number, solid in roompieces.SOLID.items():
+        bank[SOLID - 0x4000 + number] = solid
 
 
 def addRules(rom):
@@ -5081,6 +5218,8 @@ def addRules(rom):
     from patches.crossed import _stub
     from patches.doors import STUB_ADDR
     addObjects(rom)
+    if roompieces.wanted():
+        roompieces.addPieces(rom)
     _setDrawer(rom)
     from patches import freecamera
     _setEngine(rom, BANK)

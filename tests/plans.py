@@ -66,7 +66,7 @@ def drawnRooms(rom):
                 inside = part.cells[cell] not in drawing.border
                 if (inside or tile == roomdraw.LEVER) and tiles[cell] != tile:
                     bad.append("%s: %02X at %d, not %02X" % (own.drawing[-30:], tiles[cell], cell, tile))
-            if len(there.entities) != len(part.enemies) + any(tile in (roomdraw.GEM, roomdraw.ICE_GEM) for tile in part.tiles):
+            if len(there.entities) != len(part.enemies) + any(tile in roomdraw.DRAWN for tile in part.tiles):
                 bad.append("%s: %d enemies" % (own.drawing[-30:], len(there.entities)))
             for enemy, cell in drawing.enemiesOn(part.n, drawing.allEnemies()):  # (is its picture there?)
                 for slot, sheets in roomdraw.spritesOf(enemy).items():
@@ -75,16 +75,34 @@ def drawnRooms(rom):
     return bad
 
 
+def rails(r, tiles, free):
+    """A cart, and where it can go"""
+    import roomdraw
+    names, way = {1: "E", -1: "W", 10: "S", -10: "N"}, [r.choice(free)]
+    for _ in range(r.randint(3, 12)):
+        there = [way[-1] + step for step in names if way[-1] + step in free and way[-1] + step not in way]
+        if not there:
+            break
+        way.append(r.choice(there))
+    if len(way) < 3:
+        return
+    for before, cell, after in zip(way, way[1:], way[2:]):
+        ends = {names[before - cell], names[after - cell]}
+        tiles[cell] = next(tile for some in (roomdraw.POINTS if r.random() < .2 else {}, roomdraw.TRACKS) for name, tile in some.items() if set(name) == ends)
+    tiles[way[0]], tiles[way[-1]] = roomdraw.CART, roomdraw.STATION
+    free[:] = [cell for cell in free if cell not in way]
+
+
 def drawRules(r, tiles, inside, enemies):
     """Random rules for these tiles, which get what the rules are about: the rules and their texts"""
     import roomdraw
     free, rules, doors, chest, texts, once = r.sample(inside, len(inside)), [], False, False, [], set("PWIVY")
     block = lambda: [(x, y) for x, y in ((r.randint(1, 6), r.randint(1, 4)),)][0]
-    looks = {"B": roomdraw.MARK, "T": roomdraw.UNLIT, "S": roomdraw.STATUE, "P": roomdraw.PAD, "W": roomdraw.STEP, "I": roomdraw.LAMP, "V": roomdraw.PITS[1], "X": roomdraw.SWITCH, "A": roomdraw.STONE, "J": roomdraw.GEM}
+    looks = {"B": roomdraw.MARK, "T": roomdraw.UNLIT, "S": roomdraw.STATUE, "P": roomdraw.PAD, "W": roomdraw.STEP, "I": roomdraw.LAMP, "V": roomdraw.PITS[1], "X": roomdraw.SWITCH, "A": roomdraw.STONE, "J": roomdraw.GEM, "L": roomdraw.SUN}
     if roomdraw.CRYSTAL in tiles:
         once |= {"Q"}  # (not both)
     for n in range(r.choice((1, 1, 2, 3, 4))):
-        when = r.choice(("KBUUOTGSZHPWIVXANJJ" + "QQ" * ("Q" not in once)))
+        when = r.choice(("KBUUOTGSZHPWIVXANJJLL" + "QQ" * ("Q" not in once)))
         if when in "PWIV":
             if when not in once:
                 continue
@@ -113,6 +131,15 @@ def drawRules(r, tiles, inside, enemies):
             cells = [free.pop() for _ in range({"K": 0, "Z": 0, "S": 1, "A": 1, "O": r.randint(2, 4), "P": r.randint(2, 6), "H": r.randint(2, 3), "J": r.randint(2, 5)}.get(when, r.randint(1, 2 if when == "Q" else 3)))]
         for cell in cells if when != "N" else ():
             tiles[cell] = roomdraw.ICE_GEM if when == "J" and tiles[cell] == roomdraw.ICE else r.choice(roomdraw.TARGETS) if when == "Q" else looks.get(when, r.choice((roomdraw.POT, roomdraw.CRACKED_BLOCK)) if when == "G" else roomdraw.BUTTON)
+        if when == "L":  # (each stone has a lamp, and some mirrors)
+            for cell in cells:
+                way, (dx, dy) = r.choice(list(roomdraw.LIGHTS.items()))
+                there = cell - (dx + dy * 10) * r.randint(1, 5)
+                if there in free:
+                    free.remove(there)
+                    tiles[there] = way
+            for _ in range(r.randint(0, 3)):
+                tiles[free.pop()] = r.choice((*roomdraw.MIRRORS, roomdraw.TURN_SLASH, roomdraw.TURN_BACK))
         for _ in cells[when == "H":] if when in "BHQ" else ():
             tiles[free.pop()] = r.choice(list(roomdraw.DICE)) if when == "Q" else roomdraw.PUSH_BLOCK
         does = []
@@ -138,6 +165,8 @@ def drawRules(r, tiles, inside, enemies):
             doors = does.append("D") is None
         after = "@%d" % r.randint(1, len(rules)) + ("~%d" % r.choice((5, 10, 30)) if when in "UXO" and r.random() < .3 else "") if rules and r.random() < .5 else ""
         rules.append("%s%s%s%s>%s" % (when, ".".join("%02d" % cell for cell in cells), "!" * (len(rules) > 0 and r.random() < .2), after, "+".join(does)))
+    if r.random() < .25:
+        rails(r, tiles, free)
     return ",".join(rules) + ("/" + "|".join(texts) if texts else "")
 
 

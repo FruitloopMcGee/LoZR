@@ -34,9 +34,10 @@ def _rgb15(color):
     return r | g << 5 | b << 10
 
 
-def addTileColors(rom, pots, colors, chest_entries, *more):
+def addTileColors(rom, pots, colors, chest_entries, *more, late={}):
     """The tables: per map (inside: pots and a cave's rocks have the same tiles, but no map has both) the tiles of the
-    objects that can hold a check, with their colors. more: {map: {(tile, attributes): colors}} of other things."""
+    objects that can hold a check, with their colors. more: {map: {(tile, attributes): colors}} of other things.
+    late: the same, for things that older cores show in the room's colors."""
     from patches import chestcolors, spotcolors
     from patches.pots import spotTiles
     maps, _ = chestcolors._roomMaps(rom)
@@ -45,7 +46,7 @@ def addTileColors(rom, pots, colors, chest_entries, *more):
         for tile in (0x60, 0x70):
             for cat, sets in chestcolors.CATEGORY_COLORS.items():  # (the palette bits tell which: no color is its own)
                 chests[(tile, cat)] = tuple(_rgb15(c) for c in sets) + (0,)
-    trees = set()  # the trees' entries: last in the table
+    trees = {key for entries in late.values() for key in entries}  # the trees' entries, and those: last in the table
     tables = {None: dict(chests)}  # map (None: outside): {(tile, attributes: palette and VRAM bank, or $80 | VRAM bank): colors}
     for room, x, y, index, dungeon, kind in spotTiles(pots, rom):
         if not colors.get(kind) or room >= 0x100 and maps.get(room) is None:
@@ -64,7 +65,7 @@ def addTileColors(rom, pots, colors, chest_entries, *more):
                     continue
                 trees.add((tile, 0x80 | attr & 8))
             assert table.setdefault((tile, 0x80 | attr & 8), want) == want, "two kinds of checks with tile %02X in map %s" % (tile, maps.get(room))
-    for number, entries in (item for one in more for item in one.items()):
+    for number, entries in (item for one in (*more, late) for item in one.items()):
         table = tables.setdefault(number, dict(chests))
         assert not set(table) & set(entries)
         table.update(entries)

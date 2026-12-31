@@ -22,6 +22,7 @@ import patches.runstats
 import patches.doors
 import patches.crossed
 import patches.roomrules
+import patches.roompieces
 import patches.ownrooms
 import patches.slide
 import patches.stairs
@@ -539,7 +540,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if logic.world_setup.pots and spot_colors:  # (after the chest colors: their palettes are taken)
         spot_plan = patches.spotcolors.spotColors(rom, spots, spot_colors, chest_entries)
     if tile_colors:
-        patches.tilecolors.addTileColors(rom, spots, spot_colors, chest_entries, *([patches.bossdoors.tileColors(world_setup.boss_mapping)] if settings.bosssouls else []), *([patches.roomrules.tileColors()] if patches.roomrules.wanted() else []))
+        patches.tilecolors.addTileColors(rom, spots, spot_colors, chest_entries, *([patches.bossdoors.tileColors(world_setup.boss_mapping)] if settings.bosssouls else []), *([patches.roomrules.tileColors()] if patches.roomrules.wanted() else []),
+                                            late=patches.roompieces.tileColors() if patches.roompieces.wanted() else {})
     patches.trees.addTrees(rom, spots, camera)
     if settings.traps:
         patches.traps.addTraps(rom, settings)
