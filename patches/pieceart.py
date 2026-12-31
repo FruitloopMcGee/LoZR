@@ -53,14 +53,6 @@ RAFT_ITEM = """
     ........ 1.1..1.1 11111111 13133131 12122121 12122121 11111111 13333331
     11111111 12122121 12122121 11111111 13333331 11111111 1.1..1.1 ........
 """
-RAFT_SIDE = """
-    .1111111 13333333 12222222 .1111111 13333333 12222222 .1111111 13333333
-    12222222 .1111111 13333333 12222222 .1111111 ..1..1.. ........ ........
-"""
-RAFT_MIDDLE = """
-    11111111 33333333 22222222 11111111 33333333 22222222 11111111 33333333
-    22222222 11111111 33333333 22222222 11111111 ..1..1.. ........ ........
-"""
 
 
 def _halves(text):
@@ -192,9 +184,8 @@ class Pool:
         front = ["0" * 16] * CART_FRONT + cart[CART_FRONT:]
         wide = lambda art: [row * 2 for row in art.replace(".", "0").split()]
         self.sets = [[], []]
-        for inside, outside in ((("cart", cart), ("raft side", wide(RAFT_SIDE))), (("front", front), ("raft middle", wide(RAFT_MIDDLE))),
-                                *((one, one) for one in (("block", wide(BLOCK_SPRITE)), ("somaria", wide(SOMARIA_SPRITE)), ("icerod", wide(ICE_ROD_SPRITE)), ("raft", wide(RAFT_ITEM)), ("ice", wide(ICE_SPRITE)))),
-                                (("platform", wide(PLATFORM_SPRITE)), (None, nothing))):
+        for inside, outside in ((("cart", cart), ("raft 1", nothing)), (("front", front), ("raft 2", nothing)), (("platform", wide(PLATFORM_SPRITE)), ("raft 3", nothing)),  # (the game's own: raft)
+                                *((one, one) for one in (("block", wide(BLOCK_SPRITE)), ("somaria", wide(SOMARIA_SPRITE)), ("icerod", wide(ICE_ROD_SPRITE)), ("raft", wide(RAFT_ITEM)), ("ice", wide(ICE_SPRITE))))):
             for (name, rows), tiles in zip((inside, outside), self.sets):
                 self.sprites[name] = SPRITE_TILE + len(tiles)
                 tiles += [[row[:8] for row in rows[y:y + 8]] for y in (0, 8)]
@@ -215,7 +206,21 @@ class Pool:
 
     def spriteData(self):
         """Inside, then outside"""
-        return b"".join(b"".join(map(_bytes, tiles)).ljust(0x100, b"\0") for tiles in self.sets)
+        return [b"".join(map(_bytes, tiles)).ljust(0x100, b"\0") for tiles in self.sets]
+
+    @staticmethod
+    def raft(rom):
+        """The raft of the game's raft ride, 4 times: up and down (two pictures, it bobs), and turned for left and right. 3 sprites each.
+        It is longer than there, 24 x 16: Link would hide it. Up: the upper and the lower part of its left half, side: from left to right"""
+        from trackerData import _sheet
+        sheet, pictures = _sheet(rom, 0x87), []
+        for tile in (0x0C, 0x0E):  # (sprites 5C and 5E)
+            data = sheet[tile * 16:tile * 16 + 32]
+            half = ["".join(str(data[y * 2] >> 7 - x & 1 | (data[y * 2 + 1] >> 7 - x & 1) << 1) for x in range(8)) for y in range(16)]
+            pictures.append(half[:11] + half[7:11] * 2 + half[11:])  # (a log is 4 rows)
+        ahead = [_bytes(half[:16]) + _bytes(half[8:]) + bytes(0x20) for half in pictures]
+        whole = [[row + row[::-1] for row in half] for half in pictures]
+        return ahead + [b"".join(_bytes(["".join(rows[x][y] for x in range(at, at + 8)) for y in range(16)]) for at in (0, 8, 16)) for rows in whole]
 
     @staticmethod
     def beams(floor):

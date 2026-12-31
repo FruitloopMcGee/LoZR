@@ -26,7 +26,7 @@ SWITCH, SWITCH_STUB, SWITCH_STUB_2 = 0x3905, 0x004B, 0x0166  # bank 0: SwitchToO
 # patches/core.py made space for at the start (they are run through: a jump over them)
 GET_PHYSICS = 0x2A12
 VRAM = 0x8000 + pieceart.FIRST_TILE * 16
-SPRITES = 0x7E00                                # the sprites' pictures inside, then those outside
+SPRITES = 0x7000                                # in the bank of patches/newitems.py: the sprites' pictures inside, outside, and 3 more of these with other pictures of the raft
 SOLID = {**dict.fromkeys((*roomdraw.LIGHTS, *roomdraw.MIRRORS, roomdraw.TURN_SLASH, roomdraw.TURN_BACK, roomdraw.SUN, roomdraw.SUN_LIT, roomdraw.CART), 0x01),
          **dict.fromkeys((*roomdraw.PIT_BEAMS, *roomdraw.TRACKS.values(), *roomdraw.POINTS.values()), 0x50),
          **dict.fromkeys((*roomdraw.BEAMS, roomdraw.STATION), 0x00)}
@@ -78,6 +78,7 @@ POINTS      := $%(points)02X    ; the first of 4, each as the one before turned 
 STATION     := $%(station)02X
 CART        := $%(cart)02X
 N_PLATFORM  := $%(platform)04X  ; patches/newitems.py: the cell of the cane's platform + 1, 0: none
+N_RIDE      := $%(ride)04X      ; 1: Link is on the raft
 N_HIT       := $%(hit)04X       ; a shot of its block hit this cell (+ 1), 0: none did
 
     jp   Frame                  ; +0
@@ -1034,9 +1035,26 @@ Pictures:
     ld   a, HIGH($%(sprites)04X)
     jr   nz, .inside
     inc  a
+#IF RAFT_ITEM
+    ld   b, a
+    ld   a, [N_RIDE]            ; on the raft: it bobs, and lies as he looks
+    dec  a
+    ld   a, b
+    jr   nz, .inside
+    ldh  a, [$FFE7]             ; hFrameCounter
+    swap a
+    and  $01
+    add  a, b
+    ld   b, a
+    ldh  a, [$FF9E]             ; hLinkDirection: right, left, up, down
+    bit  1, a
+    ld   a, b
+    jr   nz, .inside
+    add  a, $02
+#ENDIF
 .inside:
     ld   [hl+], a
-    ld   [hl], BANK_SELF
+    ld   [hl], $%(sprite_bank)02X
     ld   a, 20
     ldh  [$FF7F], a
     ret
@@ -1098,9 +1116,11 @@ def addArt(rom, pieces=True):
     bank, pool = rom.banks[BANK], pieceart.pool()
     for map_nr in range(8):
         data, at = (pool.beams(_floorOf(rom, map_nr)) if pieces else bytes(0xC0)) + pool.data(), SETS - 0x4000 + map_nr * SET_SIZE
-        assert len(data) <= SET_SIZE and at + SET_SIZE <= SPRITES - 0x4000
+        assert len(data) <= SET_SIZE and at + SET_SIZE <= 0x4000
         bank[at:at + len(data)] = data
-    bank[SPRITES - 0x4000:SPRITES - 0x4000 + 0x200] = pool.spriteData()
+    inside, outside = pool.spriteData()
+    data = inside + b"".join(raft + outside[0x60:] for raft in pool.raft(rom))
+    rom.banks[banks.NEW_ITEMS][SPRITES - 0x4000:SPRITES - 0x4000 + len(data)] = data
 
 
 def tileAt(number, map_nr):
@@ -1149,7 +1169,7 @@ def addCode(rom):
     from patches import ownrooms
     from patches.roomrules import PHYSICS
     from patches import newitems
-    names = {"bank": BANK, "platform": newitems.PLATFORM, "hit": newitems.HIT, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
+    names = {"bank": BANK, "platform": newitems.PLATFORM, "hit": newitems.HIT, "ride": newitems.STATE, "sprite_bank": banks.NEW_ITEMS, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
              "turn_slash": roomdraw.TURN_SLASH, "turn_back": roomdraw.TURN_BACK, "sun": roomdraw.SUN, "sun_lit": roomdraw.SUN_LIT, "beam": roomdraw.BEAMS[0], "pit_beam": roomdraw.PIT_BEAMS[0],
              "light_down": roomdraw.LIGHT_DOWN, "light_up": roomdraw.LIGHT_UP, "light_left": roomdraw.LIGHT_LEFT, "light_right": roomdraw.LIGHT_RIGHT,
              "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "sets": SETS, "set_size": SET_SIZE, "vram": VRAM, "sprites": SPRITES, "first": pieceart.FIRST_TILE, "count": len(pieceart.pool().tiles)}

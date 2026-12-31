@@ -15,7 +15,7 @@ STATE, PLATFORM, HIT = 0xC5FC, 0xC5FD, 0xC5FE     # 4 free bytes of WRAM
 ENTITY = 0x8D                                   # the game does not use it
 PHYSICS = 0x7E00                                # in our bank: how solid each object is (outside, inside)
 SOLID_IN, SOLID_OUT = 0xA6, 0x05                # objects that nobody gets through, inside and outside
-TIME = 0x78                                     # so long an enemy is ice: 8 seconds (every fourth frame)
+TIME, SHAKES = 0x78, 0x18                       # so long an enemy is ice: 8 seconds (every fourth frame). It shakes when so much is left
 ICONS = 0x7F84                                  # bank 20: free up to patches/mapbar.py COMPASS_STUB
 ICON_COLORS = {"somaria": 2, "icerod": 1}         # palettes of the inventory
 STUBS, STUBS_END = 0x7CA1, 0x7D00               # bank 2: free (then comes patches/controls.py)
@@ -45,6 +45,7 @@ ENEMY       := $C2D0            ; who is in the ice
 WAY         := $C380            ; as hLinkDirection: right, left, up, down
 LEFT        := $C440            ; how far it still slides
 PUSHED      := $C390            ; how long he pushes
+OPEN        := $C360            ; not 0: the ice is not solid for a moment (Through)
 PHYSICS     := $%(physics)04X   ; each object, outside and inside: 0: floor
 SHOT_TILE   := $36
 SPEED       := $03
@@ -192,9 +193,9 @@ Frame:
     add  hl, bc
     ld   [hl], A_RAFT
     call Looks
-    ld   hl, $C340              ; three sprites
+    ld   hl, $C340              ; four sprites
     add  hl, bc
-    inc  [hl]
+    ld   [hl], $C4
 .full:
     pop  af
     ld   [$DBAF], a
@@ -521,6 +522,9 @@ Looks:
     ld   hl, PUSHED
     add  hl, bc
     ld   [hl], b
+    ld   hl, OPEN
+    add  hl, bc
+    ld   [hl], b
     ret
 
 ; c: an entity, e: a cell -> it is in the middle of it. Keeps de
@@ -733,6 +737,12 @@ Leave:
     ld   [hl], b
     dec  a
     ld   e, a
+    ld   hl, OPEN
+    add  hl, bc
+    ld   a, [hl]
+    ld   [hl], b
+    and  a
+    jr   nz, .open
     ld   hl, UNDER
     add  hl, bc
     ld   d, [hl]
@@ -750,6 +760,7 @@ Leave:
     call Fixed
     pop  bc
 #ENDIF
+.open:
     pop  de
     ret
 
@@ -1232,6 +1243,10 @@ Freeze:
     ret
 
 Frozen:
+    call Shakes
+    ldh  a, [$FFEE]             ; hActiveEntityPosX
+    add  a, e
+    ldh  [$FFEE], a
     ld   de, .picture
     call Pictures
     jr   z, .draw
@@ -1260,21 +1275,28 @@ Frozen:
     call Leaves
     jr   c, .gone
     push de
-    call Stands
+    call Through
+    call nc, Stands
     pop  de
     ld   hl, $C280              ; (a rule put something there: it is gone already)
     add  hl, bc
     ld   a, [hl]
     and  a
     ret  z
-    ld   hl, $C200              ; the enemy is in it
-    call .with
-    ld   hl, $C210
-.with:
-    push hl
+    ld   hl, $C210              ; the enemy is in it
     add  hl, bc
     ld   a, [hl]
-    pop  hl
+    ld   hl, $C210
+    add  hl, de
+    ld   [hl], a
+    push de
+    call Shakes
+    ld   a, e
+    pop  de
+    ld   hl, $C200
+    add  hl, bc
+    add  a, [hl]
+    ld   hl, $C200
     add  hl, de
     ld   [hl], a
     ret
@@ -1285,6 +1307,105 @@ Frozen:
     db   $%(ice)02X, $0B, $%(ice)02X, $2B
 .elsewhere:
     db   $%(elsewhere)02X, $03, $%(elsewhere)02X, $23
+
+; c: the ice -> e: how far it is to the side now: 0, and 1 or -1 just before the enemy gets free
+Shakes:
+    ld   e, b
+    ld   hl, $C450
+    add  hl, bc
+    ld   a, [hl]
+    cp   SHAKES
+    ret  nc
+    ldh  a, [$FFE7]             ; hFrameCounter
+    and  $02
+    dec  a
+    ld   e, a
+    ret
+
+; c: the ice -> carry: something that Link shot is near. It has to reach the enemy: so long there is nothing solid. (The game only looks at every
+; other frame who is hit, and before that it would stop at the block)
+Through:
+    ld   hl, CELL
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    ret  z                      ; (it is not solid anyway)
+    ld   de, $000F
+.next:
+    ld   hl, $C280
+    add  hl, de
+    ld   a, [hl]
+    and  a
+    jr   z, .no
+    ld   hl, $C3A0              ; an arrow, the boomerang, the hookshot, a flame
+    add  hl, de
+    ld   a, [hl]
+    cp   $02
+    jr   c, .shot
+    cp   $03
+    jr   z, .shot
+    cp   $04
+    jr   nz, .no
+.shot:
+    ld   hl, $C200
+    call .far
+    jr   nc, .no
+    ld   hl, $C210
+    call .far
+    jr   c, .near
+.no:
+    dec  e
+    bit  7, e
+    jr   z, .next
+    ; nobody: solid again, if it was not
+    ld   hl, OPEN
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    ret  z
+    ld   [hl], b
+    ld   hl, CELL
+    add  hl, bc
+    ld   e, [hl]
+    dec  e
+    call Enter
+    and  a
+    ret
+.near:
+    ld   hl, OPEN
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    scf
+    ret  nz
+    ld   hl, LEFT               ; (not while it slides)
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    ret  nz
+    ld   hl, CELL
+    add  hl, bc
+    ld   d, [hl]
+    push hl
+    call Leave
+    pop  hl
+    ld   [hl], d
+    ld   hl, OPEN
+    add  hl, bc
+    ld   [hl], $01
+    scf
+    ret
+; hl: wEntitiesPosXTable or Y -> carry: e and c are close there
+.far:
+    push hl
+    add  hl, de
+    ld   a, [hl]
+    pop  hl
+    add  hl, bc
+    sub  [hl]
+    add  a, $20
+    cp   $40
+    ret
 #ENDIF
 
 #IF RAFT_ITEM
@@ -1298,35 +1419,42 @@ Under:
     add  hl, bc
     ld   [hl], a
     ldh  a, [$FF99]
-    add  a, $07
     ld   hl, $C210
     add  hl, bc
     ld   [hl], a
     call $3D8A                  ; CopyEntityPositionToActivePosition
     call Pictures               ; (its picture is in the ROM: only the LoZR core shows it)
     ret  nz
-    ldh  a, [$FFEE]             ; hActiveEntityPosX
-    push af
-    sub  $08
-    ldh  [$FFEE], a
     ld   de, .side
+    ldh  a, [$FF9E]             ; hLinkDirection: right, left, up, down
+    bit  1, a
+    jr   z, .next
+    ld   de, .ahead
+.next:                          ; each sprite: where (from Link), its tile and attributes
+    ld   a, [de]
+    cp   $80
+    ret  z
+    inc  de
+    ld   hl, $C200
+    add  hl, bc
+    add  a, [hl]
+    ldh  [$FFEE], a             ; hActiveEntityPosX, hActiveEntityVisualPosY
+    ld   a, [de]
+    inc  de
+    ld   hl, $C210
+    add  hl, bc
+    add  a, [hl]
+    ldh  [$FFEC], a
+    push de
     call $3C77                  ; RenderActiveEntitySprite
-    pop  af
-    push af
-    ldh  [$FFEE], a
-    ld   de, .middle
-    call $3C77
-    pop  af
-    add  a, $08
-    ldh  [$FFEE], a
-    ld   de, .other
-    jp   $3C77
+    pop  de
+    inc  de
+    inc  de
+    jr   .next
 .side:
-    db   $%(side)02X, $09
-.middle:
-    db   $%(middle)02X, $09
-.other:
-    db   $%(side)02X, $29
+    db   $F8, $06, $%(raft_1)02X, $09, $00, $06, $%(raft_2)02X, $09, $08, $06, $%(raft_3)02X, $09, $80
+.ahead:
+    db   $FC, $02, $%(raft_1)02X, $09, $04, $02, $%(raft_1)02X, $29, $FC, $0A, $%(raft_2)02X, $09, $04, $0A, $%(raft_2)02X, $29, $80
 
 ; ---- He steers the raft
 Raft:
@@ -1511,15 +1639,15 @@ def addItems(rom, settings):
     from patches.crossed import _stub
     sprites = pieceart.pool().sprites
     asm = Assembler()
-    source = CODE_ASM.replace("256 - FAST", str(256 - FAST)).replace("256 - SLANT", str(256 - SLANT)).replace("FAST", str(FAST)).replace("SLANT", str(SLANT)).replace("TIME\n", "%d\n" % TIME)
+    source = CODE_ASM.replace("256 - FAST", str(256 - FAST)).replace("256 - SLANT", str(256 - SLANT)).replace("FAST", str(FAST)).replace("SLANT", str(SLANT)).replace("TIME\n", "%d\n" % TIME).replace("SHAKES\n", "%d\n" % SHAKES)
     asm.process(source % {"bank": BANK, "state": STATE, "rules": roomrules.STATE, "cart": roompieces.STATE + 12, "ours": ENTITY, "toadstool": TOADSTOOL_BIT, "physics": PHYSICS,
-                          "side": sprites["raft side"], "middle": sprites["raft middle"], "block": sprites["block"], "platform": sprites["platform"], "ice": sprites["ice"],
+                          "raft_1": sprites["raft 1"], "raft_2": sprites["raft 2"], "raft_3": sprites["raft 3"], "block": sprites["block"], "platform": sprites["platform"], "ice": sprites["ice"],
                           "elsewhere": 0x36, "station": roomdraw.STATION, "solid_in": SOLID_IN, "solid_out": SOLID_OUT,
                           "free": ", ".join(map(str, roomdraw.FREE)), "switches": ", ".join(map(str, (roomdraw.SWITCH, roomdraw.BALL, roomdraw.TURN_SLASH, roomdraw.TURN_BACK)))},
                 base_address=0x4000, bank=BANK)
     asm.link()
     code = list(asm.getSections())[0].data
-    assert not any(rom.banks[BANK]) and 0x4000 + len(code) <= PHYSICS
+    assert not any(rom.banks[BANK]) and 0x4000 + len(code) <= roompieces.SPRITES
     rom.banks[BANK][0:len(code)] = code
     if not roompieces.wanted():
         roompieces.addPictures(rom)
