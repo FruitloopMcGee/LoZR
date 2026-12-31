@@ -127,7 +127,6 @@ class Graph:
         self.shutters = {(room, obj.x + step + obj.y * 10) if side in (patches.doors.TOP, patches.doors.BOTTOM) else (room, obj.x + (obj.y + step) * 10)
                          for room in self.fights for obj in RoomEditor(rom, room).objects for side in range(4) for step in (0, 1)
                          if obj.type_id == patches.doors.OBJECTS["shutter"] + side}  # their tiles
-        self.drawn = {}
         self.unshut = set()  # tiles of open doorways that don't shut, in rooms with a fight
         self._ways()
         self._simplify(self._switches())
@@ -216,6 +215,11 @@ class Graph:
     def _from(self, place):
         rooms = self.rooms
         room, tile = place
+        own = rooms.rom.own_rooms.get(room)
+        if own and own.drawing:
+            import roomdraw
+            yield from self._drawn(place, roomdraw.read(own.drawing))
+            return
         for other in rooms.steps.get((room, 0) if room in rooms.side else place, ()):
             if other[0] in rooms.tiles:
                 yield other, None
@@ -234,7 +238,6 @@ class Graph:
             yield (room, HOOKSHOT[place]), Need(_items(("HOOKSHOT",)))
         if place in FEATHER:
             yield (room, FEATHER[place]), Need(_items(("FEATHER",)))
-        yield from self._rules(place)
         around = self._walk(place)
         if self.careful and room == CROSSROADS:
             if place in STRAIGHT:
@@ -251,22 +254,30 @@ class Graph:
                 yield other, need or self._toStepOn(other)
         yield from self._overGaps(place, around)
 
-    def _rules(self, place):
-        """Ways that the rules of a drawn room make (roomrules.py), from one exit to another"""
+    def _drawn(self, place, drawing):
+        """In a drawn room (roomdraw.py): from one exit to another, and to its chest, as its doors and rules let him. Not tile by tile: doors
+        there shut, open and only lead in"""
         import roomdraw
         import roomrules
         room, tile = place
-        own = self.rooms.rom.own_rooms.get(room)
-        drawing = self.drawn.setdefault(room, roomdraw.Drawing(own.drawing) if own and own.drawing else None)
-        there = own.part().cells[tile] if drawing else None
-        side = next((side for side, cells in drawing.openings.items() if there in cells), None) if drawing and (drawing.rules or roomdraw.HIDDEN_FLOOR in drawing.tiles) else None
-        screens = [other for other, its in self.rooms.rom.own_rooms.items() if its.drawing and (its.id & 0xFF, its.number) == (own.id & 0xFF, own.number)] if side else []
+        own = self.rooms.rom.own_rooms[room]
+        there = own.part().cells[tile]
+        side = next((side for side, cells in drawing.openings.items() if there in cells), None)
+        if side is None:
+            return
+        for other, need in self._walk(place):  # (out of it, or to the other half of the doorway)
+            if other[0] != room or self.rooms.rom.own_rooms[room].part().cells[other[1]] in drawing.openings[side]:
+                yield other, need
+        screens = [other for other, its in self.rooms.rom.own_rooms.items() if its.drawing and (its.id & 0xFF, its.number) == (own.id & 0xFF, own.number)]
         name = lambda token: "MAGIC_POWDER" if token == roomrules.FIRE else "POWER_BRACELET" if token == roomrules.PULL else "SWORD" if token.startswith(roomrules.FIGHT) else token
-        for end in drawing.exits if side else ():
-            ways = drawing.takes(side, end) if end not in drawing.only_in and end != side else None
+        ends = {end: (screens[int(end[:-1] or 0)], roomdraw.openings(end[-1], drawing.exits[end])[0]) for end in drawing.exits if end not in drawing.only_in and end != side}
+        if drawing.chest is not None:
+            before = drawing.chest + drawing.wide  # (that can be the next screen)
+            ends["chest"] = screens[drawing.screen[before]], drawing.parts()[drawing.screen[before]].local(before)
+        for end, target in ends.items():
+            ways = drawing.takes(side, end)
             if ways:
-                need = None if frozenset() in ways else Need(_items(*(tuple(map(name, way)) for way in ways)))
-                yield (screens[int(end[:-1] or 0)], roomdraw.openings(end[-1], drawing.exits[end])[0]), need
+                yield target, None if frozenset() in ways else Need(_items(*(tuple(map(name, way)) for way in ways)))
 
     def _moldormsPit(self, place):
         room, tile = place

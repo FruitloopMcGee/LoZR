@@ -83,6 +83,9 @@ self.onmessage = async (event) => {
         if ("plan.txt" in event.data) {
             self.pyodide.FS.writeFile("/plan.txt", event.data["plan.txt"]);
         }
+        if ("rooms.txt" in event.data) {
+            self.pyodide.FS.writeFile("/rooms.txt", event.data["rooms.txt"]);
+        }
         if ("gfx.png" in event.data) {
             await pyodide.loadPackage("pillow");
             self.pyodide.FS.writeFile("gfx/custom.png", event.data["gfx.png"]);

@@ -214,6 +214,8 @@ def _cutCrossed(c, r):
     below_ledge = c.split(east_ledge, "D5 Room Below the East Ledge", [])  # 0x18F
     pot_door = c.split(pot_locked, "D5 Pot Locked Room Doorway", [])      # 0x183
     beaten, _ = c.drop(miniboss, stairs)
+    # New stairs can lead to the chest's side of the bridge room: he can jump back from there, and use keys on the other side
+    c["D5 Bridge Room"].connect(c["D5 Bridge Room Entrance"], AND(FEATHER, PEGASUS_BOOTS), back=False)
 
     c.apart({
         entrance: 0x1A1, river: 0x19F, before_ledge: 0x1A0, "D5 Entrance Ledge": 0x1A0, compass: 0x19E, "D5 Crystal Room Entrance": 0x181,

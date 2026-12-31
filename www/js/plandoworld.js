@@ -84,7 +84,7 @@ function worldTab() {
     }).join("");
     if (c.entrances.length) html += section("entrances", "Entrances", howMany("entrances"), c.entrances.length);
     if (c.doorDungeons.length) html += section("doors", "Dungeon doors", howMany("doors") + howMany("shut") + howMany("mix") + howMany("vanilla") + c.built.length, "");
-    if (c.canBuild) html += section("rooms", "Your rooms", 0, library().length || "");
+    html += section("rooms", "Your rooms", 0, library().length || "");
     if (c.goals.length) html += section("bingo", "Bingo board", howMany("bingo"), 25);
     if (c.hints.length) html += section("hints", "Hint texts", howMany("hints"), c.hints.length);
     if (c.prices.length) html += section("prices", "Prices", howMany("prices"), c.prices.length);

@@ -209,7 +209,7 @@ function roomsPage() {
     let html = `<button class="back" data-back="1">&lsaquo; World</button><p class="here">Your rooms</p>`;
     if (!R.kit) return html + waitKit();
     const list = library();
-    html += `<p class="note">Draw rooms of your own and put them in the dungeons you build (Dungeon doors, Build this dungeon yourself). They stay here for your next plans.</p><div class="mix"><button class="go" data-room8="new">Draw a room</button><button data-room8="paste">Add one from text</button></div>`;
+    html += `<p class="note">Draw rooms of your own and put them in the dungeons you build (Dungeon doors, Build this dungeon yourself). Or leave it to the seed: the setting Custom rooms mixes them in. They stay here for your next plans.</p><div class="mix"><button class="go" data-room8="new">Draw a room</button><button data-room8="paste">Add one from text</button></div>`;
     return html + `<div class="kit big3">${list.map((x) => ownCard(`data-own="${x.id}"`, x.code)).join("")}</div>` + (list.length ? "" : `<p class="wait">No rooms yet.</p>`);
 }
 function toolButton(id, name, kind) {

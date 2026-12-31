@@ -1500,6 +1500,47 @@ var options =
   ]
  },
  {
+  "key": "customrooms",
+  "category": "Entrances",
+  "short_key": "_U",
+  "label": "Custom rooms (test)",
+  "description": "Puts rooms that you made into the dungeons. Make them in the plando maker: World, Your rooms. Rooms that don't work yet are left out. With a plan, you place them yourself.\n[Rare] About one screen for each dungeon.\n[Common] About three screens for each dungeon.\n[Many] About eight screens for each dungeon. A room can come up to three times.\n[Random] Each seed picks one of these.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "rare",
+    "short": "r",
+    "label": "Rare"
+   },
+   {
+    "key": "common",
+    "short": "c",
+    "label": "Common"
+   },
+   {
+    "key": "many",
+    "short": "m",
+    "label": "Many"
+   },
+   {
+    "key": "random",
+    "short": "a",
+    "label": "Random"
+   }
+  ],
+  "visible_if": [
+   "crossdoors",
+   "contained",
+   "stairs"
+  ]
+ },
+ {
   "key": "entranceshuffle",
   "category": "Entrances",
   "short_key": "E",

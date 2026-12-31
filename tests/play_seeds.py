@@ -24,6 +24,7 @@ def settingsFor(number, args):
         "vanilladungeons": r.choice(["", "", "random"]),
         "insane": r.choice(["", "rare", "common", "many", "random"]), "dungeonfloors": r.choice(["", "2", "4"]),
     }
+    settings["customrooms"] = random.Random("custom %d" % number).choice(["", "rare", "common", "many", "random"])
     if args.chain:
         settings.update(overworld="dungeonchain", entranceshuffle="none", dungeonchainlength=r.choice("345678"))
     return common.withSettings(settings, args)
@@ -64,6 +65,12 @@ class Player:
         room = before.get(check.room, check.room)
         if room in rooms.side:
             return [(room, 0)]
+        own = rooms.rom.own_rooms.get(room)
+        if own and own.drawing:  # (its chest: as tiles.py _drawn has it)
+            drawing = own.part().drawing
+            before = drawing.chest + drawing.wide
+            screens = [other for other, its in rooms.rom.own_rooms.items() if its.drawing and (its.id & 0xFF, its.number) == (own.id & 0xFF, own.number)]
+            return [(screens[drawing.screen[before]], drawing.parts()[drawing.screen[before]].local(before))]
         ground = [(room, tile) for tile in range(80) if rooms.free[room][tile] and not self.graph.isGap((room, tile))]
         if type(check).__name__ == "BossFight":  # (his item lies somewhere on the floor of the fight)
             x1, y1, x2, y2 = fights.ROOMS[check.room]["floor"]

@@ -32,6 +32,11 @@ COPIES = (
     0x225, 0x229, 0x23E, 0x240, 0x244, 0x245, 0x246, 0x255, 0x256, 0x258,
 )
 
+# The setting customrooms: how many screens it adds for each dungeon, and how often the same room can come
+MIX = {"rare": (1, 1), "common": (3, 1), "many": (8, 3)}
+MOST_SAVED = 99  # (R1 to R99)
+
+saved = []     # the texts of the player's rooms (roomdraw.py), for that setting: main.py --rooms
 names = ()     # the ones of this seed, in the order of their numbers
 drawings = {}  # {"R1": roomdraw.Drawing}
 
@@ -147,6 +152,42 @@ def checkNames(wanted, drawn):
 
 MOST_CAMERAS = 128  # (more than there is space for on the dungeon maps, but for very small ones)
 _numbers, _names = {}, {}
+
+
+def readSaved(text):
+    """A file with a room in each line"""
+    return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+def works(code):
+    try:
+        roomdraw.Drawing(code).check()
+        return True
+    except (roomdraw.Problem, ValueError):
+        return False
+
+
+def mix(rnd, amount, dungeons):
+    """Some of the saved rooms, for so many dungeons: the names and drawings that use() takes"""
+    if amount == "random":
+        amount = rnd.choice(list(MIX))
+    screens, most = MIX[amount]
+    codes = [code for code in dict.fromkeys(saved) if works(code)]
+    if not codes:
+        raise ChoiceError("Custom rooms: " + ("none of your saved rooms works yet" if saved else "you have no saved rooms"))
+    drawn = {"R%d" % (n + 1): code for n, code in enumerate(rnd.sample(codes, min(len(codes), MOST_SAVED)))}
+    left, wanted, cameras, picks = screens * dungeons, [], 0, []
+    for again in range(most):  # (each once before one comes again)
+        picks += [(name, again) for name in rnd.sample(sorted(drawn), len(drawn))]
+    for name, again in picks:
+        drawing = roomdraw.read(drawn[name])
+        size = len(drawing.screens)
+        if size > left and wanted or drawing.camera and cameras == MOST_CAMERAS:
+            continue
+        left -= size
+        cameras += drawing.camera
+        wanted += ["%s%s%s" % (name, ".%d" % (n + 1) if size > 1 else "", "+%d" % again if again else "") for n in range(size)]
+    return wanted, drawn
 
 
 def key():

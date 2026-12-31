@@ -316,6 +316,13 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description="""Random bosses and minibosses in ordinary dungeon rooms. The doors stay shut until you win, and the bosses hold an item. The minibosses of the dungeons are random too. The boss before each instrument stays, unless Boss shuffle is on.
 [Random] Each dungeon has its own amount, from none to many.""",
                 visible_if=['crossdoors', 'contained', 'stairs']),
+            Setting('customrooms', 'Entrances', '_U', 'Custom rooms (test)', options=[('', '', 'Off'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('random', 'a', 'Random')], default='',
+                description="""Puts rooms that you made into the dungeons. Make them in the plando maker: World, Your rooms. Rooms that don't work yet are left out. With a plan, you place them yourself.
+[Rare] About one screen for each dungeon.
+[Common] About three screens for each dungeon.
+[Many] About eight screens for each dungeon. A room can come up to three times.
+[Random] Each seed picks one of these.""",
+                visible_if=['crossdoors', 'contained', 'stairs']),
             Setting('entranceshuffle', 'Entrances', 'E', 'Entrance randomizer', options=[("none", '', "Default"), ("simple", 's', "Simple"), ("split", 'S', "Split"), ("mixed", 'm', "Mixed"), ("wild", 'w', "Wild"), ("chaos", "c", "Chaos"), ("insane", 'i', "Insane"), ("madness", 'M', "Madness")], default='none',
                 description="""Randomizes where overworld entrances lead to.
 [Simple] Single entrance caves that contain items are randomized.
@@ -721,6 +728,7 @@ X, Y, L and R need the extra item buttons.''',
         if not self.crossdoors:
             req("insane", "", "Insane Mode needs Crossed doors")
             req("dungeonfloors", "", "Dungeon floors need Crossed doors")
+            req("customrooms", "", "Custom rooms need Crossed doors")
         if self.overworld == "nodungeons":
             dis("owlstatues", "dungeon", "", "No dungeons does not work with owl statues in dungeons")
             dis("owlstatues", "both", "overworld", "No dungeons does not work with owl statues in dungeons")

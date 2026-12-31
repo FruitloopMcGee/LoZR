@@ -76,6 +76,10 @@ def makeSeed(rom, settings, filename):
     arguments = [rom, "-o", filename]
     for name, value in settings.items():
         arguments += ["-s", "%s=%s" % (name, int(value) if isinstance(value, bool) else value)]
+    if settings.get("customrooms"):
+        arguments += ["--rooms", filename + ".rooms"]
+        with open(filename + ".rooms", "w", encoding="utf-8") as f:
+            f.write("\n".join(drawnRooms(str(settings["seed"]))))
     output = io.StringIO()
     try:
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
@@ -95,3 +99,11 @@ def withSettings(settings, args):
 def describe(settings):
     """The settings that are not off or empty, in short"""
     return " ".join("%s=%s" % (name, int(value) if isinstance(value, bool) else value) for name, value in settings.items() if value)
+
+
+def drawnRooms(seed):
+    """Some rooms as somebody could draw them, for the setting customrooms"""
+    import random
+    import plans
+    r = random.Random("rooms " + seed)
+    return [plans.drawBig(r) if r.random() < .3 else plans.drawRoom(r) for _ in range(r.choice((1, 4, 8)))]

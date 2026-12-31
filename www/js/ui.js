@@ -274,8 +274,20 @@ function updateSettingsVisibility() {
     }
 }
 
+// The setting Custom rooms, when it does something (it needs Crossed doors)
+function customRoomsOn() {
+    var e = ID("customrooms");
+    return typeof lozrPlan != "undefined" && !!e && !!e.value && !e.parentNode.parentNode.classList.contains("hidden");
+}
+
 // Settings that need the LoZR core (the custom SameBoy) for their full effect (settings.py needs_core): a note under them
 function updateCoreNotes() {
+    if (ID("roomsnote") && typeof lozrPlan != "undefined") {
+        var rooms = lozrPlan.rooms().length;
+        ID("roomsnote").classList.toggle("hidden", !customRoomsOn());
+        ID("roomsnote").style.color = rooms ? "inherit" : "";
+        ID("roomsnote").textContent = rooms ? "You have " + rooms + (rooms == 1 ? " room." : " rooms.") : "You have no rooms yet. Draw some in the plando maker: World, Your rooms.";
+    }
     if (typeof updatePreviews === "function") updatePreviews();
     for (var s of options) {
         if (!s.needs_core || !ID(s.key) || !ID("corenote-" + s.key)) continue;
@@ -459,7 +471,7 @@ function buildUI(filter_function, collapsible) {
             }
             last_cat = s.category;
         }
-        html += `<div class="col-sm-12 col-md-6 col-lg-4 inputcontainerparent${s.needs_core ? " hascorenote" : ""}">`;
+        html += `<div class="col-sm-12 col-md-6 col-lg-4 inputcontainerparent${s.needs_core || s.key == "customrooms" ? " hascorenote" : ""}">`;
         var preview = typeof previewHtml === "function" ? previewHtml(s.key) : "";
         html += `<div class="inputcontainer tooltip ${preview ? "" : "bottom"}" aria-label="${s.description.trim().replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}">`;
         html += `<label for='${s.key}'>${s.label}:</label>`;
@@ -493,6 +505,8 @@ function buildUI(filter_function, collapsible) {
         html += `</div>`;
         if (s.needs_core)
             html += `<div class="corenote hidden" id="corenote-${s.key}">Needs the LoZR core for the full effect.</div>`;
+        if (s.key == "customrooms")
+            html += `<div class="corenote hidden" id="roomsnote"></div>`;
         html += preview;
         html += `</div>`;
     }
@@ -643,6 +657,10 @@ async function startRomGeneration()
         alert("Your plan is not ready: it needs an item that you took out. Open it in the plando maker and place the item.");
         return;
     }
+    if (customRoomsOn() && !planned && !lozrPlan.rooms().length) {
+        alert("Custom rooms is on, but you have no rooms yet. Draw some in the plando maker: World, Your rooms.");
+        return;
+    }
     ID("generatingdialog").checked = true;
     startProgress();
     randomGenerationString();
@@ -666,7 +684,12 @@ async function startRomGeneration()
         if (plan.ok === false) args.push("--planforce");
         data['plan.txt'] = new TextEncoder().encode(lozrPlan.text(plan));
     }
-    if (ID("sharerow")) ID("sharerow").style.display = plan ? "none" : "flex";  // (a link has the settings and the seed, not the plan)
+    var mixed = customRoomsOn() && !plan;
+    if (mixed) {
+        args.push("--rooms", "/rooms.txt");
+        data["rooms.txt"] = new TextEncoder().encode(lozrPlan.rooms().join("\n"));
+    }
+    if (ID("sharerow")) ID("sharerow").style.display = plan || mixed ? "none" : "flex";  // (a link has the settings and the seed, not the plan or the rooms)
     e = ID("gfxmod")
     if (e.value == "custom" && ID('customgfxfile').value) {
         args.push("-s");

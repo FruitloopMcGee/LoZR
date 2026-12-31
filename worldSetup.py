@@ -321,18 +321,39 @@ class WorldSetup:
         if doors_change or choices and (choices.doors or choices.shut):
             import doorrando
             import logic.doors
-            fits = logic.doors.keysFit(settings, self)
             # (in a chain only its own: a generated dungeon can be in the rooms of one that is not in the chain)
             dungeons = range(9) if self.dungeon_chain is None else [dungeon for dungeon in self.dungeon_chain if isinstance(dungeon, int)]
-            if doors_change:
-                self.doors = doorrando.pick(choices.doorRnd(rnd) if choices else rnd, settings, [dungeon for dungeon in dungeons if dungeon not in vanilla], fits,
-                                            choices.builds(settings, dungeons, vanilla) if choices else {})
+            mixed = [dungeon for dungeon in dungeons if dungeon not in vanilla]
+            if settings.customrooms and mixed and choices is None:  # (in the plando maker he puts them where he likes)
+                fits = self._mixRooms(settings, rnd, mixed)
+            else:
+                fits = logic.doors.keysFit(settings, self)
+                if doors_change:
+                    self.doors = doorrando.pick(choices.doorRnd(rnd) if choices else rnd, settings, mixed, fits, choices.builds(settings, dungeons, vanilla) if choices else {})
             if choices:
                 choices.changeDoors(self, settings, dungeons, fits)
             if self.doors.rooms:
                 self.bingo_goals = bingo.withCrossedDoors(self.bingo_goals, settings, self.doors.rooms)
             if self.doors.fights:
                 self._dropEnemies()
+
+    def _mixRooms(self, settings, rnd, dungeons):
+        """The doors, with some of the player's own rooms (settings.customrooms). If these don't fit: with fewer of them"""
+        import doorrando
+        import logic.doors
+        import ownrooms
+        wanted, drawn = ownrooms.mix(rnd, settings.customrooms, len(dungeons))
+        whole = list(dict.fromkeys(map(ownrooms.wholeOf, wanted)))
+        for share in (1, .6, .3):
+            some = whole[:max(1, round(len(whole) * share))]
+            ownrooms.use([name for name in wanted if ownrooms.wholeOf(name) in some], drawn)
+            fits = logic.doors.keysFit(settings, self)
+            try:
+                self.doors = doorrando.pick(rnd, settings, dungeons, fits, {})
+                return fits
+            except Error as e:
+                problem = e
+        raise problem
 
     def _pickChecks(self, settings, rnd, choices=None):
         """The pots and enemies with a check, and the goal"""

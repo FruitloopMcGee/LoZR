@@ -22,6 +22,10 @@ var lozrPlan = {
             return sum + (name == "rooms" ? new Set(keys.map(function (key) { return key.slice(0, 2); })).size : keys.length);
         }, 0);
     },
+    // The rooms that he drew (js/plandoroom.js), for the setting customrooms: one in each line
+    rooms: function () {
+        try { return (JSON.parse(localStorage.getItem("lozrRooms")) || []).map(function (room) { return room.code; }).filter(Boolean); } catch (e) { return []; }
+    },
     size: function (plan) { return lozrPlan.count(plan) + lozrPlan.choices(plan); },
     // The plan as a file (plan.py). names: {place: its name}, for whoever reads it
     text: function (plan, names) {

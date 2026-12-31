@@ -16,7 +16,8 @@ const partNumber = (room) => +(room.match(/\.(\d+)/) || [0, 1])[1] - 1;
 function drawnShape(code, id) {
     const r = roomFrom(code), size = sizeOf(r), [base, copy] = id.split("+"), name = (n) => base + (r.screens.length > 1 ? "." + (n + 1) : "") + (copy ? "+" + copy : "");
     const doors = r.screens.map((_, n) => Object.fromEntries(Object.entries(r.exits).filter(([key]) => exitOf(key)[0] === n).map(([key, exit]) => [exitOf(key)[1], exit.at])));
-    return {id: id, drawn: code, rooms: r.screens.map((s, n) => [name(n), s.x - r.screens[0].x, s.y - r.screens[0].y, doors[n]]),
+    const only = r.screens.map((_, n) => Object.entries(r.exits).filter(([key, exit]) => exitOf(key)[0] === n && exit.only).map(([key]) => exitOf(key)[1]).join(""));
+    return {id: id, drawn: code, rooms: r.screens.map((s, n) => [name(n), s.x - r.screens[0].x, s.y - r.screens[0].y, doors[n], only[n]]),
         doors: r.screens.flatMap((s, n) => Object.entries(doors[n]).map(([side, at]) => [side, at, s.x - r.screens[0].x, s.y - r.screens[0].y])), sides: [..."NESW"].filter((side) => doors.some((d) => side in d)).join(""),
         names: [title(r.name)], home: r.look, stairs: 0, spot: false, stays: null, part: null, free: r.cells.includes(CHEST) ? 1 : 0, locks: 0, copy: true,
         left: size.left - r.screens[0].x, top: size.top - r.screens[0].y, wide: size.wide, high: size.high};
@@ -112,14 +113,14 @@ function putAt(p, x, y, cells) { for (const [room, dx, dy] of p.rooms) cells[key
 function canBe(p, x, y, cells) {
     return p.rooms.every(([, dx, dy]) => inside(x + dx, y + dy) && !(key(x + dx, y + dy) in cells)) && (!p.entrance || p.rooms.every(([room, , dy]) => room !== p.id || y + dy === 7) && y + p.top + p.high === 8);
 }
-function doorsOf(room) { const r = pieceOf(room).rooms.find((x) => x[0] === room); return r[3]; }
+const roomIn = (room) => pieceOf(room).rooms.find((x) => x[0] === room);
+function doorsOf(room) { return roomIn(room)[3]; }
+// Do they join there? Two exits that both only lead in don't: that is a wall (crossed.py _joints)
+const meet = (r, side, other) => !!other && doorsOf(other)[BACK[side]] === r[3][side] && !((r[4] || "").includes(side) && (roomIn(other)[4] || "").includes(BACK[side]));
 // How many of its exits meet one of the others there
 function joints(p, x, y, cells) {
     let n = 0;
-    for (const [side, at, dx, dy] of p.doors) {
-        const other = cells[key(x + dx + SIDES[side][0], y + dy + SIDES[side][1])];
-        if (other && doorsOf(other)[BACK[side]] === at) n++;
-    }
+    for (const r of p.rooms) for (const side of Object.keys(r[3])) if (meet(r, side, cells[key(x + r[1] + SIDES[side][0], y + r[2] + SIDES[side][1])])) n++;
     return n;
 }
 // Where the piece can go so that one of its rooms is on this square: [x, y, joints], the best
@@ -154,7 +155,7 @@ function problems() {
     const group = new Map([...here].map((p) => [p, p])), of = (p) => { while (group.get(p) !== p) p = group.get(p); return p; };
     for (const [at, room] of Object.entries(B.cells)) for (const [side, place] of Object.entries(doorsOf(room))) {
         const other = B.cells[key(+at[0] + SIDES[side][0], +at[1] + SIDES[side][1])];
-        if (other && doorsOf(other)[BACK[side]] === place) group.set(of(pieceOf(room)), of(pieceOf(other)));
+        if (meet(roomIn(room), side, other)) group.set(of(pieceOf(room)), of(pieceOf(other)));
     }
     const lost = [...here].filter((p) => ![...here].some((q) => of(q) === of(p) && (q.spot || q.entrance)));
     if (lost.length) list.push([(lost.length === 1 ? "A room" : lost.length + " rooms") + " can't be reached: no exit leads there, and there is no place for stairs", null, lost]);
@@ -192,7 +193,7 @@ function buildPage() {
         html += `<button data-cell8="${k}" class="free${held ? fits[2] ? " plus good" : " plus soft" : open.has(k) ? " plus" : ""}" style="left:${x * 12.5}%;top:${y * 12.5}%" aria-label="Square ${x + 1}, ${y + 1}">${held || open.has(k) ? "+" : ""}</button>`;
     }
     for (const [at, room] of Object.entries(B.cells)) for (const [side, place] of Object.entries(doorsOf(room))) {
-        const other = B.cells[key(+at[0] + SIDES[side][0], +at[1] + SIDES[side][1])], joined = other && doorsOf(other)[BACK[side]] === place;
+        const other = B.cells[key(+at[0] + SIDES[side][0], +at[1] + SIDES[side][1])], joined = meet(roomIn(room), side, other);
         if (joined && "SE".includes(side)) html += mark(side, place, +at[0], +at[1], 8, 8, "joined");
         else if (!joined) html += mark(side, place, +at[0], +at[1], 8, 8, other || !inside(+at[0] + SIDES[side][0], +at[1] + SIDES[side][1]) ? "shut" : "");
     }

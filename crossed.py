@@ -714,12 +714,13 @@ def _partners(p, n, fits):
 
 
 def _joints(p, cells):
-    """The doorways that join on this map: (room, side, the room there)"""
+    """The doorways that join on this map: (room, side, the room there). Not two that both only lead in (a drawn room can have such): walls, then"""
+    only_in = lambda room, side: (room, p.behind[room, side]) in doorrando.OWN_ONLY_IN
     for (x, y), room in cells.items():
         for side, at in p.doors[room].items():
             if side in "ES":
                 other = cells.get(_next((x, y), side))
-                if other is not None and p.doors[other].get(OPPOSITE[side]) == at:
+                if other is not None and p.doors[other].get(OPPOSITE[side]) == at and not (only_in(room, side) and only_in(other, OPPOSITE[side])):
                     yield room, side, other
 
 

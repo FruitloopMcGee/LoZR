@@ -47,6 +47,7 @@ def settingsFor(number, args):
         "freecamera": r.random() < .3, "bombcaves": r.random() < .3, "lostwoods": r.random() < .5, "rooster": r.random() < .6,
         "hpmode": r.choice(["default", "default", "5hit", "1", "low"]), "traps": r.choice(["", "", "many"]), "checksleft": r.random() < .5,
     }
+    settings["customrooms"] = random.Random("custom %d" % number).choice(["", "rare", "common", "many", "random"]) if crossed else ""
     if chain:
         settings.update(overworld="dungeonchain", entranceshuffle="none", randomstartlocation=False, dungeonshuffle=False,
                         dungeonchainlength=r.choice("345678"), goal=r.choice(["instruments", "bingo"]), potsanity="", enemysanity="", bushsanity="")
@@ -148,6 +149,9 @@ def walkingProblems(checks, doors, rom, settings):
     bad, graph = [], tiles.Graph(rom, doors, careful=settings.logic in ("", "casual"))
     dungeons = doors.crossed
     everywhere = graph.roomsOf(graph.flood(dungeons, lambda need: True))
+    whole = {room: (own.id & 0xFF, own.number) for room, own in rom.own_rooms.items() if own.drawing}  # (tiles.py only looks at the exits of a big room)
+    there = {whole[room] for room in everywhere if room in whole}
+    everywhere |= {room for room in whole if whole[room] in there}
     missing = set(graph.rooms.at) - everywhere - tiles.BOSS_VIEWS
     if missing:
         bad.append("no way into %s" % " ".join("%03X" % room for room in sorted(missing)))
