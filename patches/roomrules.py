@@ -1683,6 +1683,9 @@ RidesCart:
     ld   a, [CART_ON]
     cp   $02
     ret  nz
+    ldh  a, [$FF7A]             ; (its picture is in the ROM: only the LoZR core shows it)
+    cp   $01
+    ret  nz
     xor  a
     ldh  [$FFF1], a
     ldh  [$FFED], a

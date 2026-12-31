@@ -601,6 +601,9 @@ Beams:
     ldh  a, [$FF4F]         ; (the old room's: it stays)
     rra
     ret  c
+    ldh  a, [$FF7A]         ; (the LoZR core has no need of it)
+    cp   $01
+    ret  z
     ld   a, e
     dec  a
     cp   $08
@@ -608,7 +611,7 @@ Beams:
     push bc
     push de
     push hl
-    ld   bc, $00C0
+    ld   bc, $%(beams_size)04X
     ld   hl, $%(beams)04X
     inc  a
     jr   .map2
@@ -619,7 +622,7 @@ Beams:
     jr   nz, .map
     ld   a, $01
     ldh  [$FF4F], a
-    ld   d, $88
+    ld   d, $%(beams_to)02X
     ld   bc, $%(beams_bank)02X00
     ld   e, 12
     call Copy
@@ -1283,7 +1286,7 @@ def addSlides(rom, maps, joints):
     color_rooms = rom.banks[COLOR_ROOMS[0]][COLOR_ROOMS[1]:COLOR_ROOMS[1] + 22 * 2]
     dungeons, ours = sorted(set(maps.values())), any(room >= ownrooms.FIRST for room in maps)
     from patches import roompieces
-    sources = {"rules_bank": banks.ROOM_RULES, "beams": roompieces.FLOOR_ART, "beams_bank": roompieces.BANK, "dma": DMA_ADDR, "classes": CLASSES, "joints": JOINTS, "bank": BANK, "code": CODE,
+    sources = {"rules_bank": banks.ROOM_RULES, "beams": roompieces.SETS, "beams_size": roompieces.SET_SIZE, "beams_to": roompieces.VRAM >> 8, "beams_bank": roompieces.BANK, "dma": DMA_ADDR, "classes": CLASSES, "joints": JOINTS, "bank": BANK, "code": CODE,
                "own": OWN, "colors": COLORS, "color_rooms": ", ".join("$%02X" % byte for byte in color_rooms),
                "floors": pointers(COLOR_FLOOR, FLOORS), "walls": pointers(rom.banks[COLOR_WALLS[0]][COLOR_WALLS[1]], WALLS), "items": pointers(COLOR_ITEMS, ITEMS),
                **(OWN_JOINTS if ours else dict.fromkeys(OWN_JOINTS, "")),

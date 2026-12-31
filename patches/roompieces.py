@@ -6,6 +6,9 @@ So the light runs through the room. A beam is an object of its own, on the floor
 Carts: Link pushes against one, hops in and rides along the rails to the next station. If they lead nowhere he comes back. While he rides, the
 cart is a picture of patches/roomrules.py's drawer (Gems).
 
+The LoZR core takes the pictures from here (its command 20): the video memory has no space for them. Any other core: LoadArt puts them where the
+trade items' sprites are (patches/bank3f.py), which look wrong then.
+
 Their objects have numbers that dungeons do not use, but caves and houses do. So inside the dungeons the game reads what objects look like, and
 how solid they are, in another bank (banks.OBJECT_TILES)."""
 import binascii
@@ -15,14 +18,15 @@ from assembler import ASM, Assembler
 from patches import banks, pieceart
 
 BANK = banks.ROOM_PIECES
-CODE, TILES, KIND, PASS, ENDS, SOLIDS, BALLS, FLOOR_ART, ART, BALL_LISTS = 0x4000, 0x5C00, 0x6000, 0x6100, 0x6200, 0x6300, 0x6400, 0x6800, 0x6E00, 0x7200  # the code, each object's 4 tiles, which kind it is,
-# does light go on there, where rails lead, how solid it is, the beams on each dungeon's floor (12 tiles each), the other pictures
+CODE, TILES, KIND, PASS, ENDS, SOLIDS, BALLS, SETS, BALL_LISTS = 0x4000, 0x5C00, 0x6000, 0x6100, 0x6200, 0x6300, 0x6400, 0x6800, 0x5000  # the code, each object's 4 tiles, which kind it is,
+# does light go on there, where rails lead, how solid it is, the balls' lists, all pictures for each dungeon (its floor is behind the light)
+SET_SIZE = 0x280
 STATE = 0xBFD8                                  # save memory, behind patches/roomrules.py STATE
 SWITCH, SWITCH_STUB, SWITCH_STUB_2 = 0x3905, 0x004B, 0x0166  # bank 0: SwitchToObjectsTilemapBank; free: 5 bytes between the interrupts, 9 that
 # patches/core.py made space for at the start (they are run through: a jump over them)
 GET_PHYSICS = 0x2A12
 VRAM = 0x8000 + pieceart.FIRST_TILE * 16
-ART_TILES = 12                                  # those of the beams on the floor
+SPRITES = 0x7F00                                # the sprites' pictures
 SOLID = {**dict.fromkeys((*roomdraw.LIGHTS, *roomdraw.MIRRORS, roomdraw.TURN_SLASH, roomdraw.TURN_BACK, roomdraw.SUN, roomdraw.SUN_LIT, roomdraw.CART), 0x01),
          **dict.fromkeys((*roomdraw.PIT_BEAMS, *roomdraw.TRACKS.values(), *roomdraw.POINTS.values()), 0x50),
          **dict.fromkeys((*roomdraw.BEAMS, roomdraw.STATION), 0x00)}
@@ -51,6 +55,8 @@ B_NEXT      := C_ON + 7         ; one was hit: what turns next, and how many are
 B_LEFT      := C_ON + 9
 B_CELL      := C_ON + 10        ; which one ($FF: none), and how long it still looks like that
 B_TIME      := C_ON + 11
+SETS        := $%(sets)04X     ; the pictures
+SET_SIZE    := $%(set_size)04X
 BALLS       := $%(balls)04X     ; for each room of our own the address of its balls: the cell, how many turn, these. $FF: no more
 BALL        := $%(ball)02X
 BALL_HIT    := $%(ball_hit)02X
@@ -77,6 +83,7 @@ CART        := $%(cart)02X
     jp   LoadArt                ; +6
 
 Frame:
+    call Pictures
     call Cart
     call Turn
     call Ball
@@ -847,14 +854,61 @@ Put:
     ld   a, BANK_SELF
     jp   $091D                  ; (its colors)
 
+; -> z: a core that takes them from the ROM
+HasPictures:
+    ldh  a, [$FF7E]
+    cp   $5A
+    ret  nz
+    ldh  a, [$FF7A]
+    cp   $01
+    ret
+; Where they are. (In each frame: a state from another core does not know)
+Pictures:
+    call HasPictures
+    ret  nz
+    ldh  a, [$FFF7]             ; hMapId: each floor has its own beams, then come the others
+    and  $07
+    ld   hl, SETS
+    ld   de, SET_SIZE
+    inc  a
+    jr   .map2
+.map:
+    add  hl, de
+.map2:
+    dec  a
+    jr   nz, .map
+    ld   d, h
+    ld   e, l
+    ld   hl, $DDB0              ; the core's parameters
+    ld   a, e
+    ld   [hl+], a
+    ld   a, d
+    ld   [hl+], a
+    ld   a, BANK_SELF
+    ld   [hl+], a
+    ld   a, $%(first)02X
+    ld   [hl+], a
+    ld   a, $%(count)02X
+    ld   [hl+], a
+    ld   a, LOW($%(sprites)04X)
+    ld   [hl+], a
+    ld   a, HIGH($%(sprites)04X)
+    ld   [hl+], a
+    ld   [hl], BANK_SELF
+    ld   a, 20
+    ldh  [$FF7F], a
+    ret
+
 ; ---- As a dungeon's tiles load, the screen is off
 LoadArt:
+    call HasPictures
+    ret  z
     ld   a, $01
     ldh  [$FF4F], a             ; rVBK
     ldh  a, [$FFF7]             ; hMapId
     and  $07
-    ld   hl, $%(floor_art)04X
-    ld   bc, $00C0
+    ld   hl, SETS
+    ld   bc, SET_SIZE
     inc  a
     jr   .map2
 .map:
@@ -864,9 +918,6 @@ LoadArt:
     jr   nz, .map
     ld   de, $%(vram)04X
     call $2914                  ; CopyData
-    ld   hl, $%(art)04X
-    ld   bc, $%(art_size)04X
-    call $2914
     xor  a
     ldh  [$FF4F], a
     ret
@@ -901,19 +952,17 @@ def _floorOf(rom, map_nr):
 
 
 def addArt(rom):
-    bank = rom.banks[BANK]
+    bank, pool = rom.banks[BANK], pieceart.pool()
     for map_nr in range(8):
-        data = pieceart.pool().beams(_floorOf(rom, map_nr))
-        bank[FLOOR_ART - 0x4000 + map_nr * len(data):FLOOR_ART - 0x4000 + (map_nr + 1) * len(data)] = data
-    data = pieceart.pool().data()
-    assert ART + len(data) <= BALL_LISTS
-    bank[ART - 0x4000:ART - 0x4000 + len(data)] = data
+        data, at = pool.beams(_floorOf(rom, map_nr)) + pool.data(), SETS - 0x4000 + map_nr * SET_SIZE
+        assert len(data) <= SET_SIZE and at + SET_SIZE <= SPRITES - 0x4000
+        bank[at:at + len(data)] = data
+    bank[SPRITES - 0x4000:SPRITES - 0x4000 + 0x100] = pool.spriteData()
 
 
 def tileAt(number, map_nr):
     """(bank, where in it) of this tile: one of the video memory's bank 1"""
-    number -= pieceart.FIRST_TILE
-    return BANK, (FLOOR_ART + (map_nr * ART_TILES + number) * 16 if number < ART_TILES else ART + (number - ART_TILES) * 16) - 0x4000
+    return BANK, SETS - 0x4000 + map_nr * SET_SIZE + (number - pieceart.FIRST_TILE) * 16
 
 
 def isPiece(number):
@@ -932,8 +981,7 @@ def addColors(rom):
         attributes, start = rom.banks[info.attribute_bank], info.attribute_addr & 0x3FFF
         for number, those in pieceart.pool().objects.items():
             like = pieceart.LIKE.get(number, pieceart.OTHERS_LIKE) if number != roomdraw.CART or map_nr not in pieceart.STONE_CARTS else pieceart.OTHERS_LIKE
-            mark = bossdoors.MARK if number in (*roomdraw.BEAMS, *roomdraw.PIT_BEAMS) else 0
-            attributes[start + number * 4:start + number * 4 + 4] = bytes(attributes[start + like * 4 + n] & 0x07 | flip | bossdoors.VRAM1 | mark for n, (_, flip) in enumerate(those))
+            attributes[start + number * 4:start + number * 4 + 4] = bytes(attributes[start + like * 4 + n] & 0x07 | flip | bossdoors.VRAM1 | bossdoors.MARK for n, (_, flip) in enumerate(those))
 
 
 def tileColors():
@@ -955,12 +1003,12 @@ def addPieces(rom):
     names = {"bank": BANK, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
              "turn_slash": roomdraw.TURN_SLASH, "turn_back": roomdraw.TURN_BACK, "sun": roomdraw.SUN, "sun_lit": roomdraw.SUN_LIT, "beam": roomdraw.BEAMS[0], "pit_beam": roomdraw.PIT_BEAMS[0],
              "light_down": roomdraw.LIGHT_DOWN, "light_up": roomdraw.LIGHT_UP, "light_left": roomdraw.LIGHT_LEFT, "light_right": roomdraw.LIGHT_RIGHT,
-             "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "floor_art": FLOOR_ART, "vram": VRAM, "art": ART, "art_size": len(pieceart.pool().data())}
+             "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "sets": SETS, "set_size": SET_SIZE, "vram": VRAM, "sprites": SPRITES, "first": pieceart.FIRST_TILE, "count": len(pieceart.pool().tiles)}
     asm = Assembler()
     asm.process(CODE_ASM % names, base_address=CODE, bank=BANK)
     asm.link()
     code, bank = list(asm.getSections())[0].data, rom.banks[BANK]
-    assert not any(bank) and CODE + len(code) <= TILES, len(code)
+    assert not any(bank) and CODE + len(code) <= BALL_LISTS, len(code)
     bank[0:len(code)] = code
     for number in (roomdraw.FLOOR, *roomdraw.BEAMS):
         bank[KIND - 0x4000 + number] = roomdraw.FLOOR
@@ -987,7 +1035,7 @@ def addPieces(rom):
         if balls:
             data = b"".join(bytes((cellOf(part.local(ball)), len(cells), *(cellOf(part.local(cell)) for cell in cells))) for ball, cells in balls) + b"\xFF"
             if data not in lists:
-                assert at + len(data) <= 0x8000, "too many crystal balls"
+                assert at + len(data) <= TILES, "too many crystal balls"
                 bank[at - 0x4000:at - 0x4000 + len(data)] = data
                 lists[data] = at
                 at += len(data)

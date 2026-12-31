@@ -8,7 +8,8 @@ import math
 import roomdraw
 
 FLIP_X, FLIP_Y = 0x20, 0x40
-FIRST_TILE = 0x80                               # in the video memory's bank 1, $8800: nothing else is there
+FIRST_TILE = 0xA0                               # in the video memory's bank 1, but only without the LoZR core (that takes them from the ROM): the trade items' place
+SPRITE_TILE = 0xF0                              # the same for the sprites. Without that core there are none
 BEAM_COLORS = (31, 31, 17), (31, 27, 6)          # its middle and its edge, with the LoZR core
 
 LAMP_DOWN = """
@@ -149,14 +150,14 @@ class Pool:
         for number, rows in pictures().items():
             if number not in roomdraw.BEAMS:
                 self.objects[number] = [self._add([row[x:x + 8] for row in rows[y:y + 8]]) for y in (0, 8) for x in (0, 8)]
-        # Last, as sprites (8x16, from an even number on): the left half of the cart and of the cane's platform
-        self.tiles += [["3" * 8] * 8] * (len(self.tiles) % 2)
-        self.sprites = {}
+        assert len(self.tiles) <= 0x38
+        # As sprites (8x16): the left half of the cart, of its front and of the cane's platform
+        self.sprites, self.sprite_tiles = {}, []
         cart = _halves(CART_ART.replace(".", "0"))
         for name, rows in (("cart", cart), ("front", ["0" * 16] * CART_FRONT + cart[CART_FRONT:]), ("platform", _halves(PLATFORM_SPRITE))):
-            self.sprites[name] = FIRST_TILE + len(self.tiles)
-            self.tiles += [[row[:8] for row in rows[y:y + 8]] for y in (0, 8)]
-        assert len(self.tiles) <= 64
+            self.sprites[name] = SPRITE_TILE + len(self.sprite_tiles)
+            self.sprite_tiles += [[row[:8] for row in rows[y:y + 8]] for y in (0, 8)]
+        assert len(self.sprite_tiles) <= 16
 
     def _add(self, tile):
         for flip in (0, FLIP_X, FLIP_Y, FLIP_X | FLIP_Y):
@@ -170,6 +171,9 @@ class Pool:
     def data(self):
         """Without the beams on the floor"""
         return b"".join(_bytes(tile) for tile in self.tiles[12:])
+
+    def spriteData(self):
+        return b"".join(_bytes(tile) for tile in self.sprite_tiles).ljust(0x100, b"\0")
 
     @staticmethod
     def beams(floor):
