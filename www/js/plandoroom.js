@@ -9,15 +9,16 @@ const GEM = 0xD5, ICE_GEM = 0xD6, ICE = 0xF1, VEIL = 0x66, TRAPDOOR = 0xD8, HAND
 const WIDE = 10, HIGH = 8, WALL = 0x03, PIT = 0x01, FLOOR = 0x0D, CHEST = 0xA0, LEVER = 0xC3, LEDGE = {0x21: [0, 1], 0x22: [0, -1], 0x23: [1, 0], 0x24: [-1, 0]};
 // The big pieces. Those that turn when they are tapped again (after the last one: gone), rails by the sides they lead to, and what rails can end at
 const TURNING = [[0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB], [0xC5, 0x99, 0xC6, 0x90], [0x86, 0x87], [0xCE, 0x5F], [0xE6, 0xE7, 0xE8, 0xE9]];
-const RAILS = {EW: 0x7D, NS: 0x7F, ES: 0x05, SW: 0x4E, NW: 0xCD, EN: 0xD3}, RAIL = RAILS.EW, SUN = 0x52, CART = 0xEA, STATION = 0x7C;
+const RAILS = {EW: 0x7D, NS: 0x7F, ES: 0x05, SW: 0x4E, NW: 0xCD, EN: 0xD3}, RAIL = RAILS.EW, SUN = 0x52, CART = 0xEA, STATION = 0x7C, BALL = 0xF3;
 const LEADS = {...Object.fromEntries(Object.entries(RAILS).map(([ends, tile]) => [tile, ends])), 0xE6: "ES", 0xE7: "SW", 0xE8: "NW", 0xE9: "EN"}, STOPS = [STATION, CART];
-const PIECES = new Set([...TURNING.slice(1).flat(), ...Object.values(RAILS), SUN, CART, STATION]);
-const SOLID = new Set([WALL, 0x21, 0x22, 0x23, 0x24, CHEST, LEVER, SUN, CART, ...TURNING.slice(0, 4).flat()]);  // no enemy there
+const TURNS = new Set([...TURNING[3], ...TURNING[4]]), CURVES = {0x05: 0xE6, 0x4E: 0xE7, 0xCD: 0xE8, 0xD3: 0xE9};  // what a crystal ball can turn. Fixed curves, and the same as one of these
+const PIECES = new Set([BALL, ...TURNING.slice(1).flat(), ...Object.values(RAILS), SUN, CART, STATION]);
+const SOLID = new Set([WALL, 0x21, 0x22, 0x23, 0x24, CHEST, LEVER, SUN, CART, BALL, ...TURNING.slice(0, 4).flat()]);  // no enemy there
 const TOOLS = {
     floor: [["0D", "Floor"], ["0F", "Other floor"], ["DF", "Crumbling floor"], ["01", "Pit"], ["0E", "Deep water"], ["1B", "Shallow water"], ["06", "Lava"], ["D4", "Spikes"], ["CF", "Belt down"], ["D0", "Belt up"], ["D1", "Belt right"], ["D2", "Belt left"], ["55", "Button"], ["02", "Target square"], ["F1", "Ice"], ["EB", "Step-once tile"], ["ED", "Lamp"], ["EF", "Flashing pad"], ["66", "Hidden floor"], ["D8", "Hidden pit"]],
     walls: [["03", "Wall"], ["21", "Ledge down"], ["22", "Ledge up"], ["23", "Ledge right"], ["24", "Ledge left"], ["C3", "Reset lever"], ["e69", "Pull handle"]],
     things: [["A0", "Chest"], ["20", "Pot"], ["A6", "Block"], ["A7", "Block to push"], ["A9", "Cracked block"], ["4F", "Crystal"], ["AC", "Torch"], ["AB", "Unlit torch"], ["C0", "Statue"], ["F2", "Sword switch"], ["F4", "Stone to read"], ["D5", "Gem"], ["F6", "Rolling block"], ["FC", "Symbol 1"], ["FD", "Symbol 2"], ["FE", "Symbol 3"]],
-    big: [["C5", "Lamp"], ["86", "Mirror to push"], ["CE", "Turning mirror"], ["52", "Sun stone"], ["7D", "Rails"], ["E6", "Turning curve"], ["7C", "Station"], ["EA", "Cart"]]};
+    big: [["C5", "Lamp"], ["86", "Mirror to push"], ["CE", "Turning mirror"], ["52", "Sun stone"], ["7D", "Rails"], ["E6", "Turning curve"], ["7C", "Station"], ["EA", "Cart"], ["F3", "Crystal ball"]]};
 const GROUPS = [["floor", "Floor"], ["walls", "Walls"], ["things", "Things"], ["big", "Light, rails"], ["enemies", "Enemies"]];
 const TOOL_HINTS = {"03": "Walls get their corners by themselves.", "21": "Link can jump down a ledge, but not back up.", "22": "Link can jump down a ledge, but not back up.", "23": "Link can jump down a ledge, but not back up.",
     "24": "Link can jump down a ledge, but not back up.", "A0": "One chest a room. Link opens it from below.", "20": "The Power Bracelet lifts pots.", "A9": "A bomb breaks it.", "4F": "Only the Pegasus Boots break it.",
@@ -27,6 +28,7 @@ const TOOL_HINTS = {"03": "Walls get their corners by themselves.", "21": "Link 
     "66": "Looks like a pit, but Link can walk there. Marked here only.", "D8": "Looks like floor, but Link falls. Marked here only.", "D5": "For the rule: all gems are taken. They can lie on ice, too.",
     "C5": "It shines straight on. Tap it again to turn it.", "86": "Link pushes it, and it sends light around the corner. Tap it again to turn it.", "CE": "A hit with the sword turns it. Tap it again to turn it here.", "52": "For the rule: light shines on all sun stones.",
     "7D": "Draw a line with your finger. Rails lie over a pit: only a cart gets across.", "E6": "A hit with the sword turns it. Tap it again to turn it here.", "7C": "Where a cart stops. It needs floor beside it.", "EA": "Link pushes against it, gets in and rides to the next station.",
+    "F3": "A hit with the sword turns the curves and mirrors that you choose below.",
     "e69": "In the upper wall, with two squares of floor below it. Link pulls it with the Power Bracelet.", "F2": "One hit with the sword.", "F4": "Link reads it from below. The rule has the text.", "F6": "It rolls as Link pushes it. Tap it again to turn it.", "FC": "A rolling block has to show this on top here.",
     "FD": "A rolling block has to show this on top here.", "FE": "A rolling block has to show this on top here."};
 const TRIGGERS = [["K", "beats all enemies"], ["P", "pushes a block"], ["T", "lights two torches"], ["S", "shoots a statue's eye"]];
@@ -95,6 +97,8 @@ function rulesText(rules) {
     return rules.map((rule) => rule.when + (PLAIN.includes(rule.when) ? "" : squares(rule.cells)) + (rule.trap ? "!" : "") + (rule.after ? "@" + rule.after + (rule.seconds ? "~" + rule.seconds : "") : "") + ">" +
         (rule.does.filter((d) => d.kind === "M" ? cleanText(d.text) : !d.cells || d.cells.length).map((d) => d.kind === "M" ? "M" + ++texts : d.kind === "Y" ? "Y" + squares(d.cells) : d.cells ? `${d.kind}${d.number}.${squares(d.cells)}` : d.kind).join("+") || "N")).join();
 }
+// Each crystal ball, with what it turns
+const ballsOf = (r) => allCells(r).filter((cell) => r.cells[cell] === BALL).map((ball) => ({ball: ball, cells: ((r.balls.find((b) => b.ball === ball) || {}).cells || []).filter((cell) => TURNS.has(r.cells[cell]) && on(cell) === on(ball))}));
 const cleanText = (text) => (text || "").replace(/[\u2018\u2019]/g, "'").replace(/[^A-Za-z0-9 .,!?'-]/g, "").replace(/ +/g, " ").trim().slice(0, 80);
 const textsOf = (rules) => rules.flatMap((rule) => rule.does.filter((d) => d.kind === "M").map((d) => cleanText(d.text)).filter((text) => text));
 function rulesFrom(text, texts) {
@@ -114,11 +118,12 @@ function codeOf(r) {
     const left = Math.min(...r.screens.map((s) => s.x)), top = Math.min(...r.screens.map((s) => s.y));
     return [r.look, event, exits.map((key) => key + r.exits[key].at + (r.exits[key].only ? "!" : "")).join(), allCells(r).map((cell) => hex(tiles[cell])).join(""),
         r.enemies.map(([id, cell]) => `${id}.${cell}`).join(), r.name.trim() || "ROOM", own ? rulesText(r.rules) : "", own ? textsOf(r.rules).join("|") : "",
-        r.screens.length > 1 ? r.screens.map((s) => `${s.x - left}${s.y - top}`).join(".") + (r.camera ? "C" : "") : ""].join("/").replace(/\/{1,3}$/, "");
+        r.screens.length > 1 ? r.screens.map((s) => `${s.x - left}${s.y - top}`).join(".") + (r.camera ? "C" : "") : "",
+        ballsOf(r).filter((b) => b.cells.length).map((b) => `${squares([b.ball])}:${squares(b.cells)}`).join()].join("/").replace(/\/{1,4}$/, "");
 }
 function roomFrom(code, raw) {
     const p = code.trim().split("/").map((part, n) => n !== 7 ? part.toUpperCase() : part);
-    if (p.length < 6 || p.length > 9 || !/^[1-8]$/.test(p[0]) || p[8] && !/^[0-7]{2}(\.[0-7]{2})+C?$/.test(p[8])) return null;
+    if (p.length < 6 || p.length > 10 || p[9] && !/^\d+:[\d.]+(,\d+:[\d.]+)*$/.test(p[9]) || !/^[1-8]$/.test(p[0]) || p[8] && !/^[0-7]{2}(\.[0-7]{2})+C?$/.test(p[8])) return null;
     const screens = p[8] ? p[8].replace("C", "").split(".").map((s) => ({x: +s[0], y: +s[1]})) : [{x: 0, y: 0}];
     if (!new RegExp(`^[0-9A-F]{${screens.length * 160}}$`).test(p[3])) return null;
     const read = (text) => { const list = []; text.match(/../g).forEach((x, n) => { list[Math.floor(n / 80) * 100 + n % 80] = parseInt(x, 16); }); return list; }, tiles = read(p[3]);
@@ -132,7 +137,8 @@ function roomFrom(code, raw) {
     try { rules = rulesFrom(p[6] || "", (p[7] || "").split("|")); } catch (e) { return null; }
     for (const e of p[2] ? p[2].split(",") : []) exits[e.replace(/\d!?$/, "")] = {at: +e.replace("!", "").slice(-1), only: e.endsWith("!")};
     return {id: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), look: +p[0], trigger: p[1] === "-" ? null : p[1][0], shuts: p[1].slice(1).includes("D"), appears: p[1].slice(1).includes("C"), exits: exits,
-        screens: screens, camera: !!p[8] && p[8].endsWith("C"), cells: raw ? read(raw) : cells, enemies: p[4] ? p[4].split(",").map((e) => [e.slice(0, 2), +e.slice(3)]) : [], name: p[5], rules: rules};
+        screens: screens, camera: !!p[8] && p[8].endsWith("C"), cells: raw ? read(raw) : cells, enemies: p[4] ? p[4].split(",").map((e) => [e.slice(0, 2), +e.slice(3)]) : [], name: p[5], rules: rules,
+        balls: p[9] ? p[9].split(",").map((entry) => { const [ball, list] = entry.split(":"); return {ball: +ball, cells: list.split(".").map(Number)}; }) : []};
 }
 const blankRoom = () => roomFrom(`3/-/N4,S4/${Array.from({length: 80}, (_, n) => n < 10 || n >= 70 || n % 10 === 0 || n % 10 === 9 ? "03" : "0D").join("")}//`);
 
@@ -224,7 +230,13 @@ function drawBoard() {  // (after each draw: js/plando.js)
         g.strokeRect(xOf(cell) * 16 + 2.5, yOf(cell) * 16 + 2.5, 11, 11);
         g.setLineDash([]);
     });
+    if (R.room.balls.length > 1) R.room.balls.forEach((b, n) => {  // (which is which)
+        if (on(b.ball) !== R.at) return;
+        g.font = "bold 8px sans-serif"; g.lineWidth = 2; g.strokeStyle = "#000"; g.fillStyle = "#fff";
+        g.strokeText(n + 1, xOf(b.ball) * 16 + 6, yOf(b.ball) * 16 + 11); g.fillText(n + 1, xOf(b.ball) * 16 + 6, yOf(b.ball) * 16 + 11);
+    });
     const picked = R.pick && partOf(R.pick);
+    if (R.pick && R.pick[0] === "ball" && picked) frame(R.pick[1], "#ffb74d");
     if (picked) { picked.cells.forEach((cell, n) => frame(cell, "#4fc3f7", picked.kind === "Y" || R.pick[1] === "when" && "OP".includes(R.room.rules[R.pick[0]].when) ? String(n + 1) : "")); return; }
     for (const cell of bad) frame(cell, "#ff7043");
 }
@@ -263,6 +275,7 @@ function drawPage() {
     html += `<div class="grid toolgrid">` + (R.group === "enemies" ? R.kit.enemies.filter((e) => e.id !== HANDLE).map((e) => toolButton(e.id, e.name, "e")).join("") : TOOLS[R.group].filter(([id]) => usable(id)).map(([id, name]) => toolButton(id, name, "")).join("")) + "</div>";
     html += `<p class="hint">${R.group === "enemies" ? "Tap a square to put one there, or to take it off. Dim ones can't be with those in the room. Anti-Fairies, Sparks, Spike Traps and Beamos don't have to be beaten. The Floor filler is for your own rules." :
         (TOOL_HINTS[R.tool] ? TOOL_HINTS[R.tool] + " " : "") + "Tap the outer wall for an exit: open, only a way in, none."}</p>`;
+    if (r.balls.length) html += `<div class="rule8">${r.balls.map(ballCard).join("")}<p class="hint8">Each hit turns them all once. Let two balls share a curve, and it gets tricky.</p></div>`;
     html += `<p class="here">What happens here</p><div class="switch"><button data-own8="0" class="${r.trigger === "R" ? "" : "on"}">Simple</button><button data-own8="1" class="${r.trigger === "R" ? "on" : ""}">My own rules</button></div>`;
     if (r.trigger === "R") html += r.rules.map(ruleCard).join("") + (r.rules.length < R.kit.rules ? `<div class="mix"><button data-rule8="new">Add a rule</button></div>` : "") +
         `<p class="hint">Blocks can be pushed as often as you like here. If Link leaves before all rules are done, the room starts over. Add a Reset lever (Walls) so he can do that inside, too.</p>`;
@@ -328,6 +341,7 @@ function loseScreen(gone) {
     r.exits = Object.fromEntries(Object.entries(r.exits).filter(([key]) => exitOf(key)[0] !== gone).map(([key, exit]) => { const [n, side] = exitOf(key); return [exitKey(n > gone ? n - 1 : n, side), exit]; }));
     r.enemies = r.enemies.filter((e) => stays(e[1])).map(([id, cell]) => [id, now(cell)]);
     for (const rule of r.rules) for (const part of [rule, ...rule.does.filter((d) => d.cells)]) part.cells = part.cells.filter(stays).map(now);
+    r.balls = r.balls.filter((b) => stays(b.ball)).map((b) => ({ball: now(b.ball), cells: b.cells.map(now)}));
     for (const cell of allCells(r)) if (isEdge(r, cell) && r.cells[cell] !== LEVER) { r.cells[cell] = WALL; r.enemies = r.enemies.filter((e) => e[1] !== cell || e[0] === HANDLE); }
     if (r.screens.length < 2) r.camera = false;
     dropLost();
@@ -337,10 +351,16 @@ function loseScreen(gone) {
 function dropLost() { const r = R.room; for (const rule of r.rules) for (const part of [rule, ...rule.does.filter((d) => d.cells)]) part.cells = part.cells.filter((cell) => !isEdge(r, cell) || rule === part && rule.when === "N" && r.enemies.some((e) => e[0] === HANDLE && e[1] === cell)); }
 
 // ---- Rules
-const partOf = ([n, part]) => { const rule = R.room && R.room.rules[n]; return rule && (part === "when" ? rule : rule.does[part]); };
+const partOf = ([n, part]) => { if (n === "ball") return R.room.balls.find((b) => b.ball === part); const rule = R.room && R.room.rules[n]; return rule && (part === "when" ? rule : rule.does[part]); };
 function pickText() {
+    if (R.pick[0] === "ball") return "Tap the curves and mirrors that it turns";
     const [n, part] = R.pick, rule = R.room.rules[n];
     return part !== "when" ? (rule.does[part].kind === "Y" ? "Tap the way it goes, square by square" : "Tap the squares") : {B: "Tap where blocks have to go", U: "Tap where the buttons are", O: "Tap the buttons in their order", T: "Tap where the torches are", L: "Tap where the sun stones are", G: "Tap pots, cracked blocks or crystals", S: "Tap where the statue is", H: "Tap where the buttons are", P: "Tap the pads in their order", W: "Tap all the tiles", I: "Tap all the lamps", V: "Tap the pits to fill", Q: "Tap the squares with symbols", X: "Tap where the switches are", N: "Tap the upper wall where the handles are", J: "Tap where the gems are", A: "Tap where the stone is"}[rule.when];
+}
+// What each crystal ball turns
+function ballCard(b, n) {
+    const chosen = R.pick && R.pick[0] === "ball" && R.pick[1] === b.ball, many = R.room.screens.length > 1 ? ` (screen ${on(b.ball) + 1})` : "";
+    return `<div class="line8"><span>Crystal ball${R.room.balls.length > 1 ? " " + (n + 1) : ""}${many} turns</span><button data-ball8="${b.ball}" class="${chosen ? "on" : ""}${b.cells.length ? "" : " todo8"}">${b.cells.length ? `${b.cells.length} square${b.cells.length === 1 ? "" : "s"}` : "Choose"}</button></div>`;
 }
 const RULE_HINTS = {L: "On all of them at the same time.", N: "Link needs the Power Bracelet, and pulls down.", J: "Link takes them by walking or sliding over them.", P: "They flash in this order until Link starts. The wrong one: from the start.", W: "Stepping on one twice: all turn back.", I: "Stepping on a lamp switches it and those beside it.",
     V: "Put a Floor filler (Enemies) beside the pits. Link pushes it, then steers it with the arrows.", Q: "A rolling block has to show the square's symbol on top.", H: "With blocks on them, or Link on one.", A: "He can read it again and again.", Z: "As Link comes in."};
@@ -382,6 +402,14 @@ document.addEventListener("change", (e) => {
 });
 // A square of the rule that is being worked on. What the rule needs there comes by itself
 function pickSquare(x, y) {
+    if (R.pick[0] === "ball") {
+        const cell = R.at * 100 + x + y * WIDE, cells = partOf(R.pick).cells, n = cells.indexOf(cell);
+        if (n >= 0) { cells.splice(n, 1); return; }
+        if (CURVES[R.room.cells[cell]]) R.room.cells[cell] = CURVES[R.room.cells[cell]];
+        if (!TURNS.has(R.room.cells[cell])) W.refused = "It turns curves of rails and turning mirrors";
+        else if (cells.length < 16) cells.push(cell);
+        return;
+    }
     const part = partOf(R.pick), cell = R.at * 100 + x + y * WIDE, r = R.room, rule = r.rules[R.pick[0]], n = part.cells.indexOf(cell), when = R.pick[1] === "when";
     if (when && rule.when === "N") {
         const there = r.enemies.some((e) => e[0] === HANDLE && e[1] === cell);
@@ -439,6 +467,7 @@ function roomState() {
 function openRoom(r, back) { R.room = r; R.pick = null; R.back = back; R.check = null; R.history = []; R.askedOf = ""; R.at = 0; R.grow = false; W.page = "draw"; window.scrollTo(0, 0); askRoom(); }
 function roomChanged(before) {
     if (before) { R.history.push(before); if (R.history.length > 100) R.history.shift(); }
+    if (R.room) R.room.balls = ballsOf(R.room);
     keepRoom();
     askRoom();
 }
@@ -604,6 +633,7 @@ function roomTap(d) {
     if (d.grow8) { R.grow = d.grow8 === "1"; R.pick = null; return true; }
     if (d.more9) { const [x, y] = d.more9.split(",").map(Number); addScreen(x, y); roomChanged(before); return true; }
     if (d.less9) { if (canLose(r, R.at)) loseScreen(R.at); R.pick = null; roomChanged(before); return true; }
+    if (d.ball8) { R.at = on(+d.ball8); R.pick = R.pick && R.pick[1] === +d.ball8 && R.pick[0] === "ball" ? null : ["ball", +d.ball8]; return true; }
     if (d.pick8) { const [n, part] = d.pick8.split(","), now = [+n, part === "when" ? part : +part]; R.pick = R.pick && R.pick.join() === now.join() ? null : now; return true; }
     if (d.rule8) {
         R.pick = null;

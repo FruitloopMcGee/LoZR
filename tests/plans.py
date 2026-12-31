@@ -45,7 +45,13 @@ def drawRoom(r):
             except IndexError:  # (no more squares)
                 continue
             enemies = ",".join(some)
+        turning, balls = [n for n in range(80) if tiles[n] in roomdraw.TURNS], []
+        for ball in r.sample([n for n in inside if tiles[n] == roomdraw.FLOOR], r.randint(1, 3)) if turning and tiles.count(roomdraw.FLOOR) > 9 and r.random() < .6 else ():
+            tiles[ball] = roomdraw.BALL
+            balls.append("%d:%s" % (ball, ".".join(map(str, r.sample(turning, r.randint(1, len(turning)))[:16]))))
         text = "/".join((str(look), event, exits, bytes(tiles).hex().upper(), enemies, "ROOM %d" % r.randint(1, 999))) + ("/" + rules if rules else "")
+        if balls:
+            text += "/" * (9 - text.count("/")) + ",".join(balls)
         try:
             roomdraw.Drawing(text).check()
             return text

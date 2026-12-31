@@ -27,9 +27,12 @@ In a room with rules Link can push a block again and again. All of it starts ove
 This module finds out what Link needs: it plays the room, with each set of items."""
 import functools
 import heapq
+import itertools
 import re
 
 MOST, MOST_CELLS = 8, 8
+ONE_WAY = bytes({0x5F: 0xCE, 0xE7: 0xE6, 0xE8: 0xE6, 0xE9: 0xE6}.get(tile, tile) for tile in range(256))  # what can turn (roomdraw.py TURNS): always the same way
+TURNING = {0xCE, 0x5F, 0xE6, 0xE7, 0xE8, 0xE9}
 MOVING = {0xCE, 0x5F, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0x7C}  # what the sword turns, carts and their stations (roomdraw.py TURNS, CART, STATION)
 MANY = {"W": 24, "V": 24, "I": 9, "J": 12}       # these can have more squares
 WHEN, DO = "KBUOTGSZHPWIVXAQJNL", "DCLFEYMR"
@@ -235,16 +238,21 @@ def shone(drawing, tiles):
 SIDES = ((1, "E", "W"), (-1, "W", "E"), (0, "N", "S"), (0, "S", "N"))  # as the game counts them: to the right, left, up, down; and the side a track has to have there
 
 
-def ride(drawing, tiles, cart, facing):
-    """A cart that Link gets into, from this side (0-3: he looks to the right, left, up, down): (the station it stops at, where he hops off), or None"""
-    from roomdraw import RAILS, STATION
+def rides(drawing, tiles, cart, facing, free=frozenset()):
+    """A cart that Link gets into, from this side (0-3: he looks to the right, left, up, down): yields (the station it stops at, where he hops off,
+    {curve: how it has to be turned}). free: curves that he can turn as he likes"""
+    from roomdraw import POINTS, RAILS, STATION
     steps, tiles = (1, -1, -drawing.wide, drawing.wide), (*tiles[:cart], STATION, *tiles[cart + 1:])  # (it stands on one)
+    turns = {cell for cell in free if tiles[cell] in RAILS}
 
-    def goes(cell, way):
+    def goes(cell, way, chosen):
+        """[(the cell there, chosen)] for each way to get there"""
         there = drawing.near(cell, steps[way])
         if there is None:
-            return None
-        return there if tiles[there] == STATION or SIDES[way][2] in RAILS.get(tiles[there], "") else None
+            return []
+        if there in turns and there not in chosen:
+            return [(there, {**chosen, there: tile}) for ends, tile in POINTS.items() if SIDES[way][2] in ends]
+        return [(there, chosen)] if tiles[there] == STATION or SIDES[way][2] in RAILS.get(chosen.get(there, tiles[there]), "") else []
 
     def off(cell, way):
         for side in (way, way ^ 2, way ^ 3, way ^ 1):
@@ -252,23 +260,41 @@ def ride(drawing, tiles, cart, facing):
             if there is not None and there not in drawing.border and drawing.stands(tiles, there, ()):
                 return there
         return None
-    way = next((way for way in (facing, 3, 2, 1, 0) if goes(cart, way) is not None), None)
-    if way is None:
-        return None
-    cell = drawing.near(cart, steps[way])
-    for _ in range(4 * len(tiles)):
+    todo, chosen = [], {}
+    for way in dict.fromkeys((facing, 3, 2, 1, 0)):
+        found = goes(cart, way, chosen)
+        todo += [(there, way, now, 0) for there, now in found]
+        there = drawing.near(cart, steps[way])
+        if found and not (there in turns and there not in chosen):
+            break
+        if found:  # (or it does not lead here, and the cart takes another way)
+            chosen = {**chosen, there: next(tile for ends, tile in POINTS.items() if SIDES[way][2] not in ends)}
+    while todo:
+        cell, way, chosen, count = todo.pop()
+        if count > 4 * len(tiles):
+            continue
         if tiles[cell] == STATION:
             there = off(cell, way)
             if there is not None:
-                return cell, there
+                yield cell, there, chosen
+                continue
             way ^= 1
         else:
-            out = next(n for n, side in enumerate(SIDES) if side[1] in RAILS[tiles[cell]] and side[1] != SIDES[way][2])
-            way = out if goes(cell, out) is not None else way ^ 1
-        cell = drawing.near(cell, steps[way])
-    return None
+            out = next(n for n, side in enumerate(SIDES) if side[1] in RAILS[chosen.get(cell, tiles[cell])] and side[1] != SIDES[way][2])
+            found = goes(cell, out, chosen)
+            if len(found) > 1:
+                todo += [(there, out, now, count + 1) for there, now in found]
+                continue
+            way = out if found else way ^ 1
+        todo.append((drawing.near(cell, steps[way]), way, chosen, count + 1))
 
 
+def ride(drawing, tiles, cart, facing):
+    """(the station, where he hops off), or None"""
+    return next(((station, there) for station, there, _ in rides(drawing, tiles, cart, facing)), None)
+
+
+MOST_TURNED = 5000                      # ways that crystal balls can turn things that are looked at
 MOST_TRIES = 4000                       # steps to look for a way over all of some squares
 
 
@@ -294,6 +320,8 @@ class Player:
         self.openings = drawing.openings
         self.left = MOST_IN_ALL
         self.moving = [cell for cell, tile in enumerate(drawing.tiles) if tile in MOVING]
+        self.turning = [cell for cell, tile in enumerate(drawing.tiles) if tile in TURNING]
+        self.turnable, self.orbits = {}, {}
         self.done, self.lost = set(), False  # rules that some way does; were there too many ways to look at?
 
     def tokens(self):
@@ -313,7 +341,8 @@ class Player:
 
     def play(self, start, items):
         """The ends that Link gets to from this exit with these items: sides and "chest" """
-        self._region.cache_clear()
+        self._reached.cache_clear()
+        self.turnable = {}
         self.items, found, seen = items, set(), set()
         entry = self.openings[start]
         self.entry = entry
@@ -434,9 +463,13 @@ class Player:
     def _blocks(tiles):
         return [cell for cell, tile in enumerate(tiles) if isBlock(tile)]
 
-    @functools.lru_cache(None)
     def _region(self, tiles, cells):
-        return frozenset(self.drawing.reach(tiles, cells, self.items))
+        """(He gets as far, however the rails and mirrors are turned)"""
+        return self._reached(bytes(tiles).translate(ONE_WAY), cells)
+
+    @functools.lru_cache(None)
+    def _reached(self, tiles, cells):
+        return frozenset(self.drawing.reach(tuple(tiles), cells, self.items))
 
     def _first(self, tiles):
         """With the floor fillers, which are in the way until he pushes them"""
@@ -450,35 +483,108 @@ class Player:
             for tile, cells in rule.changes():
                 for cell in cells:
                     tiles[cell] = tile
-        region, seen, todo = set(), set(), [(tuple(tiles), frozenset(self.drawing.reach(tiles, self.openings[start], items)))]
         self.items = items
+        self._reached.cache_clear()
+        self.turnable = {}
+        first = self._region(tiles, tuple(self.openings[start]))
+        region, seen, todo = set(), set(), [(self._still(tuple(tiles), first), first)]
         while todo:
             state = todo.pop()
             if state in seen or len(seen) > MOST_STATES:
                 continue
             seen.add(state)
             region |= state[1]
-            todo += [(now, frozenset(self.drawing.reach(now, spots, items))) for now, spots in self._moves(*state)]
+            for now, spots in self._moves(*state) if self.moving else ():
+                there = self._region(now, tuple(spots))
+                todo.append((self._still(now, there), there))
         return {side for side, cells in self.openings.items() if not region.isdisjoint(cells)} | ({"chest"} if self.drawing.chest is not None and self.drawing.chest + self.drawing.wide in region else set())
 
-    def _moves(self, tiles, region):
-        """What he can do with carts, and what the sword turns: [(the tiles then, where he is)]"""
+    def _turnable(self, tiles, region):
+        """What the sword turns from here: (what he can turn as he likes, what each ball turns of the rest, [(ball or thing, where he hits it from)] if that
+        is where he can't come back from)"""
         from locations.items import SWORD
-        from roomdraw import CART, STATION, TURNS
-        result = []
-        for cell in self.moving:
-            if tiles[cell] == CART:
-                for facing, step in enumerate((1, -1, -self.drawing.wide, self.drawing.wide)):
-                    found = ride(self.drawing, tiles, cell, facing) if self.drawing.near(cell, -step) in region else None
-                    if found:
-                        now = list(tiles)
-                        now[cell], now[found[0]] = STATION, CART
-                        result.append((tuple(now), (found[1],)))
-            elif tiles[cell] in TURNS and SWORD in self.items:
+        if not self.turning or SWORD not in self.items:
+            return frozenset(), (), []
+        key = bytes(tiles).translate(ONE_WAY), region
+        if key not in self.turnable:
+            free, balls, others = set(), [], []
+            for cell in (*self.drawing.balls, *self.turning):
                 spots = tuple(there for there in self.drawing.around(cell) if there in region)
-                if spots:
-                    result.append((tiles[:cell] + (TURNS[tiles[cell]],) + tiles[cell + 1:], spots))
-        return result
+                if spots and any(self._region(tiles, (spot,)) >= region for spot in spots):
+                    balls.append(cell) if cell in self.drawing.balls else free.add(cell)
+                elif spots:
+                    others.append((cell, spots))
+            rest = tuple(some for some in dict.fromkeys(tuple(cell for cell in self.drawing.balls[ball] if cell not in free) for ball in balls) if some)
+            self.turnable[key] = frozenset(free), rest, others
+        return self.turnable[key]
+
+    def _turned(self, tiles, region):
+        """All ways the balls can turn things from here (the rest as it always is: _still)"""
+        from roomdraw import TURNS
+        free, balls, _ = self._turnable(tiles, region)
+        base = bytes(tile if cell not in free else ONE_WAY[tile] for cell, tile in enumerate(tiles)) if free else bytes(tiles)
+        if not balls:
+            return [base]
+        if (base, balls) not in self.orbits:
+            seen, todo = {base}, [base]
+            for now in todo:
+                for ball in balls:
+                    there = bytearray(now)
+                    for cell in ball:
+                        there[cell] = TURNS.get(there[cell], there[cell])
+                    there = bytes(there)
+                    if there not in seen:
+                        seen.add(there)
+                        todo.append(there)
+                if len(seen) > MOST_TURNED:
+                    self.lost = True
+                    break
+            found = sorted(seen)
+            for one in found:
+                self.orbits[one, balls] = found
+        return self.orbits[base, balls]
+
+    def _still(self, tiles, region):
+        """The same for all ways he can turn things from here"""
+        return tuple(self._turned(tiles, region)[0]) if self.turning else tiles
+
+    def _moves(self, tiles, region):
+        """What he can do with carts, whatever he turns before: [(the tiles then, where he is)]"""
+        from roomdraw import CART, STATION, TURNS
+        result = {}
+        carts = [(cell, facing) for cell in self.moving if tiles[cell] == CART for facing, step in enumerate((1, -1, -self.drawing.wide, self.drawing.wide)) if self.drawing.near(cell, -step) in region]
+        free, _, others = self._turnable(tiles, region)
+        for turned in self._turned(tiles, region) if carts else ():
+            for cart, facing in carts:
+                for station, there, chosen in rides(self.drawing, turned, cart, facing, free):
+                    now = list(turned)
+                    now[cart], now[station] = STATION, CART
+                    for cell, tile in chosen.items():
+                        now[cell] = tile
+                    result[tuple(now), (there,)] = True
+        for cell, spots in others:
+            now = list(tiles)
+            for one in self.drawing.balls.get(cell, (cell,)):
+                now[one] = TURNS.get(now[one], now[one])
+            result[tuple(now), spots] = True
+        return list(result)
+
+    def _shines(self, state, rule):
+        """This rule wants light: what is there once he turned things so that it is done"""
+        from roomdraw import MIRRORS, TURN_BACK, TURN_SLASH
+        tiles, done, marks, alive, free, region = state
+        mine, *_ = self._turnable(tiles, region)
+        mirrors = [cell for cell in mine if tiles[cell] in (TURN_SLASH, TURN_BACK)][:8]
+        spots = [there for cell in (*self.drawing.balls, *mine) for there in self.drawing.around(cell) if there in region and self._region(tiles, (there,)) >= region]
+        for turned in self._turned(tiles, region) if spots else ():
+            for some in itertools.product((TURN_SLASH, TURN_BACK), repeat=len(mirrors)):
+                now = list(turned)
+                for cell, tile in zip(mirrors, some):
+                    now[cell] = tile
+                now = tuple(now)
+                if shone(self.drawing, now).issuperset(rule.cells):
+                    return self._settle((now, done, marks, alive, free, None), spots[:1])
+        return []
 
     def _next(self, state, pushes=True):
         from roomdraw import FLOOR, FREE
@@ -493,7 +599,7 @@ class Player:
                     now[cell], now[cell + step] = FLOOR, rolled(tile, step)
                     pressed = {cell + step} if any(rule.when == "U" and cell + step in rule.cells for rule in self.rules) else set()
                     result += self._settle((tuple(now), done, marks | pressed, alive, free, None), (cell - step,))
-        for now, spots in self._moves(tiles, region):
+        for now, spots in self._moves(tiles, region) if self.moving else ():
             result += self._settle((now, done, marks, alive, free, None), spots)
         for n, rule in enumerate(self.rules):
             if done >> n & 1 or rule.after is not None and not done >> rule.after & 1:
@@ -501,6 +607,8 @@ class Player:
             if rule.when in "WIVH":
                 result += self._whole(state, n, rule)
                 continue
+            if rule.when == "L" and self.turning:
+                result += self._shines(state, rule)
             if rule.when in "KZBQL":
                 continue
             left = [cell for cell in rule.cells if cell not in marks]
@@ -684,4 +792,4 @@ class Player:
             if not any(spot in region for region in regions):
                 region = self._region(tiles, self.entry if spot is None else (spot,))
                 regions = [other for other in regions if not other <= region] + [region]
-        return [(tiles, done, marks, alive, free, region) for region in regions]
+        return [(self._still(tiles, region), done, marks, alive, free, region) for region in regions]

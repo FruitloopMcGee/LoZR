@@ -15,7 +15,7 @@ from assembler import ASM, Assembler
 from patches import banks, pieceart
 
 BANK = banks.ROOM_PIECES
-CODE, TILES, KIND, PASS, ENDS, SOLIDS, FLOOR_ART, ART = 0x4000, 0x5C00, 0x6000, 0x6100, 0x6200, 0x6300, 0x6800, 0x6E00  # the code, each object's 4 tiles, which kind it is,
+CODE, TILES, KIND, PASS, ENDS, SOLIDS, BALLS, FLOOR_ART, ART, BALL_LISTS = 0x4000, 0x5C00, 0x6000, 0x6100, 0x6200, 0x6300, 0x6400, 0x6800, 0x6E00, 0x7200  # the code, each object's 4 tiles, which kind it is,
 # does light go on there, where rails lead, how solid it is, the beams on each dungeon's floor (12 tiles each), the other pictures
 STATE = 0xBFD8                                  # save memory, behind patches/roomrules.py STATE
 SWITCH, SWITCH_STUB, SWITCH_STUB_2 = 0x3905, 0x004B, 0x0166  # bank 0: SwitchToObjectsTilemapBank; free: 5 bytes between the interrupts, 9 that
@@ -46,6 +46,14 @@ C_CELL      := C_ON + 1         ; where he gets to next, and which way (0-3)
 C_WAY       := C_ON + 2
 C_LEFT      := C_ON + 3         ; how many pixels that still is
 C_PUSH      := C_ON + 4         ; how long he pushes against it
+B_LIST      := C_ON + 5         ; this room's crystal balls (BALLS), high byte 0: none
+B_NEXT      := C_ON + 7         ; one was hit: what turns next, and how many are left
+B_LEFT      := C_ON + 9
+B_CELL      := C_ON + 10        ; which one ($FF: none), and how long it still looks like that
+B_TIME      := C_ON + 11
+BALLS       := $%(balls)04X     ; for each room of our own the address of its balls: the cell, how many turn, these. $FF: no more
+BALL        := $%(ball)02X
+BALL_HIT    := $%(ball_hit)02X
 LIT         := $CC80            ; only within Light: for each cell 1: light across, 2: up and down, 4: a stone in the light
 FLOOR       := $%(floor)02X
 PIT         := $01
@@ -71,6 +79,7 @@ CART        := $%(cart)02X
 Frame:
     call Cart
     call Turn
+    call Ball
     ld   hl, P_COUNT
     inc  [hl]
     bit  0, [hl]
@@ -83,7 +92,22 @@ Load:
     ld   [P_SWORD], a
     ld   [C_ON], a
     ld   [C_PUSH], a
-    inc  a
+    ld   [B_LEFT], a
+    dec  a
+    ld   [B_CELL], a
+    ldh  a, [$%(own_map)04X]    ; hOwnMap, hOwnRoom
+    and  $01
+    ld   d, a
+    ldh  a, [$%(own_map)04X + 1]
+    ld   e, a
+    ld   hl, BALLS
+    add  hl, de
+    add  hl, de
+    ld   a, [hl+]
+    ld   [B_LIST], a
+    ld   a, [hl]
+    ld   [B_LIST + 1], a
+    ld   a, $01
     ld   [P_NOW], a
     ; where the lamps are: they stay there
     ld   de, P_LAMPS
@@ -322,12 +346,61 @@ Turn:
     ret  nz
     call Ahead
     ret  nc
+    cp   BALL
+    jr   z, .ball
+    call Turned
+    ret  nc
+.turns:
+    ld   b, a
+    ld   a, $01
+    ld   [P_SWORD], a
+    ld   a, $0E
+    ldh  [$FFF3], a
+    ld   a, b
+    jp   Put
+.ball:                          ; which one? (Not while the last one still turns things)
+    ld   a, [B_CELL]
+    inc  a
+    ret  nz
+    ld   a, [B_LIST]
+    ld   l, a
+    ld   a, [B_LIST + 1]
+    ld   h, a
+    and  a
+    ret  z
+    ld   d, $00
+.other:
+    ld   a, [hl+]
+    cp   $FF
+    ret  z
+    cp   e
+    ld   a, [hl+]
+    jr   z, .this
+    ld   c, a
+    ld   b, d
+    add  hl, bc
+    jr   .other
+.this:
+    ld   [B_LEFT], a
+    ld   a, l
+    ld   [B_NEXT], a
+    ld   a, h
+    ld   [B_NEXT + 1], a
+    ld   a, e
+    ld   [B_CELL], a
+    ld   a, $14
+    ld   [B_TIME], a
+    ld   a, BALL_HIT
+    jr   .turns
+
+; a: an object -> carry: it can turn, a: what it is then. Keeps de
+Turned:
     ld   b, TURN_BACK
     cp   TURN_SLASH
-    jr   z, .turns
+    jr   z, .is
     ld   b, TURN_SLASH
     cp   TURN_BACK
-    jr   z, .turns
+    jr   z, .is
     sub  POINTS
     cp   $04
     ret  nc
@@ -335,12 +408,44 @@ Turn:
     and  $03
     add  a, POINTS
     ld   b, a
-.turns:
-    ld   a, $01
-    ld   [P_SWORD], a
-    ld   a, $0E
-    ldh  [$FFF3], a
+.is:
     ld   a, b
+    scf
+    ret
+
+; ---- A crystal ball was hit: one thing in each frame, then it looks as before
+Ball:
+    ld   a, [B_CELL]
+    cp   $FF
+    ret  z
+    ld   a, [B_LEFT]
+    and  a
+    jr   z, .rests
+    dec  a
+    ld   [B_LEFT], a
+    ld   a, [B_NEXT]
+    ld   l, a
+    ld   a, [B_NEXT + 1]
+    ld   h, a
+    ld   a, [hl+]
+    ld   e, a
+    ld   a, l
+    ld   [B_NEXT], a
+    ld   a, h
+    ld   [B_NEXT + 1], a
+    call There
+    call Turned
+    ret  nc
+    jp   Put
+.rests:
+    ld   hl, B_TIME
+    dec  [hl]
+    ret  nz
+    ld   a, [B_CELL]
+    ld   e, a
+    ld   a, $FF
+    ld   [B_CELL], a
+    ld   a, BALL
     jp   Put
 
 ; -> carry: e: the cell before Link, a: what is there
@@ -801,6 +906,7 @@ def addArt(rom):
         data = pieceart.pool().beams(_floorOf(rom, map_nr))
         bank[FLOOR_ART - 0x4000 + map_nr * len(data):FLOOR_ART - 0x4000 + (map_nr + 1) * len(data)] = data
     data = pieceart.pool().data()
+    assert ART + len(data) <= BALL_LISTS
     bank[ART - 0x4000:ART - 0x4000 + len(data)] = data
 
 
@@ -844,11 +950,12 @@ def tileColors():
 
 def addPieces(rom):
     """Its bank"""
+    from patches import ownrooms
     from patches.roomrules import PHYSICS
     names = {"bank": BANK, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
              "turn_slash": roomdraw.TURN_SLASH, "turn_back": roomdraw.TURN_BACK, "sun": roomdraw.SUN, "sun_lit": roomdraw.SUN_LIT, "beam": roomdraw.BEAMS[0], "pit_beam": roomdraw.PIT_BEAMS[0],
              "light_down": roomdraw.LIGHT_DOWN, "light_up": roomdraw.LIGHT_UP, "light_left": roomdraw.LIGHT_LEFT, "light_right": roomdraw.LIGHT_RIGHT,
-             "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "floor_art": FLOOR_ART, "vram": VRAM, "art": ART, "art_size": len(pieceart.pool().data())}
+             "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "floor_art": FLOOR_ART, "vram": VRAM, "art": ART, "art_size": len(pieceart.pool().data())}
     asm = Assembler()
     asm.process(CODE_ASM % names, base_address=CODE, bank=BANK)
     asm.link()
@@ -873,6 +980,23 @@ def addPieces(rom):
         solids[number] = solid
     bank[SOLIDS - 0x4000:SOLIDS - 0x4000 + 0x100] = solids
     addArt(rom)
+    at, lists = BALL_LISTS, {}
+    for room, here in rom.own_rooms.items():
+        part = here.part()
+        balls = [(ball, cells) for ball, cells in part.drawing.balls.items() if part.has(ball)] if part else ()
+        if balls:
+            data = b"".join(bytes((cellOf(part.local(ball)), len(cells), *(cellOf(part.local(cell)) for cell in cells))) for ball, cells in balls) + b"\xFF"
+            if data not in lists:
+                assert at + len(data) <= 0x8000, "too many crystal balls"
+                bank[at - 0x4000:at - 0x4000 + len(data)] = data
+                lists[data] = at
+                at += len(data)
+            place = BALLS - 0x4000 + (room - ownrooms.FIRST) * 2
+            bank[place:place + 2] = lists[data].to_bytes(2, "little")
+
+
+def cellOf(cell):
+    return cell // 10 << 4 | cell % 10
 
 
 def addLists(rom, tile_list, others):

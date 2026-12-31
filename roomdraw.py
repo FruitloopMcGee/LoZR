@@ -1,6 +1,6 @@
 """Rooms that somebody drew in the plando maker's room builder (www/js/plandoroom.js). ownrooms.py puts them into a seed.
 
-As text, in a plan and to share: LOOK/EVENT/EXITS/TILES/ENEMIES/NAME[/RULES[/TEXTS[/SCREENS]]]
+As text, in a plan and to share: LOOK/EVENT/EXITS/TILES/ENEMIES/NAME[/RULES[/TEXTS[/SCREENS[/BALLS]]]]
     4/KD/N4,E3!/2521.../19.23,1E.45/KEESE CAVE
 LOOK    the dungeon with its walls and colors, 1-8
 EVENT   what Link has to do (TRIGGERS), then D: the doors shut until he did, C: the chest appears once he did. -: nothing. R: RULES (roomrules.py) say it all
@@ -9,6 +9,7 @@ TILES   the 80 objects, 2 digits each: rows of 10. The outer ones are walls. Exi
 ENEMIES a number of the game's (ENEMIES) and its cell, 0-79
 SCREENS a big room: where each of its screens is (x and y, a digit each: 00.10.11), C at the end: with the free camera. Then TILES has those of each screen,
         one after the other, a cell of the second screen has 100 more, of the third 200..., and its exits have the screen in front: 1N4
+BALLS   each crystal ball, and what turns as the sword hits it: 34:45.46,61:46.52
 
 Here a big room is one board (Drawing.wide squares across): a cell is x + y * wide. Drawing.cell and Drawing.number turn the text's numbers into these and back.
 
@@ -70,12 +71,14 @@ TRACKS = {"EW": 0x7D, "NS": 0x7F, "ES": 0x05, "SW": 0x4E, "NW": 0xCD, "EN": 0xD3
 POINTS = {"ES": 0xE6, "SW": 0xE7, "NW": 0xE8, "EN": 0xE9}
 STATION, CART = 0x7C, 0xEA
 TURNS = {TURN_SLASH: TURN_BACK, TURN_BACK: TURN_SLASH, **{POINTS[a]: POINTS[b] for a, b in zip(("ES", "SW", "NW", "EN"), ("SW", "NW", "EN", "ES"))}}  # {what the sword turns: what it is then}
+BALL = SWITCHED                                  # a crystal ball: as a switch that was hit
 RAILS = {number: ends for some in (TRACKS, POINTS) for ends, number in some.items()}
 LATER = {STEP: FLOOR, LAMP: FLOOR, PAD: FLOOR, ICE: FLOOR, SWITCH: BLOCK, STONE: BLOCK, **dict.fromkeys(DICE, BLOCK), **dict.fromkeys(TARGETS, FLOOR), GEM: FLOOR, ICE_GEM: FLOOR, HIDDEN_FLOOR: PITS[0], HIDDEN_PIT: FLOOR,
          **dict.fromkeys((*LIGHTS, *MIRRORS, TURN_SLASH, TURN_BACK, SUN, CART), BLOCK), **dict.fromkeys((*TRACKS.values(), *POINTS.values()), PITS[0]),
-         STATION: FLOOR}  # {what a room can have of them: what it is in the ROM}
-PIECES = {*LIGHTS, *MIRRORS, TURN_SLASH, TURN_BACK, SUN, *TRACKS.values(), *POINTS.values(), STATION, CART}
+         STATION: FLOOR, BALL: BLOCK}  # {what a room can have of them: what it is in the ROM}
+PIECES = {*LIGHTS, *MIRRORS, TURN_SLASH, TURN_BACK, SUN, *TRACKS.values(), *POINTS.values(), STATION, CART, BALL}
 DRAWN = {GEM, ICE_GEM, CART}          # a screen with one of these has the drawer
+MOST_TURNED = 16                                 # by a ball
 MOST_LIGHTS, MOST_ROLLING = 4, 7                 # on a screen (the second: rolling blocks and mirrors to push)
 FILLER = 0xB1                                    # Turtle Rock's thing that turns pits and lava into floor. As an enemy, but it is none
 WALK = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, MARK, BUTTON, STEP, STEPPED, LAMP, PAD, RAFT, *TARGETS, GEM, HIDDEN_FLOOR, STATION}
@@ -176,8 +179,8 @@ class Drawing:
     def __init__(self, code):
         self.code = code
         parts = code.split("/")
-        parts += [""] * (9 - len(parts)) if len(parts) > 5 else []
-        if len(parts) != 9 or not re.fullmatch(r"([0-7]{2}(\.[0-7]{2})+C?)?", parts[8]):
+        parts += [""] * (10 - len(parts)) if len(parts) > 5 else []
+        if len(parts) != 10 or not re.fullmatch(r"([0-9]{2,4}:[0-9]{2,4}(\.[0-9]{2,4})*(,[0-9]{2,4}:[0-9]{2,4}(\.[0-9]{2,4})*)*)?", parts[9]) or not re.fullmatch(r"([0-7]{2}(\.[0-7]{2})+C?)?", parts[8]):
             raise Problem("This is not a room")
         self.camera = parts[8].endswith("C")
         self.screens = [(int(place[0]), int(place[1])) for place in parts[8].strip("C").split(".")] if parts[8] else [(0, 0)]
@@ -201,6 +204,10 @@ class Drawing:
             self.tiles[self.cell(n // 80 * 100 + n % 80)] = tile
         try:
             self.enemies = [(int(entry[:2], 16), self.cell(int(entry[3:]))) for entry in parts[4].split(",") if entry]
+        except ValueError:
+            raise Problem("This is not a room")
+        try:
+            self.balls = {self.cell(int(ball)): [self.cell(int(cell)) for cell in cells.split(".")] for ball, cells in (entry.split(":") for entry in parts[9].split(",") if entry)}
         except ValueError:
             raise Problem("This is not a room")
         self.exits, self.only_in = {}, set()  # {side ("N", of the second screen "1N"...): where it starts}
@@ -352,6 +359,15 @@ class Drawing:
                 there = [cell for cell, tile in enumerate(self.tiles) if tile in some and self.screen[cell] == screen]
                 if len(there) > most:
                     raise Problem("A room can have %d %s" % (most, what), there[most:])
+        for ball in [cell for cell, tile in enumerate(self.tiles) if tile == BALL]:
+            if ball not in self.balls:
+                raise Problem("What does this crystal ball turn?", [ball])
+        for ball, cells in self.balls.items():
+            if self.tiles[ball] != BALL or len(cells) > MOST_TURNED or len(set(cells)) < len(cells):
+                raise Problem("This is not a room", [ball])
+            wrong = [cell for cell in cells if self.tiles[cell] not in TURNS or self.screen[cell] != self.screen[ball]]
+            if wrong:
+                raise Problem("A crystal ball turns curves and mirrors that can turn, on its own screen", wrong)
         if self.pieces() and any(enemy == FILLER for enemy, _ in self.enemies):
             raise Problem("A room can't have a floor filler together with light or rails", [cell for enemy, cell in self.enemies if enemy == FILLER])
         torches = [cell for cell, tile in enumerate(self.tiles) if tile == LIT] + [cell for rule in self.rules if rule.when == "T" for cell in rule.cells]
