@@ -5,6 +5,7 @@ import random
 
 import itempool
 import logic.main
+import ownrooms
 import worldSetup
 from settings import Settings
 from utils import Error
@@ -66,8 +67,8 @@ def orList(words):
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " or " + words[-1]
 
 
-def check(short_string):
-    """{"errors": [...], "changes": [...]} as JSON."""
+def check(short_string, rooms=""):
+    """{"errors": [...], "changes": [...]} as JSON. rooms: the player's own ones that the seed can get, one in each line (ownrooms.py)"""
     settings = Settings()
     settings.loadShortString(short_string)
     try:
@@ -91,4 +92,9 @@ def check(short_string):
         fixes = (["turn off " + orList(offs)] if offs else []) + others
         fix = "; ".join(fixes[:-1]) + "; or " + fixes[-1] if len(fixes) > 1 else (fixes[0] if fixes else "turn off some extras")
         errors.append("Won't generate: %s. Fix: %s." % (problem[0].lower() + problem[1:], fix))
+    if settings.customrooms and rooms:
+        lacking = ownrooms.lacking(ownrooms.readSaved(rooms), settings)
+        errors += ["Won't generate: %s." % (text[0].lower() + text[1:]) for text in lacking[:4]]
+        if len(lacking) > 4:
+            errors.append("%d more rooms need an item that is off." % (len(lacking) - 4))
     return json.dumps({"errors": errors, "changes": settings.adjustments})

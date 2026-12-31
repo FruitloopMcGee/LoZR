@@ -269,7 +269,8 @@ class Graph:
             if other[0] != room or self.rooms.rom.own_rooms[room].part().cells[other[1]] in drawing.openings[side]:
                 yield other, need
         screens = [other for other, its in self.rooms.rom.own_rooms.items() if its.drawing and (its.id & 0xFF, its.number) == (own.id & 0xFF, own.number)]
-        name = lambda token, fire: fire if token == roomrules.FIRE else "POWER_BRACELET" if token == roomrules.PULL else "SWORD" if token.startswith(roomrules.FIGHT) else token
+        # (any weapon for its enemies: which ones do for whom is the logic's)
+        name = lambda token, fire, weapon: fire if token == roomrules.FIRE else "POWER_BRACELET" if token == roomrules.PULL else weapon if token.startswith(roomrules.FIGHT) else token
         ends = {end: (screens[int(end[:-1] or 0)], roomdraw.openings(end[-1], drawing.exits[end])[0]) for end in drawing.exits if end not in drawing.only_in and end != side}
         if drawing.chest is not None:
             before = drawing.chest + drawing.wide  # (that can be the next screen)
@@ -277,7 +278,8 @@ class Graph:
         for end, target in ends.items():
             ways = drawing.takes(side, end)
             if ways:
-                yield target, None if frozenset() in ways else Need(_items(*dict.fromkeys(tuple(name(token, fire) for token in sorted(way)) for way in ways for fire in ("MAGIC_POWDER", "MAGIC_ROD"))))
+                yield target, None if frozenset() in ways else Need(_items(*dict.fromkeys(tuple(name(token, fire, weapon) for token in sorted(way)) for way in ways for fire in ("MAGIC_POWDER", "MAGIC_ROD")
+                                                                                                           for weapon in ("SWORD", "BOMB", "BOW", "MAGIC_ROD", "HOOKSHOT", "BOOMERANG"))))
 
     def _moldormsPit(self, place):
         room, tile = place

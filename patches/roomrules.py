@@ -198,6 +198,8 @@ DICE        := $F6
 MIRRORS     := $%02X
 SUN_LIT     := $%02X
 PIECES_BANK := $%02X            ; patches/roompieces.py
+N_PLATFORM  := $C5FD            ; patches/newitems.py
+N_HIT       := $C5FE
 CART_ON     := $%04X
 CART_TILE   := $%02X
 CART_FRONT  := $%02X
@@ -1683,6 +1685,11 @@ RidesCart:
     ld   a, [CART_ON]
     cp   $02
     ret  nz
+#IF SOMARIA
+    ld   a, [N_PLATFORM]        ; (patches/newitems.py draws that one)
+    and  a
+    ret  nz
+#ENDIF
     ldh  a, [$FF7A]             ; (its picture is in the ROM: only the LoZR core shows it)
     cp   $01
     ret  nz
@@ -1786,6 +1793,14 @@ Handles:
 
 ; ---- Switches for the sword
 Switches:
+#IF SOMARIA
+    ld   a, [N_HIT]             ; (or a shot of the cane's block)
+    and  a
+    jr   z, .sword
+    dec  a
+    jr   .hit
+.sword:
+#ENDIF
     ld   a, [$C137]             ; wSwordAnimationState
     and  a
     ret  z
@@ -1800,6 +1815,7 @@ Switches:
 .page:
     ld   a, [hl]
     add  a, e
+.hit:
     ld   e, a
     cp   $80
     ret  nc
@@ -1807,6 +1823,10 @@ Switches:
     ld   a, [hl]
     cp   SWITCH
     ret  nz
+#IF SOMARIA
+    xor  a
+    ld   [N_HIT], a
+#ENDIF
     ld   d, $0D                 ; X
     call Mark
     ld   a, $0E

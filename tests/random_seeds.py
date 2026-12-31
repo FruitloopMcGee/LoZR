@@ -48,6 +48,8 @@ def settingsFor(number, args):
         "hpmode": r.choice(["default", "default", "5hit", "1", "low"]), "traps": r.choice(["", "", "many"]), "checksleft": r.random() < .5,
     }
     settings["customrooms"] = random.Random("custom %d" % number).choice(["", "rare", "common", "many", "random"]) if crossed else ""
+    new = random.Random("new items %d" % number)
+    settings.update({key: new.random() < .4 for key in ("somaria", "icerod", "raft")})
     if chain:
         settings.update(overworld="dungeonchain", entranceshuffle="none", randomstartlocation=False, dungeonshuffle=False,
                         dungeonchainlength=r.choice("345678"), goal=r.choice(["instruments", "bingo"]), potsanity="", enemysanity="", bushsanity="")
@@ -113,8 +115,8 @@ def problems(logic, filename, rom, settings):
         bad += lockedDoors(rom, doors, settings)
     if doors and doors.links:
         bad += walkingProblems(made, doors, rom, settings)
-    if doors and settings.vanilladungeons == "random" and settings.overworld == "normal" and not 1 <= len(doors.kinds) <= 8:
-        bad.append("%d dungeons change" % len(doors.kinds))
+    if doors and settings.vanilladungeons == "random" and settings.overworld == "normal" and not 1 <= sum(n in range(9) for n in doors.kinds) <= 8:  # (the drawn rooms are none)
+        bad.append("%s change" % sorted(doors.kinds))
     if settings.freecamera and settings.overworld == "normal" and not (doors and doors.links):
         bad += noCamera(rom)
     return bad

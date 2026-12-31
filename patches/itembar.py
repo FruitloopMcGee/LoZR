@@ -7,12 +7,12 @@ The LoZR core draws all of it from this table (signature at the start of bank IT
 lozr_gear_look). Other cores show the game's own bar."""
 import zlib
 
-from patches import banks
+from patches import banks, pieceart
 from patches.checksleft import CHECK_ROWS
 
 SIGNATURE = b"LoZR item bar  1"
 SLOTS, SPRITES, COLORS, ITEMS, KEYS, DOORS, PICTURES, PIXELS = 0x20, 0x68, 0x80, 0x100, 0x210, 0x240, 0x280, 0x600
-ITEM_COUNT, SLOT_SIZE, ITEM_SIZE = 0x11, 12, 16
+ITEM_COUNT, SLOT_SIZE, ITEM_SIZE = 0x13, 12, 16
 
 # What a slot shows: B, A, an extra button (patches/controls.asm wBind: X, Y, L1, R1, L2, R2), or the dash button's boots
 B, A, BIND, BOOTS, BOOTS_ALWAYS = 0, 1, 2, 8, 9
@@ -55,7 +55,8 @@ SHIELD_PICTURES = {
     0xC2: (0xBA089F31, "00000000000000020606060606040000"),
 }
 ART_COLORS = {"K": INK, "G": (112, 120, 160), "L": (200, 208, 232), "O": (240, 120, 24), "P": (248, 56, 104), "Q": (168, 24, 64),
-              "D": (48, 64, 112), "B": (152, 72, 16), "W": (248, 248, 240), "N": (40, 56, 104), "T": (248, 176, 72)}
+              "D": (48, 64, 112), "B": (152, 72, 16), "W": (248, 248, 240), "N": (40, 56, 104), "T": (248, 176, 72),
+              "R": (224, 24, 40), "C": (120, 208, 248), "E": (32, 112, 224)}
 
 FONT = {"0": "757", "Y": "55222", "X": "55255", "B": "65656", "A": "25755", "L": "44447", "R": "65655", "C": "74447", "?": "71202"}
 DIGITS = ("75557", "26227", "71747", "71317", "55711", "74717", "74757", "71222", "75757", "75717")
@@ -74,7 +75,10 @@ ART = {
     0x0E: "..KKK... .KQQQK.. KQWQQQK. KQQQWQK. KKKKKKK. ..KTK... ..KTK... ..KKK...",
     0x0F: "..QQ..K. .KNNK.KK KKWNKKNK OKNNNNNK .KNLNNK. .KNNNNK. ..KKKK.. ..O.O...",
     0x10: ".KKKKK.. KLLLGGK. KLLGGGK. .KKKKK.. ...KBK.. ...KBK.. ...KBK.. ...KKK..",
+    0x11: ".....KK. ....KQPK ....KPPK ...KTKK. ..KTK... .KTK.... KTK..... KK......",
+    0x12: "....KKK. ...KWCEK ...KCCEK ...KECK. ..KTKK.. .KTK.... KTK..... KK......",
 }
+NEW = {0x11: ("SOMARIA_SPRITE", "KRW"), 0x12: ("ICE_ROD_SPRITE", "KEW")}  # (patches/newitems.py) their big pictures: patches/pieceart.py
 
 
 def _rgb(color):
@@ -219,8 +223,12 @@ def addItemBar(rom, layout, buttons, dash="", always_boots=False, colors=False, 
     numbers = {0x01: (0xDB4E, 1), 0x02: (0xDB4D, 2), 0x03: (0xDB43, 1), 0x04: (0xDB44, 1), 0x05: (0xDB45, 2), 0x09: (0xDB4A, 3),
                0x0C: (0xDB4C, 2)}
     for item in range(1, ITEM_COUNT):
-        rows = _gameItem(rom, item)
-        if item in (SWORD, SHIELD):
+        rows = _gameItem(rom, item) if item not in NEW else []
+        if item in NEW:
+            name, colors3 = NEW[item]
+            art = _art(getattr(pieceart, name).replace(".", "0").translate({ord(str(n + 1)): color for n, color in enumerate(colors3)}))
+            levels = [table.picture(art if big else _art(ART[item]))]
+        elif item in (SWORD, SHIELD):
             colors = SWORDS if item == SWORD else SHIELDS
             paint, art = (_bigSword, "sword") if item == SWORD else (_bigShield, "shield")
             levels = [table.picture(paint(rows, c) if big else _art(ART[art], dict(zip("LGD", c)))) for c in colors]
@@ -234,7 +242,8 @@ def addItemBar(rom, layout, buttons, dash="", always_boots=False, colors=False, 
                 levels.append(table.picture(colored if big else _lying(colored)))
         levels += levels[-1:] * (4 - len(levels))
         address, kind = numbers.get(item, (0, 0))
-        data[ITEMS + item * ITEM_SIZE:ITEMS + item * ITEM_SIZE + 7] = address.to_bytes(2, "little") + bytes([kind, *levels])
+        at = ITEMS + (item + (4 if item in NEW else 0)) * ITEM_SIZE  # (behind the doors)
+        data[at:at + 7] = address.to_bytes(2, "little") + bytes([kind, *levels])
 
     if colors:
         data[0x12] = 1

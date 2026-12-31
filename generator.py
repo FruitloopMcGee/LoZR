@@ -17,6 +17,7 @@ import patches.tilecolors
 import patches.enemydrops
 import patches.pickups
 import patches.traps
+import patches.newitems
 import patches.nothing
 import patches.runstats
 import patches.doors
@@ -146,6 +147,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     patches.pickups.setConstants()
     patches.mystery.setConstants(settings)
     patches.hearts.setConstants(settings)
+    patches.newitems.setConstants(settings)
     crossed_layouts = patches.crossed.crossedLayouts(logic.world_setup.doors)
     patches.crossed.setConstants(crossed_layouts)
     patches.ownrooms.setConstants(logic.world_setup.doors)
@@ -233,6 +235,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if settings.dungeon_keys == 'keysanity' or settings.nightmare_keys == 'keysanity':
         patches.inventory.advancedInventorySubscreen(rom)
     patches.inventory.moreSlots(rom)
+    patches.newitems.addItems(rom, settings)
     if settings.witch:
         patches.witch.updateWitch(rom)
     patches.softlock.fixAll(rom)
@@ -591,4 +594,5 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     for pymod in pymods:
         pymod.postPatch(rom)
     patches.roomrules.finish(rom)
+    patches.newitems.finish(rom, settings)
     return rom

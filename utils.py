@@ -29,6 +29,9 @@ _NAMES = {
     BOOMERANG: "Boomerang",
     ROOSTER: "Flying Rooster",
     HAMMER: "Hammer",
+    SOMARIA: "Cane of Somaria",
+    ICE_ROD: "Ice Rod",
+    SEA_RAFT: "Raft",
 
     FLIPPERS: "Flippers",
     SLIME_KEY: "Slime key",

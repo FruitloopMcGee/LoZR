@@ -201,6 +201,12 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description='Pay the fisherman 10 rupees for one of his 5 fish, no fishing needed. One holds his check, the others junk (no traps).'),
             Setting('rooster', 'Items', 'R', 'Add the rooster', default=True,
                 description='Adds the rooster to the item pool. Without this option, the rooster spot is still a check giving an item. But you will never find the rooster. In that case, any rooster spot is accessible without rooster by other means.'),
+            Setting('somaria', 'Items', '_J', 'Add the Cane of Somaria', default=False,
+                description='A new item. It makes a block in front of Link: push it, let it hold down a button. Used again, the block bursts into 4 shots that hurt enemies and hit switches. At an empty station of the rails it makes a platform that he rides on. No magic needed.', needs_core=True),
+            Setting('icerod', 'Items', '_R', 'Add the Ice Rod', default=False,
+                description='A new item. It freezes enemies for a few seconds: push the ice, let it hold down a button. Bosses do not freeze. No magic needed.', needs_core=True),
+            Setting('raft', 'Items', '_Y', 'Add the raft', default=False,
+                description='A new item. It carries Link over all deep water outside by itself, much faster than he swims. The Flippers are still needed to dive, and inside dungeons and caves.', needs_core=True),
             Setting('boomerang', 'Items', 'Z', 'Boomerang trade', options=[('default', 'd', 'Normal'), ('trade', 't', 'Trade'), ('gift', 'g', 'Gift')], default='gift',
                 description="""
 [Normal] Requires Magnifying Lens to get the Boomerang.
@@ -676,6 +682,7 @@ X, Y, L and R need the extra item buttons.''',
             dis("goal", "triforce", "instruments", "Dungeon chain has no room for triforce pieces")
             dis("mix_triforce", True, False, "Dungeon chain has no room for triforce pieces")
             dis("silverarrows", "on", "", "Dungeon chain has no room for the silver arrows")
+            dis("raft", True, False, "Dungeon chain has no water outside")
         if self.overworld == "dungeondive":
             dis("goal", "triforce", "instruments", "Dungeon dive has no room for triforce pieces")
             dis("mix_triforce", True, False, "Dungeon dive has no room for triforce pieces")
@@ -740,6 +747,7 @@ X, Y, L and R need the extra item buttons.''',
         if self.overworld == "random":
             req("seashells", True, "Random overworld has no fixed seashell spots: its seashells are shuffled")
             dis("itempool", "casual", "", "Random overworld has only some dungeons: no room for every dungeon's keys")
+            dis("raft", True, False, "Random overworld does not know the raft")
             dis("itempool", "keyup", "", "Random overworld has only some dungeons: no room for every dungeon's keys")
             bingo = self.goal in ("bingo", "bingo-double", "bingo-triple", "bingo-full") or (self.goal == "mix" and self.mix_bingo)
             if not bingo:  # (4 dungeons on its map; bingo picks the goals it can do, patches/bingo.py NEEDS)

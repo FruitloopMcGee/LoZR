@@ -26,7 +26,7 @@ GROUPS = (
     ("Equipment", {
         SWORD: "sword", SHIELD: "shield", POWER_BRACELET: "bracelet", FEATHER: "feather", PEGASUS_BOOTS: "boots", HOOKSHOT: "hookshot", BOW: "bow",
         SILVER_ARROWS: "silverarrows", BOMB: "bomb", MAGIC_POWDER: "powder", MAGIC_ROD: "rod", BOOMERANG: "boomerang", FLIPPERS: "flippers", SHOVEL: "shovel",
-        OCARINA: "ocarina", TOADSTOOL: "toadstool", ROOSTER: "rooster", BOWWOW: None, HAMMER: None}),
+        OCARINA: "ocarina", TOADSTOOL: "toadstool", ROOSTER: "rooster", SOMARIA: "somaria", ICE_ROD: "icerod", SEA_RAFT: "raft", BOWWOW: None, HAMMER: None}),
     ("Entrance keys", {TAIL_KEY: "tailkey", SLIME_KEY: "slimekey", ANGLER_KEY: "anglerkey", FACE_KEY: "facekey", BIRD_KEY: "birdkey", GOLD_LEAF: "leaf"}),
     ("Songs", {SONG1: "song1", SONG2: "song2", SONG3: "song3"}),
     ("Goal", {**{"INSTRUMENT%d" % n: "instrument%d" % n for n in range(1, 9)}, TRIFORCE_PIECE: "triforce", **{"BOSS_SOUL%d" % n: "bosssoul" for n in range(1, 9)}}),
@@ -519,7 +519,8 @@ def roomCheck(text):
             sets = drawing.takes(start, end)
             ways.append([start, end, None if sets is None else [[_needName(item) for item in sorted(some, key=lambda item: roomdraw.ITEMS.index(item) if item in roomdraw.ITEMS else 9)] for some in sets]])
     solving = roomdraw.solving(drawing, logic.requirements.RequirementsSettings(maker.settings)) if drawing.trigger and not drawing.rules else None
-    return json.dumps({"ways": ways, "solving": [_NAMES.get(item, item) for item in _anyOf(solving)]})
+    lacks = [" and ".join("the " + _NAMES[item] for item in sorted(some)) for some in drawing.lacks(frozenset(NEW_ITEMS))]
+    return json.dumps({"ways": ways, "lacks": " or ".join(lacks), "solving": [_NAMES.get(item, item) for item in _anyOf(solving)]})
 
 
 def _needName(item):

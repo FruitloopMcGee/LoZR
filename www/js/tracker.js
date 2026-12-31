@@ -123,6 +123,9 @@ function itemList(options) {
         ["toadstool", "Toadstool", inventory(0x0E)],
         ["trade1", "Trade items", trade],
         ["rooster", "Rooster", inventory(0x0F)],
+        ["somaria", "Cane of Somaria", inventory(0x11)],
+        ["icerod", "Ice Rod", inventory(0x12)],
+        ["raft", "Raft", flag(0xDB6D, 0x20)],
         ["song1", "Ballad of the Wind Fish", flag(0xDB49, 0x04)],
         ["song2", "Manbo's Mambo", flag(0xDB49, 0x02)],
         ["song3", "Frog's Song of Soul", flag(0xDB49, 0x01)],
@@ -136,7 +139,7 @@ function itemList(options) {
         ["heartcontainer", "Hearts", count(0xDB5B, 14)],
         ["heartpiece", "Pieces of Heart", count(0xDB5C, 3)],
     ];
-    if (!options.rooster) items.splice(items.findIndex((i) => i[0] === "rooster"), 1);
+    for (const key of ["rooster", "somaria", "icerod", "raft"]) if (!options[key]) items.splice(items.findIndex((i) => i[0] === key), 1);
     if (options.silverarrows) items.push(["silverarrows", "Silver Arrows", flag(0xDB6D, 0x04)]);
     if (options.wallets) items.push(["rupee", "Wallet", level(0xDB59, 3, (v) => ["", "99", "999", "9999"][v] || "")]);
     if (seed.goal.kind === "triforce" || options.mix_triforce) items.push(["triforce", "Triforce pieces", count(0xD9AE, 99, true)]);

@@ -43,6 +43,7 @@ ICONS = {
 ICONS.update({"instrument%d" % (n + 1): [(n * 4, 0x0E), (n * 4 + 2, 0x0E)] for n in range(8)})
 ICONS.update({"trade%d" % (n + 1): [(0xA0 + n * 4, 0x0C + (n >= 10)), (0xA2 + n * 4, 0x0C + (n >= 10))] for n in range(14)})
 ICONS["trade1"] = [(0xA0, 0x0E), (0xA2, 0x0E)]
+DRAWN = {"somaria": ("SOMARIA_SPRITE", 2), "icerod": ("ICE_ROD_SPRITE", 3), "raft": ("RAFT_ITEM", 1)}  # patches/pieceart.py, and its palette
 OBJECT_PALETTES = ((0x21, 0x1518, 6), (0x21, 0x15A0, 2))  # palettes 0-5, then the usual 6 and 7 (they change by room)
 
 
@@ -137,9 +138,26 @@ def instrumentIcon(rom, n):
     return bytes(pixels)
 
 
+def drawnRows(name):
+    """One of DRAWN: 16 rows of 8 colors"""
+    from patches import pieceart
+    return [[int(color) for color in row] for row in getattr(pieceart, DRAWN[name][0]).replace(".", "0").split()]
+
+
+def drawnIcon(name, palettes):
+    """... as icon"""
+    pixels = bytearray(16 * 16 * 4)
+    for y, row in enumerate(drawnRows(name)):
+        for x, color in enumerate(row):
+            if color:
+                pixels[(y * 16 + x + 4) * 4:(y * 16 + x + 5) * 4] = bytes(palettes[DRAWN[name][1]][color]) + b"\xFF"
+    return bytes(pixels)
+
+
 def icons(rom):
     palettes = _palettes(rom)
     result = {name: base64.b64encode(icon(rom, sprites, palettes)).decode() for name, sprites in ICONS.items()}
+    result.update({name: base64.b64encode(drawnIcon(name, palettes)).decode() for name in DRAWN})
     for n in range(8):
         result["instrument%d" % (n + 1)] = base64.b64encode(instrumentIcon(rom, n)).decode()
     return result

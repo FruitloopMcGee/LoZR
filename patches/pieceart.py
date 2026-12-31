@@ -28,9 +28,38 @@ CART_FRONT = 7                                   # the row it starts at
 
 
 # (as sprites: 0 is nothing)
+# (. is nothing, 1 black, 2 the palette's color, 3 light)
+BLOCK_SPRITE = """
+    11111111 13333333 13222222 13222222 13223333 13223222 13223222 13223222
+    13222222 13333333 11111111 12222222 12212222 12212222 12222222 11111111
+"""
 PLATFORM_SPRITE = """
-    00333333 03111111 31133333 31322222 31322111 31321122 31321222 31321221
-    31321222 31321122 31322111 31322222 31133333 03111111 00333333 00000000
+    ..111111 .1333333 13322222 13221111 13213333 13213222 13213211 13213211
+    13213222 13213333 13221111 13222222 .1222222 ..111111 ...1.... ........
+"""
+ICE_SPRITE = """
+    ..111111 .1333333 1332.2.2 133.2.2. 132.2.2. 13.2.2.2 1.2.2.2. 12.2.2.2
+    1.2.2.2. 12.2.2.2 1.2.2.2. 12.2.2.2 1.2.2.23 12.2.233 .1222222 ..111111
+"""
+SOMARIA_SPRITE = """
+    ...11... ..1331.. .132231. .132231. ..1331.. ...11... ..1221.. ..1321..
+    ..1321.. ..1321.. ..1321.. ..1321.. ..1321.. ..1321.. ..1221.. ...11...
+"""
+ICE_ROD_SPRITE = """
+    ...11... ..1331.. .133221. 13322221 13222221 .122221. ..1221.. ...11...
+    ..1331.. ..1121.. ..1321.. ..1321.. ..1321.. ..1321.. ..1221.. ...11...
+"""
+RAFT_ITEM = """
+    ........ 1.1..1.1 11111111 13133131 12122121 12122121 11111111 13333331
+    11111111 12122121 12122121 11111111 13333331 11111111 1.1..1.1 ........
+"""
+RAFT_SIDE = """
+    .1111111 13333333 12222222 .1111111 13333333 12222222 .1111111 13333333
+    12222222 .1111111 13333333 12222222 .1111111 ..1..1.. ........ ........
+"""
+RAFT_MIDDLE = """
+    11111111 33333333 22222222 11111111 33333333 22222222 11111111 33333333
+    22222222 11111111 33333333 22222222 11111111 ..1..1.. ........ ........
 """
 
 
@@ -151,13 +180,25 @@ class Pool:
             if number not in roomdraw.BEAMS:
                 self.objects[number] = [self._add([row[x:x + 8] for row in rows[y:y + 8]]) for y in (0, 8) for x in (0, 8)]
         assert len(self.tiles) <= 0x38
-        # As sprites (8x16): the left half of the cart, of its front and of the cane's platform
-        self.sprites, self.sprite_tiles = {}, []
-        cart = _halves(CART_ART.replace(".", "0"))
-        for name, rows in (("cart", cart), ("front", ["0" * 16] * CART_FRONT + cart[CART_FRONT:]), ("platform", _halves(PLATFORM_SPRITE))):
-            self.sprites[name] = SPRITE_TILE + len(self.sprite_tiles)
-            self.sprite_tiles += [[row[:8] for row in rows[y:y + 8]] for y in (0, 8)]
-        assert len(self.sprite_tiles) <= 16
+        # The new items in the inventory (8x16: the upper, then the lower half), with that screen's colors
+        self.icons = {}
+        for name, art in (("somaria", SOMARIA_SPRITE), ("icerod", ICE_ROD_SPRITE)):
+            rows = art.replace(".", "0").translate({ord("1"): "3", ord("2"): "1", ord("3"): "0"}).split()
+            self.icons[name] = FIRST_TILE + len(self.tiles)
+            self.tiles += [rows[:8], rows[8:]]
+        # As sprites (8x16, of the wide ones the left half), one set for inside and one for outside: those of both have the same numbers
+        self.sprites = {}
+        cart, nothing = _halves(CART_ART.replace(".", "0")), ["0" * 16] * 16
+        front = ["0" * 16] * CART_FRONT + cart[CART_FRONT:]
+        wide = lambda art: [row * 2 for row in art.replace(".", "0").split()]
+        self.sets = [[], []]
+        for inside, outside in ((("cart", cart), ("raft side", wide(RAFT_SIDE))), (("front", front), ("raft middle", wide(RAFT_MIDDLE))),
+                                *((one, one) for one in (("block", wide(BLOCK_SPRITE)), ("somaria", wide(SOMARIA_SPRITE)), ("icerod", wide(ICE_ROD_SPRITE)), ("raft", wide(RAFT_ITEM)), ("ice", wide(ICE_SPRITE)))),
+                                (("platform", wide(PLATFORM_SPRITE)), (None, nothing))):
+            for (name, rows), tiles in zip((inside, outside), self.sets):
+                self.sprites[name] = SPRITE_TILE + len(tiles)
+                tiles += [[row[:8] for row in rows[y:y + 8]] for y in (0, 8)]
+        assert all(len(tiles) <= 16 for tiles in self.sets)
 
     def _add(self, tile):
         for flip in (0, FLIP_X, FLIP_Y, FLIP_X | FLIP_Y):
@@ -173,7 +214,8 @@ class Pool:
         return b"".join(_bytes(tile) for tile in self.tiles[12:])
 
     def spriteData(self):
-        return b"".join(_bytes(tile) for tile in self.sprite_tiles).ljust(0x100, b"\0")
+        """Inside, then outside"""
+        return b"".join(b"".join(map(_bytes, tiles)).ljust(0x100, b"\0") for tiles in self.sets)
 
     @staticmethod
     def beams(floor):

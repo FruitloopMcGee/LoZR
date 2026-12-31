@@ -148,6 +148,7 @@ ENEMIES = {
     0x69: ("Pull handle", None, ((0, 0, 0x44, 0x01), (8, 0, 0x44, 0x21),)),
     0xB1: ("Floor filler", None, ((0, 0, 0x40, 0x02), (8, 0, 0x40, 0x22),)),
 }
+FREEZES = {enemy for enemy, (_, counts, _) in ENEMIES.items() if counts} - {0x9B, 0x0E, 0x21, 0x91}  # the Ice Rod does that (these hide, or turn up now and then)
 
 
 _WALK, _FALLS = frozenset(WALK), frozenset({*GAPS, DEEP})
@@ -481,6 +482,22 @@ class Drawing:
 
     # ---- What it takes
 
+    def freezes(self, cells, enemies=None):
+        """Are there enemies that the Ice Rod can freeze, on the screen of these squares?"""
+        enemies = enemies if enemies is not None else [*self.enemies, *((enemy, cell) for rule in self.rules for enemy, there in rule.enemies for cell in there)]
+        return any(enemy in FREEZES and self.screen[cell] in {self.screen[there] for there in cells} for enemy, cell in enemies)
+
+    def lacks(self, off):
+        """Without these items (locations/items.py NEW_ITEMS) Link can't get everywhere: which ones would do, [] if he can. [frozenset]"""
+        if not (self.trigger == "R" or CART in self.tiles or STATION in self.tiles and not self.trigger) or off.isdisjoint(roomrules.Player(self).more()):
+            return []
+        for start in self.exits:
+            for end in (*(side for side in self.exits if side != start and side not in self.only_in), *(("chest",) if self.chest is not None else ())):
+                sets = [frozenset(some) & off for some in self.takes(start, end) or ()]
+                if sets and all(sets):
+                    return sorted({some for some in sets if not any(other < some for other in sets)}, key=sorted)
+        return []
+
     def takes(self, start, end):
         """What Link needs from this exit to an end: another exit, "chest" or "solve" (where he can do what he has to do). The smallest sets of
         items that are enough, None: there is no way"""
@@ -489,7 +506,7 @@ class Drawing:
         return self.__ways[start].get(end)
 
     def _flood(self, start, everything=False):
-        if self.trigger == "R" or CART in self.tiles:
+        if self.trigger == "R" or CART in self.tiles or STATION in self.tiles and not self.trigger:
             return self._play(start)
         found, tiles = {}, set(self.tiles)
         gaps = bool(tiles & GAPS) or DEEP in tiles
@@ -518,6 +535,11 @@ class Drawing:
             return known[items][0]
         everything = frozenset(tokens)
         ends, found = gets(everything), {}
+        all_ends = {side for side in self.exits if side not in self.only_in} | ({"chest"} if self.chest is not None else set())
+        if (ends < all_ends or any(n not in self.player.done and not rule.restarts for n, rule in enumerate(self.rules))) and self.player.more():
+            tokens = tokens + self.player.more()  # (the cane, the Ice Rod: only if it takes them)
+            everything, self.player.lost, self.player.left = frozenset(tokens), False, roomrules.MOST_IN_ALL
+            ends = gets(everything)
         if known[everything][1] - ends:
             self.trouble = self.trouble or "Once every rule is done, Link can't get everywhere any more. It stays like that"
         if self.player.lost and len(ends) < len(self.exits) - len(self.only_in) + (self.chest is not None):

@@ -20,13 +20,13 @@ from patches import banks, pieceart
 BANK = banks.ROOM_PIECES
 CODE, TILES, KIND, PASS, ENDS, SOLIDS, BALLS, SETS, BALL_LISTS = 0x4000, 0x5C00, 0x6000, 0x6100, 0x6200, 0x6300, 0x6400, 0x6800, 0x5000  # the code, each object's 4 tiles, which kind it is,
 # does light go on there, where rails lead, how solid it is, the balls' lists, all pictures for each dungeon (its floor is behind the light)
-SET_SIZE = 0x280
+SET_SIZE = 0x2C0
 STATE = 0xBFD8                                  # save memory, behind patches/roomrules.py STATE
 SWITCH, SWITCH_STUB, SWITCH_STUB_2 = 0x3905, 0x004B, 0x0166  # bank 0: SwitchToObjectsTilemapBank; free: 5 bytes between the interrupts, 9 that
 # patches/core.py made space for at the start (they are run through: a jump over them)
 GET_PHYSICS = 0x2A12
 VRAM = 0x8000 + pieceart.FIRST_TILE * 16
-SPRITES = 0x7F00                                # the sprites' pictures
+SPRITES = 0x7E00                                # the sprites' pictures inside, then those outside
 SOLID = {**dict.fromkeys((*roomdraw.LIGHTS, *roomdraw.MIRRORS, roomdraw.TURN_SLASH, roomdraw.TURN_BACK, roomdraw.SUN, roomdraw.SUN_LIT, roomdraw.CART), 0x01),
          **dict.fromkeys((*roomdraw.PIT_BEAMS, *roomdraw.TRACKS.values(), *roomdraw.POINTS.values()), 0x50),
          **dict.fromkeys((*roomdraw.BEAMS, roomdraw.STATION), 0x00)}
@@ -77,13 +77,15 @@ SOLID       := $%(solid)02X     ; (a page) how solid each object is
 POINTS      := $%(points)02X    ; the first of 4, each as the one before turned right
 STATION     := $%(station)02X
 CART        := $%(cart)02X
+N_PLATFORM  := $%(platform)04X  ; patches/newitems.py: the cell of the cane's platform, 0: none
+N_HIT       := $%(hit)04X       ; a shot of its block hit this cell (+ 1), 0: none did
 
     jp   Frame                  ; +0
     jp   Load                   ; +3
     jp   LoadArt                ; +6
+    jp   Pictures               ; +9: in each frame, in all rooms (patches/bank3e.asm/multiworld.asm)
 
 Frame:
-    call Pictures
     call Cart
     call Turn
     call Ball
@@ -342,6 +344,17 @@ Steps:
 
 ; ---- The sword turns things
 Turn:
+#IF SOMARIA
+    ld   a, [N_HIT]             ; (or a shot of the cane's block)
+    and  a
+    jr   z, .sword
+    dec  a
+    ld   e, a
+    call There
+    ret  nc
+    jr   .hit
+.sword:
+#ENDIF
     ld   a, [$C137]             ; wSwordAnimationState
     and  a
     jr   nz, .swings
@@ -353,12 +366,17 @@ Turn:
     ret  nz
     call Ahead
     ret  nc
+.hit:
     cp   BALL
     jr   z, .ball
     call Turned
     ret  nc
 .turns:
     ld   b, a
+#IF SOMARIA
+    xor  a
+    ld   [N_HIT], a
+#ENDIF
     ld   a, $01
     ld   [P_SWORD], a
     ld   a, $0E
@@ -455,16 +473,21 @@ Ball:
     ld   a, BALL
     jp   Put
 
-; -> carry: e: the cell before Link, a: what is there
-Ahead:
-    ldh  a, [$FF98]             ; hLinkPositionX, Y: the cell he stands on
+; -> a: the cell Link stands on. Keeps all but b
+Here:
+    ldh  a, [$FF98]             ; hLinkPositionX, Y
     swap a
     and  $0F
-    ld   e, a
+    ld   b, a
     ldh  a, [$FF99]
     sub  $08
     and  $F0
-    or   e
+    or   b
+    ret
+
+; -> carry: e: the cell before Link, a: what is there
+Ahead:
+    call Here
     ld   e, a
     ldh  a, [$FF9E]             ; hLinkDirection: right, left, up, down
     ld   hl, Steps
@@ -497,6 +520,38 @@ Cart:
     ld   a, [C_ON]
     and  a
     jp   nz, .on
+#IF SOMARIA
+    ; is he on the cane's platform, and walks where rails go?
+    ld   a, [N_PLATFORM]
+    and  a
+    jr   z, .noPlatform
+    ld   e, a
+    ldh  a, [$FFA2]
+    ld   b, a
+    ld   a, [$C11C]
+    or   b
+    jr   nz, .noPlatform
+    call Here
+    cp   e
+    jr   nz, .noPlatform
+    ldh  a, [$FF9E]             ; hLinkDirection
+    ld   c, a
+    call .bit
+    ld   b, a
+    ldh  a, [$FFCB]
+    and  b
+    jr   z, .noPlatform
+    call .goes
+    jr   nc, .noPlatform
+    ld   a, e
+    ld   [C_CELL], a
+    ld   a, c
+    ld   [C_WAY], a
+    ld   a, $04
+    ld   [C_ON], a
+    ret
+.noPlatform:
+#ENDIF
     ; does he push against one?
     ldh  a, [$FFA2]             ; hLinkPositionZ
     ld   b, a
@@ -535,6 +590,10 @@ Cart:
     ld   [C_PUSH], a
     ret
 .in:
+#IF SOMARIA
+    xor  a                      ; (the cane's platform goes)
+    ld   [N_PLATFORM], a
+#ENDIF
     ld   a, e
     ld   [C_CELL], a
     ldh  a, [$FF9E]
@@ -597,6 +656,60 @@ Cart:
     jr   .shift
 
 .on:
+#IF SOMARIA
+    cp   $04
+    jr   nz, .rides
+    ; to the middle of the platform first
+    ld   a, $01
+    ldh  [$FFA1], a
+    ldh  [$FFA2], a
+    ld   [$C146], a
+    xor  a
+    ldh  [$FFA3], a
+    ldh  [$FF9A], a
+    ldh  [$FF9B], a
+    ldh  a, [$FF98]
+    ld   b, a
+    and  $F0
+    or   $08
+    sub  b
+    call .nearer
+    add  a, b
+    ldh  [$FF98], a
+    ld   c, a
+    ldh  a, [$FF99]
+    sub  $08
+    ld   d, a
+    and  $F0
+    or   $08
+    sub  d
+    call .nearer
+    add  a, d
+    add  a, $08
+    ldh  [$FF99], a
+    and  $0F
+    ret  nz
+    ld   a, c
+    and  $0F
+    cp   $08
+    ret  nz
+    ld   a, $02
+    ld   [C_ON], a
+    ld   a, [C_CELL]
+    ld   e, a
+    ld   a, [C_WAY]
+    ld   c, a
+    jp   .off
+.nearer:                        ; a -> -1, 0, 1
+    and  a
+    ret  z
+    bit  7, a
+    ld   a, $01
+    ret  z
+    ld   a, $FF
+    ret
+.rides:
+#ENDIF
     ld   d, a
     ld   a, $01                 ; hLinkInteractiveMotionBlocked, and he is above the ground: no pit takes him
     ldh  [$FFA1], a
@@ -666,6 +779,14 @@ Cart:
     ld   a, [hl]
 .high:
     ldh  [$FFA2], a
+#IF SOMARIA
+    ld   a, [N_PLATFORM]        ; (that one is flat)
+    and  a
+    jr   z, .inCart
+    ld   a, $01
+    ldh  [$FFA2], a
+.inCart:
+#ENDIF
     ld   a, e
     and  a
     ret  nz
@@ -744,6 +865,20 @@ Cart:
     ldh  [$FFF4], a
     ret
 .arrives:                       ; e: where, c: the way. He hops off: straight on, to a side, or back
+#IF SOMARIA
+    ld   a, [N_PLATFORM]
+    and  a
+    jr   z, .hopsOff
+    ld   a, e                   ; (he stays on the platform)
+    ld   [N_PLATFORM], a
+    xor  a
+    ld   [C_ON], a
+    ldh  [$FFA2], a
+    ldh  [$FFA1], a
+    ld   [$C146], a
+    ret
+.hopsOff:
+#ENDIF
     call .floor
     jr   c, .out
     ld   a, c
@@ -890,9 +1025,14 @@ Pictures:
     ld   [hl+], a
     ld   a, $%(count)02X
     ld   [hl+], a
-    ld   a, LOW($%(sprites)04X)
+    xor  a
     ld   [hl+], a
+    ld   a, [$DBA5]             ; wIsIndoor
+    and  a
     ld   a, HIGH($%(sprites)04X)
+    jr   nz, .inside
+    inc  a
+.inside:
     ld   [hl+], a
     ld   [hl], BANK_SELF
     ld   a, 20
@@ -951,13 +1091,14 @@ def _floorOf(rom, map_nr):
     return rows
 
 
-def addArt(rom):
+def addArt(rom, pieces=True):
+    """pieces: False: only for the new items"""
     bank, pool = rom.banks[BANK], pieceart.pool()
     for map_nr in range(8):
-        data, at = pool.beams(_floorOf(rom, map_nr)) + pool.data(), SETS - 0x4000 + map_nr * SET_SIZE
+        data, at = (pool.beams(_floorOf(rom, map_nr)) if pieces else bytes(0xC0)) + pool.data(), SETS - 0x4000 + map_nr * SET_SIZE
         assert len(data) <= SET_SIZE and at + SET_SIZE <= SPRITES - 0x4000
         bank[at:at + len(data)] = data
-    bank[SPRITES - 0x4000:SPRITES - 0x4000 + 0x100] = pool.spriteData()
+    bank[SPRITES - 0x4000:SPRITES - 0x4000 + 0x200] = pool.spriteData()
 
 
 def tileAt(number, map_nr):
@@ -996,11 +1137,17 @@ def tileColors():
     return {number: found for number in range(8)}
 
 
-def addPieces(rom):
-    """Its bank"""
+def addPictures(rom):
+    """The bank, in a seed that only has the new items (patches/newitems.py)"""
+    addCode(rom)
+    addArt(rom, pieces=False)
+
+
+def addCode(rom):
     from patches import ownrooms
     from patches.roomrules import PHYSICS
-    names = {"bank": BANK, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
+    from patches import newitems
+    names = {"bank": BANK, "platform": newitems.PLATFORM, "hit": newitems.HIT, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
              "turn_slash": roomdraw.TURN_SLASH, "turn_back": roomdraw.TURN_BACK, "sun": roomdraw.SUN, "sun_lit": roomdraw.SUN_LIT, "beam": roomdraw.BEAMS[0], "pit_beam": roomdraw.PIT_BEAMS[0],
              "light_down": roomdraw.LIGHT_DOWN, "light_up": roomdraw.LIGHT_UP, "light_left": roomdraw.LIGHT_LEFT, "light_right": roomdraw.LIGHT_RIGHT,
              "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "sets": SETS, "set_size": SET_SIZE, "vram": VRAM, "sprites": SPRITES, "first": pieceart.FIRST_TILE, "count": len(pieceart.pool().tiles)}
@@ -1010,6 +1157,14 @@ def addPieces(rom):
     code, bank = list(asm.getSections())[0].data, rom.banks[BANK]
     assert not any(bank) and CODE + len(code) <= BALL_LISTS, len(code)
     bank[0:len(code)] = code
+
+
+def addPieces(rom):
+    """Its bank"""
+    from patches import ownrooms
+    from patches.roomrules import PHYSICS
+    addCode(rom)
+    bank = rom.banks[BANK]
     for number in (roomdraw.FLOOR, *roomdraw.BEAMS):
         bank[KIND - 0x4000 + number] = roomdraw.FLOOR
     for number in (roomdraw.PITS[0], *roomdraw.PIT_BEAMS):

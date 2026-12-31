@@ -12,7 +12,7 @@ import random
 import common
 from places import FIGHTS, LAST_ROOM, PLACES, STAYS_OPEN, TOWER_AFTER
 
-ITEMS = ("FEATHER", "PEGASUS_BOOTS", "HOOKSHOT", "FLIPPERS", "BOMB", "SWORD", "BOW", "MAGIC_ROD", "BOOMERANG", "MAGIC_POWDER", "POWER_BRACELET")
+ITEMS = ("FEATHER", "PEGASUS_BOOTS", "HOOKSHOT", "FLIPPERS", "BOMB", "SWORD", "BOW", "MAGIC_ROD", "BOOMERANG", "MAGIC_POWDER", "POWER_BRACELET", "SOMARIA", "ICE_ROD")
 
 
 def settingsFor(number, args):
@@ -25,6 +25,8 @@ def settingsFor(number, args):
         "insane": r.choice(["", "rare", "common", "many", "random"]), "dungeonfloors": r.choice(["", "2", "4"]),
     }
     settings["customrooms"] = random.Random("custom %d" % number).choice(["", "rare", "common", "many", "random"])
+    new = random.Random("new items %d" % number)
+    settings.update({key: new.random() < .5 for key in ("somaria", "icerod", "raft")})
     if args.chain:
         settings.update(overworld="dungeonchain", entranceshuffle="none", dungeonchainlength=r.choice("345678"))
     return common.withSettings(settings, args)

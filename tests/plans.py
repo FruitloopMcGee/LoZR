@@ -95,7 +95,7 @@ def rails(r, tiles, free):
     for before, cell, after in zip(way, way[1:], way[2:]):
         ends = {names[before - cell], names[after - cell]}
         tiles[cell] = next(tile for some in (roomdraw.POINTS if r.random() < .2 else {}, roomdraw.TRACKS) for name, tile in some.items() if set(name) == ends)
-    tiles[way[0]], tiles[way[-1]] = roomdraw.CART, roomdraw.STATION
+    tiles[way[0]], tiles[way[-1]] = r.choice((roomdraw.CART, roomdraw.CART, roomdraw.STATION)), roomdraw.STATION  # (without a cart: for the cane)
     free[:] = [cell for cell in free if cell not in way]
 
 
@@ -146,7 +146,7 @@ def drawRules(r, tiles, inside, enemies):
                     tiles[there] = way
             for _ in range(r.randint(0, 3)):
                 tiles[free.pop()] = r.choice((*roomdraw.MIRRORS, roomdraw.TURN_SLASH, roomdraw.TURN_BACK))
-        for _ in cells[when == "H":] if when in "BHQ" else ():
+        for _ in cells[(when == "H") + (r.random() < .3):] if when in "BHQ" else ():  # (sometimes one is missing: the cane, the Ice Rod)
             tiles[free.pop()] = r.choice(list(roomdraw.DICE)) if when == "Q" else roomdraw.PUSH_BLOCK
         does = []
         if r.random() < .3:

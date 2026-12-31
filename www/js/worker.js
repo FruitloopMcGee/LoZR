@@ -33,7 +33,7 @@ self.onmessage = async (event) => {
         try {
             await pyodideReadyPromise;
             if (!self.pycheck) self.pycheck = self.pyodide.pyimport("settingsCheck");
-            self.postMessage({type: "check", short: event.data.short, result: JSON.parse(self.pycheck.check(event.data.short))});
+            self.postMessage({type: "check", short: event.data.short, result: JSON.parse(self.pycheck.check(event.data.short, event.data.rooms || ""))});
         } catch (error) {
             console.log("Settings check failed: " + error);
         }

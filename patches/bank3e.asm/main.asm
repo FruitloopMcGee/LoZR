@@ -88,6 +88,17 @@ MainJumpTable:
 #IF FREE_CAMERA
         dw   VacuumMeets                          ; 4B (patches/freecamera.py ownRoomVacuums)
         dw   OutOfViewFar                         ; 4C (extra.asm: does a thing show while the room changes, 00:3D57)
+#ELSE
+        dw   $0000                                ; 4B
+        dw   $0000                                ; 4C
+#ENDIF
+#IF NEW_ITEMS
+        dw   UseNewItem                           ; 4D (patches/newitems.py: c: the item)
+
+UseNewItem:
+        ld   hl, $4006
+        ld   a, NEW_ITEMS_BANK
+        jp   FarBank
 #ENDIF
 
 SolvedJingle:

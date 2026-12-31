@@ -70,7 +70,8 @@ OBJECT_TILES_2 = 0xF0   # the same for caves and houses, in a seed with the piec
 ROOM_PIECES = 0xE8      # patches/roompieces.py: light, mirrors and carts of rooms that players drew
 CAMERA_BLENDS_2 = 0xF3  # patches/freecamera.py: as those without the number, for the big rooms that somebody drew (the emulator core reads these)
 CAMERA_ROOM_BG_4 = 0xF4
-# ($E9-$EE, $F1-$F2 and $F5-$FF are free: a new feature takes the next one)
+NEW_ITEMS = 0xE9        # patches/newitems.py: the Raft, the Cane of Somaria, the Ice Rod
+# ($EA-$EE, $F1-$F2 and $F5-$FF are free: a new feature takes the next one)
 
 _owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_ROOM_BG3, CAMERA_ROOMS, CAMERA_SHEETS, CAMERA_NEEDS, CAMERA_TABLES, TILE_COLORS, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
           GOAL_MIX, BOSS_SOULS, SOLVED_JINGLE,

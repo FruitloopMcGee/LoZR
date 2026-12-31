@@ -495,6 +495,9 @@ class ItemPool:
             required_item_count += len(ownrooms.chests())  # rooms that somebody drew: their chests, and what gets Link through
             for item in ownrooms.needed(logic.requirements_settings):
                 required_items[item] = max(required_items.get(item, 0), 1)
+            for item, key in NEW_ITEMS.items():
+                if getattr(settings, key):
+                    required_items[item] = 1
             for item, amount in required_items.items():
                 self.add(item, amount)
                 required_item_count -= amount
@@ -605,6 +608,9 @@ class ItemPool:
             for n in range(2):
                 if not self.__replaceJunk(settings, SWORD, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL, RUPEES_20, RUPEES_50, HEART_PIECE)):
                     raise RuntimeError("Not enough junk items for the L3 and L4 swords with these settings")
+        for item, key in NEW_ITEMS.items():
+            if getattr(settings, key) and settings.overworld != "dungeonchain" and not self.__replaceJunk(settings, item, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL, RUPEES_20, RUPEES_50, HEART_PIECE)):
+                raise RuntimeError("Not enough junk items for the new items with these settings")
         if settings.silverarrows:
             if not self.__replaceJunk(settings, SILVER_ARROWS, (MESSAGE, GEL, SINGLE_ARROW, ARROWS_10, SEASHELL, RUPEES_20, RUPEES_50, HEART_PIECE)):
                 raise RuntimeError("Not enough junk items for the silver arrows with these settings")

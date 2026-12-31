@@ -197,6 +197,9 @@ ItemNamePointers:
     dw M"Got the {BOMB}!"
     dw M"Got the {MAGIC_POWDER}!"
     dw M"Got {HEARTS_3}"
+    dw M"You've got the {SOMARIA}"
+    dw M"You've got the {ICE_ROD}"
+    dw M"You've got the {SEA_RAFT}! It carries you over deep water outside."
 
 ShopItemNamePointers:
     dw M"{POWER_BRACELET}"
@@ -372,6 +375,9 @@ ShopItemNamePointers:
     dw M"{BOMB}"
     dw M"{MAGIC_POWDER}"
     dw M"{HEARTS_3}"
+    dw M"{SOMARIA}"
+    dw M"{ICE_ROD}"
+    dw M"{SEA_RAFT}"
 
 ItemNameNone:
     db m"NONE", $ff

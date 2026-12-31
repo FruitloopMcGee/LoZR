@@ -7,6 +7,7 @@ import worldSetup
 
 class World:
     def __init__(self, options, world_setup, r):
+        water = OR(FLIPPERS, SEA_RAFT) if options.raft else FLIPPERS  # deep water outside (patches/newitems.py)
         self.entrances = {}
         self._shop_prices = getattr(world_setup, "shop_prices", None)  # shop prices setting (patches/shop.py)
         # Lost Woods hint (patches.lostwoods): ('book'|'owl'|'sign', owl text id) or None
@@ -203,13 +204,13 @@ class World:
         mamu = Location("Mamu").connect(Location().add(Song(0x2FB)), AND(OCARINA, BUY(300)), back=None)
         self._addEntrance("mamu", ukuku_prairie, mamu, AND(OR(AND(FEATHER, PEGASUS_BOOTS), ROOSTER), OR(HOOKSHOT, ROOSTER), POWER_BRACELET))
 
-        dungeon3_entrance = Location("Outside D3").connect(ukuku_prairie, OR(FEATHER, ROOSTER, FLIPPERS))
+        dungeon3_entrance = Location("Outside D3").connect(ukuku_prairie, OR(FEATHER, ROOSTER, water))
         self._addEntrance("d3", dungeon3_entrance, None, KEY_CAVERN_OPENED)
         self._addEntranceRequirementExit("d3", None) # if exiting, you do not need to open the door
         Location().add(Seashell(0x0A5)).connect(dungeon3_entrance, SHOVEL)  # above lv3
         dungeon3_entrance.connect(ukuku_prairie, None, back=False) # jump down ledge back to ukuku_prairie
 
-        prairie_island_seashell = Location().add(Seashell(0x0A6)).connect(ukuku_prairie, AND(FLIPPERS, r.bush))  # next to lv3
+        prairie_island_seashell = Location().add(Seashell(0x0A6)).connect(ukuku_prairie, AND(water, r.bush))  # next to lv3
         seashell_mansion_bush = Location().add(Seashell(0x08B)).connect(ukuku_prairie, r.bush)
         Location().add(Seashell(0x0A4)).connect(ukuku_prairie, PEGASUS_BOOTS)  # smash into tree next to phonehouse
         self._addEntrance("castle_jump_cave", ukuku_prairie, Location().add(Chest(0x1FD)), ROOSTER)
@@ -222,7 +223,7 @@ class World:
         self._addEntrance("prairie_low_phone", left_bay_area, self._createShopSanity(options, 5, 0x29D), None)
 
         Location().add(Seashell(0x0E9)).connect(left_bay_area, r.bush)  # same screen as mermaid statue
-        tiny_island = Location().add(Seashell(0x0F8)).connect(left_bay_area, AND(OR(FLIPPERS, ROOSTER), r.bush))  # tiny island
+        tiny_island = Location().add(Seashell(0x0F8)).connect(left_bay_area, AND(OR(water, ROOSTER), r.bush))  # tiny island
 
         prairie_plateau = Location("Bay Plateau")  # prairie plateau at the owl statue
         if options.owlstatues == "both" or options.owlstatues == "overworld":
@@ -257,12 +258,12 @@ class World:
         self._addEntrance("seashell_mansion", ukuku_prairie, seashell_mansion, None)
 
         bay_water = Location("Bay Water")
-        bay_water.connect(ukuku_prairie, FLIPPERS)
-        bay_water.connect(left_bay_area, FLIPPERS)
+        bay_water.connect(ukuku_prairie, water)
+        bay_water.connect(left_bay_area, water)
         fisher_under_bridge = Location().add(TradeSequenceItem(0x2F5, TRADING_ITEM_NECKLACE))
         fisher_under_bridge.connect(bay_water, AND(TRADING_ITEM_FISHING_HOOK, FEATHER, FLIPPERS))
         bay_water.connect(Location().add(TradeSequenceItem(0x0C9, TRADING_ITEM_SCALE)), AND(TRADING_ITEM_NECKLACE, FLIPPERS))
-        d5_entrance = Location("Outside D5").connect(bay_water, FLIPPERS)
+        d5_entrance = Location("Outside D5").connect(bay_water, water)
         self._addEntrance("d5", d5_entrance, None, None)
 
         # Richard
@@ -284,7 +285,7 @@ class World:
             ukuku_prairie.connect(next_to_castle, TRADING_ITEM_BANANAS, back=False) # can only give bananas from ukuku prairie side
         else:
             next_to_castle.connect(ukuku_prairie, None)
-        next_to_castle.connect(ukuku_prairie, FLIPPERS)
+        next_to_castle.connect(ukuku_prairie, water)
         self._addEntrance("castle_phone", next_to_castle, self._createShopSanity(options, 6, 0x2CC), None)
         castle_secret_entrance_left = Location("Kanalet Tunnel West")
         castle_secret_entrance_right = Location("Kanalet Tunnel East").connect(castle_secret_entrance_left, FEATHER)
@@ -326,7 +327,7 @@ class World:
         self._addEntrance("animal_house3", animal_village, goathouse, None)
         self._addEntrance("animal_house4", animal_village, None, None)
         self._addEntrance("animal_house5", animal_village, cookhouse, None)
-        animal_village.connect(bay_water, FLIPPERS)
+        animal_village.connect(bay_water, water)
         animal_village.connect(ukuku_prairie, OR(HOOKSHOT, ROOSTER))
         animal_village_connector_left = Location("Under the River West")
         animal_village_connector_right = Location("Under the River East").connect(animal_village_connector_left, PEGASUS_BOOTS)
@@ -363,16 +364,16 @@ class World:
         self._addEntrance("armos_maze_cave", outside_armos_cave, Location().add(Chest(0x2FC)), None)
         self._addEntrance("armos_temple", outside_armos_temple, armos_temple, None)
 
-        armos_fairy_entrance = Location("Outside D6 Fairy").connect(bay_water, FLIPPERS).connect(animal_village, POWER_BRACELET)
+        armos_fairy_entrance = Location("Outside D6 Fairy").connect(bay_water, water).connect(animal_village, POWER_BRACELET)
         self._addEntrance("armos_fairy", armos_fairy_entrance, None, r.bomb_wall)
         self._addEntranceRequirementExit("armos_fairy", None) # if exiting, you do not need bombs
 
         d6_connector_left = Location("To D6 West")
         d6_connector_right = Location("To D6 East").connect(d6_connector_left, OR(AND(HOOKSHOT, OR(FLIPPERS, AND(FEATHER, PEGASUS_BOOTS))), ROOSTER))
         d6_entrance = Location("Outside D6")
-        d6_entrance.connect(bay_water, FLIPPERS, back=False)
+        d6_entrance.connect(bay_water, water, back=False)
         d6_entrance.connect(Location().add(KeyHole(0x08C, FACE_SHRINE_OPENED)), FACE_KEY)
-        d6_armos_island = Location("Armos Island").connect(bay_water, FLIPPERS)
+        d6_armos_island = Location("Armos Island").connect(bay_water, water)
         self._addEntrance("d6_connector_entrance", d6_armos_island, d6_connector_right, None)
         self._addEntrance("d6_connector_exit", d6_entrance, d6_connector_left, None)
         self._addEntrance("d6", d6_entrance, None, FACE_SHRINE_OPENED)
@@ -406,21 +407,21 @@ class World:
         below_right_taltal = Location('Near D4 Keyhole').connect(windfish_egg, POWER_BRACELET)
         angler_tunnel_keyhole = Location('D4 Keyhole').connect(Location().add(KeyHole(0x02B, ANGLER_TUNNEL_OPENED)), ANGLER_KEY)
         
-        d4_entrance_locked = Location("Outside D4 Closed").connect(below_right_taltal, FLIPPERS)
+        d4_entrance_locked = Location("Outside D4 Closed").connect(below_right_taltal, water)
         d4_entrance_unlocked = Location("Outside D4 Open").connect(d4_entrance_locked, ANGLER_TUNNEL_OPENED)
         
         below_right_taltal.connect(angler_tunnel_keyhole, None, back=False)
-        below_right_taltal.connect(bay_water, FLIPPERS)
+        below_right_taltal.connect(bay_water, water)
         below_right_taltal.connect(next_to_castle, ROOSTER) # fly from staircase to staircase on the north side of the moat
-        lower_right_taltal.connect(d4_entrance_locked, FLIPPERS, back=False) # fall down waterfall
+        lower_right_taltal.connect(d4_entrance_locked, water, back=False) # fall down waterfall
         lower_right_taltal.connect(d4_entrance_unlocked, ANGLER_TUNNEL_OPENED, back=False) # fall down waterfall
 
         heartpiece_swim_cave = Location("Damp Cave").connect(Location().add(HeartPiece(0x1F2)), FLIPPERS)
         outside_swim_cave = Location()
-        below_right_taltal.connect(outside_swim_cave, FLIPPERS)
+        below_right_taltal.connect(outside_swim_cave, water)
         self._addEntrance("heartpiece_swim_cave", outside_swim_cave, heartpiece_swim_cave, None)  # cave next to level 4
         self._addEntrance("d4", d4_entrance_locked, None, ANGLER_TUNNEL_OPENED)
-        self._addEntranceRequirementExit("d4", FLIPPERS) # if exiting, you can leave with flippers without opening the dungeon
+        self._addEntranceRequirementExit("d4", water) # if exiting, you can leave with flippers without opening the dungeon
         #self._addEntrance("d4_connector", below_right_taltal, d4_connector_right, None) # TODO d4_connector
         #self._addEntrance("d4_connector_exit", d4_entrance_unlocked, d4_connector_left, None) # TODO d4_connector
         d4_entrance_unlocked.connect(below_right_taltal, None, back=False) # one way underwater passage only accessible when d4 is opened, modified to remove pit # TODO d4_connector
@@ -434,7 +435,7 @@ class World:
         Location("Raft Purchase").add(KeyLocation("RAFT")).connect(raft_house, None, back=BUY(100))
         raft_return_upper = Location("Raft Return North")
         raft_return_lower = Location("Raft Return South").connect(raft_return_upper, None, back=False)
-        outside_raft_house = Location("Outside Raft House").connect(below_right_taltal, HOOKSHOT).connect(below_right_taltal, FLIPPERS, back=False)
+        outside_raft_house = Location("Outside Raft House").connect(below_right_taltal, HOOKSHOT).connect(below_right_taltal, water, back=False)
         raft_game = Location()
         raft_game.connect(outside_raft_house, "RAFT")
         raft_game.add(Chest(0x05C), Chest(0x05D)) # Chests in the rafting game
@@ -444,13 +445,13 @@ class World:
             raft_game.connect(armos_fairy_entrance, None, back=False)
         self._addEntrance("raft_return_exit", outside_raft_house, raft_return_upper, None)
         self._addEntrance("raft_return_enter", raft_exit, raft_return_lower, None)
-        raft_exit.connect(armos_fairy_entrance, FLIPPERS)
+        raft_exit.connect(armos_fairy_entrance, water)
         self._addEntrance("raft_house", outside_raft_house, raft_house, None)
         if options.owlstatues == "both" or options.owlstatues == "overworld":
             raft_game.add(OwlStatue(0x5D))
         
-        middle_right_taltal = Location("Between Waterfall and Mountain Stairs").connect(lower_right_taltal, OR(FLIPPERS, ROOSTER, ANGLER_TUNNEL_OPENED))
-        outside_rooster_house = Location("Outside Rooster House").connect(middle_right_taltal, OR(FLIPPERS, ROOSTER))
+        middle_right_taltal = Location("Between Waterfall and Mountain Stairs").connect(lower_right_taltal, OR(water, ROOSTER, ANGLER_TUNNEL_OPENED))
+        outside_rooster_house = Location("Outside Rooster House").connect(middle_right_taltal, OR(water, ROOSTER))
         self._addEntrance("rooster_house", outside_rooster_house, None, None)
         bird_cave = Location("Bird Cave")
         bird_key = Location().add(BirdKey())
@@ -470,7 +471,7 @@ class World:
             water_cave_hole.connect(heartpiece_swim_cave, FLIPPERS, back=False)
         multichest_outside = Location().add(Chest(0x01D))  # chest after multichest puzzle outside
         outside_multichest_left = Location()
-        lower_right_taltal.connect(outside_multichest_left, OR(FLIPPERS, ROOSTER))
+        lower_right_taltal.connect(outside_multichest_left, OR(water, ROOSTER))
         self._addEntrance("multichest_left", outside_multichest_left, multichest_cave, None)
         self._addEntrance("multichest_right", water_cave_hole, multichest_cave, None)
         self._addEntrance("multichest_top", multichest_outside, multichest_cave_secret, None)
@@ -785,6 +786,7 @@ class World:
 
 class DungeonDiveOverworld:
     def __init__(self, options, r):
+        water = OR(FLIPPERS, SEA_RAFT) if options.raft else FLIPPERS  # deep water outside (patches/newitems.py)
         self.entrances = {}
 
         start_house = Location().add(StartItem())
@@ -808,7 +810,7 @@ class DungeonDiveOverworld:
             "d2": EntranceExterior(start_house, None),
             "d3": EntranceExterior(start_house, None),
             "d4": EntranceExterior(start_house, None),
-            "d5": EntranceExterior(start_house, FLIPPERS),
+            "d5": EntranceExterior(start_house, water),
             "d6": EntranceExterior(start_house, None),
             "d7": EntranceExterior(start_house, None),
             "d8": EntranceExterior(start_house, None),
@@ -857,6 +859,7 @@ class DungeonChain:
 
 class ALttP:
     def __init__(self, options, world_setup, r):
+        water = OR(FLIPPERS, SEA_RAFT) if options.raft else FLIPPERS  # deep water outside (patches/newitems.py)
         self.entrances = {}
 
         start_area = Location()
@@ -895,7 +898,7 @@ class ALttP:
         self._addEntranceRequirementExit("boomerang_cave", None) # if exiting, you do not need bombs
         bay_madbatter = Location().connect(Location().add(MadBatter(0x1E0)), MAGIC_POWDER)
         self._addEntrance("prairie_madbatter", start_area, bay_madbatter, None)
-        d5_entrance = Location().connect(start_area, FLIPPERS)
+        d5_entrance = Location().connect(start_area, water)
         self._addEntrance("d5", d5_entrance, None, None)
 
         maze_entrance = Location()
@@ -986,7 +989,7 @@ class ALttP:
         self._addEntrance("armos_temple", armos_maze, armos_temple, None)
         self._addEntrance("d6", armos_maze, None, None)
 
-        witch_hut_area = Location().connect(start_area, OR(FLIPPERS, r.bush))
+        witch_hut_area = Location().connect(start_area, OR(water, r.bush))
         witch_hut = Location().connect(Location().add(Witch()), TOADSTOOL)
         self._addEntrance("witch", witch_hut_area, witch_hut, None)
         witch_hut_area.connect(Location().add(Seashell(0x5D)), COUNT(POWER_BRACELET, 2))

@@ -29,7 +29,7 @@ hint_text_ids = [
 
 hint_items = {POWER_BRACELET, SHIELD, BOW, HOOKSHOT, MAGIC_ROD, PEGASUS_BOOTS, OCARINA, FEATHER, SHOVEL,
               MAGIC_POWDER, BOMB, SWORD, FLIPPERS, TAIL_KEY, ANGLER_KEY, FACE_KEY,
-              BIRD_KEY, SLIME_KEY, GOLD_LEAF, BOOMERANG, BOWWOW, ROOSTER, SONG1, SONG2, SONG3}
+              BIRD_KEY, SLIME_KEY, GOLD_LEAF, BOOMERANG, BOWWOW, ROOSTER, SONG1, SONG2, SONG3, SOMARIA, ICE_ROD, SEA_RAFT}
 
 hints = [
     "{0} is at {1}",
@@ -106,10 +106,10 @@ AREA_RIDDLES = {
 # Vague hints describe an item by a group it shares with other items, so it could be either of them.
 ITEM_GROUPS = [
     ("a weapon", {SWORD, BOW, MAGIC_ROD, BOOMERANG, BOMB, BOWWOW}),
-    ("a way over obstacles", {FEATHER, HOOKSHOT, PEGASUS_BOOTS, ROOSTER}),
+    ("a way over obstacles", {FEATHER, HOOKSHOT, PEGASUS_BOOTS, ROOSTER, SEA_RAFT}),
     ("a tool of strength or toil", {POWER_BRACELET, SHOVEL}),
     ("gear for the hero", {SHIELD, FLIPPERS}),
-    ("something magical", {MAGIC_POWDER, OCARINA, TOADSTOOL}),
+    ("something magical", {MAGIC_POWDER, OCARINA, TOADSTOOL, SOMARIA, ICE_ROD}),
     ("a key to a hidden place", {TAIL_KEY, ANGLER_KEY, FACE_KEY, BIRD_KEY, SLIME_KEY}),
     ("a forgotten melody", {SONG1, SONG2, SONG3}),
     ("something to trade", {TRADING_ITEM_YOSHI_DOLL, TRADING_ITEM_RIBBON, TRADING_ITEM_DOG_FOOD, TRADING_ITEM_BANANAS,

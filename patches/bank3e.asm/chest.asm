@@ -119,6 +119,7 @@ DrawPlain:
     ldh  a, [$FFF1] ; active sprite
     cp   HEARTS_ITEM
     jr   z, .heart
+    jr   nc, .new ; (the last three: patches/newitems.py)
     and  $80
     jr   nz, .renderLargeItem
 
@@ -128,6 +129,23 @@ DrawPlain:
     call ChestSpriteOverride ; wallet.asm
     pop  bc
     call $3C77 ; RenderActiveEntitySprite
+    ret
+
+.new:
+    push af
+    sub  HEARTS_ITEM + 1
+    ldh  [$FFF1], a
+    ld   de, NewSprites
+    ldh  a, [$FF7A] ; their pictures are in the ROM: another core than LoZR's shows what looks a bit like them
+    cp   $01
+    jr   z, .drawNew
+    ld   de, NewSpritesElsewhere
+.drawNew:
+    push bc
+    call $3C77 ; RenderActiveEntitySprite
+    pop  bc
+    pop  af
+    ldh  [$FFF1], a
     ret
 
 .heart: ; one, as bushes and enemies drop them
@@ -167,6 +185,11 @@ DrawPlain:
     ld   a, $3e
     call $0AD2
     ret
+
+NewSprites: ; the cane, the Ice Rod, the raft
+    db   SPRITE_SOMARIA, $0A, SPRITE_ICEROD, $0B, SPRITE_RAFT, $09
+NewSpritesElsewhere: ; the Magic Rod in red and blue, the flippers in brown
+    db   $8C, $12, $8C, $13, $94, $11
 
 HeartSprite:
     db   $A8, $14 ; (03:5D36)
@@ -394,6 +417,9 @@ GiveItemFromChestNoCount: ; also used for the starting items (main.asm)
     dw GiveBombBag ; $A5 BOMB
     dw GivePowderBag ; $A6 MAGIC_POWDER
     dw Give3Hearts ; $A7 HEARTS_3
+    dw GiveSomaria ; $A8 SOMARIA (patches/newitems.py)
+    dw GiveIceRod ; $A9 ICE_ROD
+    dw GiveRaft ; $AA SEA_RAFT
 
 NoItem:
     ret
@@ -1062,6 +1088,17 @@ GiveInstrument:
     set  1, [hl]
     ret
 
+GiveSomaria:
+    ld   d, $11
+    jp   $3E6B ; Give Inventory
+GiveIceRod:
+    ld   d, $12
+    jp   $3E6B
+GiveRaft:
+    ld   hl, $DB6D ; wCollectedTunics, bit 5: the raft
+    set  5, [hl]
+    ret
+
 GiveRooster:
     ld   d, $0F
     call $3E6B ; Give Inventory (rooster item)
@@ -1393,6 +1430,9 @@ LargeItemSpriteTable:
     db $44, $0A, $80, $05 ; bomb bag: a red pouch (the wallet's tile, patches/wallets.py) and a bomb
     db $44, $0B, $84, $0C ; powder bag: a blue one and the powder
     db $A8, $04, $FF, $00 ; 3 hearts (DrawPlain: one sprite)
+    db $8C, $12, $FF, $00 ; the new items likewise
+    db $8C, $13, $FF, $00
+    db $94, $11, $FF, $00
 
 ItemMessageTable:
     db $90, $3D, $89, $93, $94, $95, $96, $97, $98, $99, $9A, $9B, $9C, $9D, $D9, $A2
@@ -1411,7 +1451,7 @@ ItemMessageTable:
     ; $80
     db $4F, $C8, $CA, $CB, $E2, $E3, $E4, $CC, $CD, $2A, $2B, $C9, $C9, $C9, $C9, $C9
     db $C9, $C9, $C9, $C9, $C9, $C9, $B8, $44, $C9, $C9, $C9, $C9, $C9, $C9, $C9, $C9
-    db $C9, $C9, $C9, $C9, $9D, $C9, $C9, $C9
+    db $C9, $C9, $C9, $C9, $9D, $C9, $C9, $C9, $C9, $C9, $C9
 
 SmallItem:
     ; Carry: item a is too small for a text: rupees up to 100, rupoors up to 50, arrows, bombs, powder, hearts, minus drops.

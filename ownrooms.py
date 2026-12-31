@@ -8,6 +8,7 @@ Each doorway leads to a room that is never there (GHOSTS), so it joins whatever 
 
 A copy has the walls and enemies of its room, open doorways, and nothing to find. A drawn room can shut its doors and have a chest."""
 import contextlib
+import functools
 import re
 import types
 
@@ -15,6 +16,7 @@ import doorrando
 import roomdraw
 from checkMetadata import CheckMetadata, checkMetadataTable
 from doorrando import OWN
+from locations.items import NEW_ITEMS
 from logic.doorkinds import OPEN
 from utils import ChoiceError
 
@@ -167,14 +169,36 @@ def works(code):
         return False
 
 
-def mix(rnd, amount, dungeons):
+@functools.lru_cache(None)
+def _lacks(code, off):
+    return roomdraw.read(code).lacks(off)
+
+
+def lacking(codes, settings):
+    """Which of these rooms need an item that the settings leave out (locations/items.py NEW_ITEMS): [what to tell the player]"""
+    from utils import _NAMES
+    off = frozenset(item for item, key in NEW_ITEMS.items() if not getattr(settings, key))
+    found = []
+    for code in dict.fromkeys(codes) if off else ():
+        ways = _lacks(code, off) if works(code) else ()
+        if ways:
+            what = " or ".join(" and ".join("the " + _NAMES[item] for item in sorted(way)) for way in ways)
+            found.append("Your room %s needs %s. Turn that item on, or leave the room out" % (roomdraw.read(code).name.title(), what))
+    return found
+
+
+def mix(rnd, settings, dungeons):
     """Some of the saved rooms, for so many dungeons: the names and drawings that use() takes"""
+    amount = settings.customrooms
     if amount == "random":
         amount = rnd.choice(list(MIX))
     screens, most = MIX[amount]
     codes = [code for code in dict.fromkeys(saved) if works(code)]
     if not codes:
         raise ChoiceError("Custom rooms: " + ("none of the rooms works yet" if saved else "there are no rooms"))
+    lacks = lacking(codes, settings)
+    if lacks:
+        raise ChoiceError(lacks[0])
     drawn = {"R%d" % (n + 1): code for n, code in enumerate(rnd.sample(codes, min(len(codes), MOST_SAVED)))}
     left, wanted, cameras, picks = screens * dungeons, [], 0, []
     for again in range(most):  # (each once before one comes again)

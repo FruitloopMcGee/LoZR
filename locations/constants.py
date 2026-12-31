@@ -175,10 +175,11 @@ CHEST_ITEMS = {
     BOMB: 0xA5,
     MAGIC_POWDER: 0xA6,
     HEARTS_3: 0xA7,
+    SOMARIA: 0xA8, ICE_ROD: 0xA9, SEA_RAFT: 0xAA,
 }
-MINUS_FIRST = 0xA8  # to 0xC5: 9 of bombs, of arrows, of powder, 3 of hearts (patches/traps.py, bank3e.asm/chest.asm)
+MINUS_FIRST = 0xAB  # to 0xC8: 9 of bombs, of arrows, of powder, 3 of hearts (patches/traps.py, bank3e.asm/chest.asm)
 CHEST_ITEMS.update({item: MINUS_FIRST + n for n, item in enumerate(MINUS_ITEMS)})
-CHEST_ITEMS[NOTHING] = 0xC6  # (patches/nothing.py)
-CHEST_ITEMS[NO_CHECK] = 0xC7
+CHEST_ITEMS[NOTHING] = 0xC9  # (patches/nothing.py)
+CHEST_ITEMS[NO_CHECK] = 0xCA
 GEL_DISGUISE_MIN = 0x51
 GEL_DISGUISE_MAX = 0x57

@@ -39,6 +39,18 @@ MainLoop:
     ld   a, TILE_COLORS_BANK
     call FarBank                ; extra.asm
 #ENDIF
+#IF ROM_PICTURES
+    ; Pictures that the LoZR core takes from the ROM (patches/roompieces.py Pictures)
+    ld   hl, $4009
+    ld   a, ROOM_PIECES_BANK
+    call FarBank                ; extra.asm
+#ENDIF
+#IF NEW_ITEMS
+    ; The raft, the cane's block... (patches/newitems.py Frame)
+    ld   hl, $4000
+    ld   a, NEW_ITEMS_BANK
+    call FarBank                ; extra.asm
+#ENDIF
 #IF SPOT_COLORS
     ; Spots that still hold a check: their colors (patches/spotcolors.py SpotFrame, in POT_BANK)
     ld   hl, $6C06

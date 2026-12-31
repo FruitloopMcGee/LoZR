@@ -79,7 +79,7 @@ def makeSeed(rom, settings, filename):
     if settings.get("customrooms"):
         arguments += ["--rooms", filename + ".rooms"]
         with open(filename + ".rooms", "w", encoding="utf-8") as f:
-            f.write("\n".join(drawnRooms(str(settings["seed"]))))
+            f.write("\n".join(drawnRooms(str(settings["seed"]), settings)))
     output = io.StringIO()
     try:
         with contextlib.redirect_stdout(output), contextlib.redirect_stderr(output):
@@ -104,9 +104,12 @@ def describe(settings):
     return " ".join("%s=%s" % (name, int(value) if isinstance(value, bool) else value) for name, value in settings.items() if value)
 
 
-def drawnRooms(seed):
-    """Some rooms as somebody could draw them, for the setting customrooms"""
+def drawnRooms(seed, settings):
+    """Some rooms as somebody could draw them, for the setting customrooms. Not those that need an item that is off: the randomizer refuses these"""
+    import types
+    import ownrooms
     import random
     import plans
     r = random.Random("rooms " + seed)
-    return [plans.drawBig(r) if r.random() < .3 else plans.drawRoom(r) for _ in range(r.choice((1, 4, 8)))]
+    rooms, keys = [plans.drawBig(r) if r.random() < .3 else plans.drawRoom(r) for _ in range(r.choice((1, 4, 8)))], ("somaria", "icerod", "raft")
+    return [room for room in rooms if not ownrooms.lacking([room], types.SimpleNamespace(**{key: bool(int(settings.get(key) or 0)) for key in keys}))]

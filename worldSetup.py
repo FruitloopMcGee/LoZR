@@ -342,7 +342,7 @@ class WorldSetup:
         import doorrando
         import logic.doors
         import ownrooms
-        wanted, drawn = ownrooms.mix(rnd, settings.customrooms, len(dungeons))
+        wanted, drawn = ownrooms.mix(rnd, settings, len(dungeons))
         whole = list(dict.fromkeys(map(ownrooms.wholeOf, wanted)))
         for share in (1, .6, .3):
             some = whole[:max(1, round(len(whole) * share))]

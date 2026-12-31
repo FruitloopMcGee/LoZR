@@ -152,9 +152,10 @@ def check(drawing):
         if rule.when == "Q" and len(rule.cells) > dice:
             raise Problem("Rule %d needs %d rolling block%s" % (n + 1, len(rule.cells), "s" * (len(rule.cells) > 1)), rule.cells)
     blocks = dice + drawing.tiles.count(PUSH_BLOCK) + sum(len(cells) for rule in rules for tile, cells in rule.tiles if tile == PUSH_BLOCK)
-    for n, rule in enumerate(rules):
-        if len(rule.cells) - (rule.when == "H") > blocks and rule.when in "BH":
-            raise Problem("Rule %d needs %d block%s to push" % (n + 1, len(rule.cells) - (rule.when == "H"), "s" if len(rule.cells) - (rule.when == "H") > 1 else ""), rule.cells)
+    for n, rule in enumerate(rules):  # (the cane makes one, an enemy in ice is another: patches/newitems.py)
+        wanted = len(rule.cells) - (rule.when == "H")
+        if rule.when in "BH" and wanted > blocks + 1 + bool(drawing.freezes(rule.cells)):
+            raise Problem("Rule %d needs %d block%s to push" % (n + 1, wanted, "s" if wanted > 1 else ""), rule.cells)
         for tile, cells in rule.tiles + ([(None, rule.path)] if rule.path else []):
             wrong = [cell for cell in cells if cell in taken or drawing.tiles[cell] in (CHEST, UNLIT, STATUE)]
             if wrong:
@@ -238,9 +239,9 @@ def shone(drawing, tiles):
 SIDES = ((1, "E", "W"), (-1, "W", "E"), (0, "N", "S"), (0, "S", "N"))  # as the game counts them: to the right, left, up, down; and the side a track has to have there
 
 
-def rides(drawing, tiles, cart, facing, free=frozenset()):
+def rides(drawing, tiles, cart, facing, free=frozenset(), platform=False):
     """A cart that Link gets into, from this side (0-3: he looks to the right, left, up, down): yields (the station it stops at, where he hops off,
-    {curve: how it has to be turned}). free: curves that he can turn as he likes"""
+    {curve: how it has to be turned}). free: curves that he can turn as he likes. platform: the cane's: it only goes where he looks, and he stays on it"""
     from roomdraw import POINTS, RAILS, STATION
     steps, tiles = (1, -1, -drawing.wide, drawing.wide), (*tiles[:cart], STATION, *tiles[cart + 1:])  # (it stands on one)
     turns = {cell for cell in free if tiles[cell] in RAILS}
@@ -261,7 +262,7 @@ def rides(drawing, tiles, cart, facing, free=frozenset()):
                 return there
         return None
     todo, chosen = [], {}
-    for way in dict.fromkeys((facing, 3, 2, 1, 0)):
+    for way in dict.fromkeys((facing, 3, 2, 1, 0) if not platform else (facing,)):
         found = goes(cart, way, chosen)
         todo += [(there, way, now, 0) for there, now in found]
         there = drawing.near(cart, steps[way])
@@ -274,7 +275,7 @@ def rides(drawing, tiles, cart, facing, free=frozenset()):
         if count > 4 * len(tiles):
             continue
         if tiles[cell] == STATION:
-            there = off(cell, way)
+            there = off(cell, way) if not platform else cell
             if there is not None:
                 yield cell, there, chosen
                 continue
@@ -295,6 +296,7 @@ def ride(drawing, tiles, cart, facing):
 
 
 MOST_TURNED = 5000                      # ways that crystal balls can turn things that are looked at
+HELD = 1 << 20                          # with a square in what was done: something was on it, at the same time as on the others
 MOST_TRIES = 4000                       # steps to look for a way over all of some squares
 
 
@@ -319,6 +321,7 @@ class Player:
         self.locked = bool(drawing.only_in) or any(rule.doors for rule in self.rules) and not any(rule.locks for rule in self.rules)
         self.openings = drawing.openings
         self.left = MOST_IN_ALL
+        self.fighters = [drawing.enemies, *([(enemy, cell) for enemy, cells in rule.enemies for cell in cells] for rule in self.rules)]
         self.moving = [cell for cell, tile in enumerate(drawing.tiles) if tile in MOVING]
         self.turning = [cell for cell, tile in enumerate(drawing.tiles) if tile in TURNING]
         self.turnable, self.orbits = {}, {}
@@ -333,6 +336,13 @@ class Player:
         there = {FEATHER: gaps, POWER_BRACELET: POT in tiles, BOMB: CRACKED_BLOCK in tiles, HOOKSHOT: gaps, FLIPPERS: DEEP in tiles,
                  PEGASUS_BOOTS: gaps or CRYSTAL in tiles, FIRE: any(rule.when == "T" for rule in self.rules), BOW: any(rule.when == "S" for rule in self.rules), SWORD: any(rule.when == "X" for rule in self.rules) or bool(tiles & TURNS.keys()), PULL: any(rule.when == "N" for rule in self.rules)}
         return [token for token, wanted in there.items() if wanted] + [FIGHT + str(n) for n in self.groups()]
+
+    def more(self):
+        """The new items (patches/newitems.py) that can do something here. Only asked for if the room does not work without them"""
+        from locations.items import ICE_ROD, SOMARIA
+        from roomdraw import STATION, TURN_BACK, TURN_SLASH
+        cane = STATION in self.drawing.tiles or self.drawing.balls or not {TURN_SLASH, TURN_BACK}.isdisjoint(self.drawing.tiles) or any(rule.when in "BHX" for rule in self.rules)
+        return [SOMARIA] * bool(cane) + [ICE_ROD] * any(rule.when in "BH" and self.drawing.freezes(rule.cells) for rule in self.rules)
 
     def groups(self):
         """0: the enemies that are there, 1: those that rule 1 brings..."""
@@ -395,10 +405,11 @@ class Player:
 
     def _worse(self, state, other):
         """Is there nothing in the first that Link does not have in the second, too?"""
+        from locations.items import ICE_ROD
         done, marks, alive, free, region = state[1:]
         if any(state[0][cell] != other[0][cell] for cell in self.moving):
             return False
-        return not done & ~other[1] and marks <= other[2] and alive >= other[3] and free <= other[4] and region <= other[5] and \
+        return not done & ~other[1] and marks <= other[2] and (alive >= other[3] if ICE_ROD not in self.items else alive == other[3]) and free <= other[4] and region <= other[5] and \
             all(cell in other[5] or other[0][cell] == state[0][cell] for cell in self._most(state) - other[5])
 
     def _far(self, state):
@@ -427,8 +438,9 @@ class Player:
 
     def _hopeless(self, state):
         """Are there too few blocks left that can get to where a rule wants them?"""
+        from locations.items import ICE_ROD, SOMARIA
         tiles, done, *_ = state
-        if any(rule.changes() for n, rule in enumerate(self.rules) if not done >> n & 1):
+        if SOMARIA in self.items or ICE_ROD in self.items or any(rule.changes() for n, rule in enumerate(self.rules) if not done >> n & 1):
             return False
         blocks = self._blocks(tiles)
         for n, rule in enumerate(self.rules):
@@ -502,14 +514,14 @@ class Player:
     def _turnable(self, tiles, region):
         """What the sword turns from here: (what he can turn as he likes, what each ball turns of the rest, [(ball or thing, where he hits it from)] if that
         is where he can't come back from)"""
-        from locations.items import SWORD
-        if not self.turning or SWORD not in self.items:
+        from locations.items import SOMARIA, SWORD
+        if not self.turning or SWORD not in self.items and SOMARIA not in self.items:
             return frozenset(), (), []
         key = bytes(tiles).translate(ONE_WAY), region
         if key not in self.turnable:
             free, balls, others = set(), [], []
             for cell in (*self.drawing.balls, *self.turning):
-                spots = tuple(there for there in self.drawing.around(cell) if there in region)
+                spots = tuple(self._hits(tiles, region, cell))
                 if spots and any(self._region(tiles, (spot,)) >= region for spot in spots):
                     balls.append(cell) if cell in self.drawing.balls else free.add(cell)
                 elif spots:
@@ -517,6 +529,22 @@ class Player:
             rest = tuple(some for some in dict.fromkeys(tuple(cell for cell in self.drawing.balls[ball] if cell not in free) for ball in balls) if some)
             self.turnable[key] = frozenset(free), rest, others
         return self.turnable[key]
+
+    def _hits(self, tiles, region, cell):
+        """Where he can be as he hits this: with the sword beside it, or with a shot of the cane's block. (A shot flies over curves of the rails)"""
+        from locations.items import SOMARIA, SWORD
+        from roomdraw import FREE, RAILS, SEEN_THROUGH
+        found = [there for there in self.drawing.around(cell) if there in region] if SWORD in self.items else []
+        if SOMARIA in self.items and tiles[cell] not in RAILS:
+            for step in self.drawing.steps:
+                there = self.drawing.near(cell, step)
+                while there is not None and there not in self.drawing.border:
+                    if tiles[there] in FREE:
+                        found += [spot for spot in self.drawing.around(there) if spot in region]
+                    if tiles[there] not in SEEN_THROUGH:
+                        break
+                    there = self.drawing.near(there, step)
+        return list(dict.fromkeys(found))
 
     def _turned(self, tiles, region):
         """All ways the balls can turn things from here (the rest as it always is: _still)"""
@@ -550,6 +578,7 @@ class Player:
 
     def _moves(self, tiles, region):
         """What he can do with carts, whatever he turns before: [(the tiles then, where he is)]"""
+        from locations.items import SOMARIA
         from roomdraw import CART, STATION, TURNS
         result = {}
         carts = [(cell, facing) for cell in self.moving if tiles[cell] == CART for facing, step in enumerate((1, -1, -self.drawing.wide, self.drawing.wide)) if self.drawing.near(cell, -step) in region]
@@ -562,6 +591,16 @@ class Player:
                     for cell, tile in chosen.items():
                         now[cell] = tile
                     result[tuple(now), (there,)] = True
+        stations = [cell for cell in self.moving if tiles[cell] == STATION and cell in region] if SOMARIA in self.items else []
+        for turned in self._turned(tiles, region) if stations else ():
+            for start in stations:
+                for way in range(4):
+                    for station, there, chosen in rides(self.drawing, turned, start, way, free, platform=True):
+                        if there not in region or chosen:
+                            now = list(turned)
+                            for cell, tile in chosen.items():
+                                now[cell] = tile
+                            result[tuple(now), (there,)] = True
         for cell, spots in others:
             now = list(tiles)
             for one in self.drawing.balls.get(cell, (cell,)):
@@ -575,7 +614,7 @@ class Player:
         tiles, done, marks, alive, free, region = state
         mine, *_ = self._turnable(tiles, region)
         mirrors = [cell for cell in mine if tiles[cell] in (TURN_SLASH, TURN_BACK)][:8]
-        spots = [there for cell in (*self.drawing.balls, *mine) for there in self.drawing.around(cell) if there in region and self._region(tiles, (there,)) >= region]
+        spots = [there for cell in (*self.drawing.balls, *mine) for there in self._hits(tiles, region, cell) if self._region(tiles, (there,)) >= region]
         for turned in self._turned(tiles, region) if spots else ():
             for some in itertools.product((TURN_SLASH, TURN_BACK), repeat=len(mirrors)):
                 now = list(turned)
@@ -587,6 +626,7 @@ class Player:
         return []
 
     def _next(self, state, pushes=True):
+        from locations.items import ICE_ROD, SOMARIA
         from roomdraw import FLOOR, FREE
         tiles, done, marks, alive, free, region = state
         near, over, border = self.drawing.near, self.drawing.over, self.drawing.border
@@ -604,6 +644,8 @@ class Player:
         for n, rule in enumerate(self.rules):
             if done >> n & 1 or rule.after is not None and not done >> rule.after & 1:
                 continue
+            if rule.when in "BH" and not {SOMARIA, ICE_ROD}.isdisjoint(self.items):
+                result += self._held(state, rule)
             if rule.when in "WIVH":
                 result += self._whole(state, n, rule)
                 continue
@@ -640,7 +682,7 @@ class Player:
 
     def _near(self, tiles, region, when, cell):
         """Where he can be once he did this (a button, a switch, a pot...), [] if he can't"""
-        from locations.items import BOW, SWORD
+        from locations.items import BOW
         from roomdraw import ICE_GEM
         if when == "J" and tiles[cell] == ICE_GEM:
             return self.drawing.passes(tiles, region, cell)
@@ -650,9 +692,43 @@ class Player:
             return []
         if when in "ANS":
             return [cell + self.drawing.wide] if self.drawing.near(cell, self.drawing.wide) in region and (when != "S" or BOW in self.items) else []
-        if when == "T" and FIRE not in self.items or when == "X" and SWORD not in self.items or when == "G" and not self.drawing.opens(tiles[cell], self.items):
+        if when == "X":
+            return self._hits(tiles, region, cell)
+        if when == "T" and FIRE not in self.items or when == "G" and not self.drawing.opens(tiles[cell], self.items):
             return []
         return [there for there in self.drawing.around(cell) if there in region]
+
+    def _held(self, state, rule):
+        """The cane's block and an enemy in ice (pushed once at least, it does not stay ice for long) are where blocks are missing. For H he can be on one"""
+        from locations.items import ICE_ROD, SOMARIA
+        from roomdraw import BLOCK, FREE
+        tiles, done, marks, alive, free, region = state
+        near, border, result = self.drawing.near, self.drawing.border, []
+        open_ = [cell for cell in rule.cells if not isBlock(tiles[cell])]
+        ice = ICE_ROD in self.items and any(self.drawing.freezes(rule.cells, enemies) for n, enemies in enumerate(self.fighters) if n in alive)
+        things = ["cane"] * (SOMARIA in self.items) + ["ice"] * ice
+
+        def behind(cell, thing):
+            """Where he stands then"""
+            if tiles[cell] not in FREE or cell not in region:
+                return []
+            spots = [(step, near(cell, -step)) for step in self.drawing.steps]
+            return [spot for step, spot in spots if spot in region and (thing == "cane" or tiles[spot] in FREE and near(spot, -step) in region and spot not in border)]
+        for himself in [None, *open_] if rule.when == "H" else [None]:
+            left = [cell for cell in open_ if cell != himself]
+            if not left or len(left) > len(things):
+                continue
+            for some in itertools.permutations(things, len(left)):
+                spots = region
+                now = list(tiles)
+                for cell, thing in zip(left, some):  # (one after the other)
+                    here = [spot for spot in behind(cell, thing) if spot in spots]
+                    now[cell] = BLOCK
+                    spots = frozenset().union(*(self._region(tuple(now), (spot,)) for spot in here if not isBlock(now[spot])))
+                if spots and (himself is None or himself in spots):
+                    result += self._settle((tiles, done, marks | set(rule.cells) | {HELD + cell for cell in rule.cells}, alive, free, None), (himself,) if himself is not None else sorted(spots)[:1])
+                    break
+        return result
 
     def _whole(self, state, n, rule):
         """Those that he does in one go: what comes after it"""
@@ -660,7 +736,8 @@ class Player:
         tiles, done, marks, alive, free, region = state
         if rule.when == "H":
             open_ = [cell for cell in rule.cells if not isBlock(tiles[cell])]
-            return self._settle((tiles, done, marks | set(rule.cells), alive, free, None), open_) if len(open_) == 1 and open_[0] in region else []
+            now = marks | set(rule.cells) | {HELD + cell for cell in rule.cells}
+            return self._settle((tiles, done, now, alive, free, None), open_) if len(open_) == 1 and open_[0] in region else []
         if rule.when == "V":
             result = []
             for filler in self.fillers:
@@ -763,7 +840,7 @@ class Player:
             if rule.when == "K" and alive or rule.when not in "KBHZQL" and not marks.issuperset(rule.cells) or \
                     rule.when == "L" and not shone(self.drawing, tiles).issuperset(rule.cells) or \
                     rule.when == "Q" and any(DICE.get(tiles[cell], (None,))[0] != TARGETS.index(self.drawing.tiles[cell]) for cell in rule.cells) or \
-                    rule.when in "BH" and not all(isBlock(tiles[cell]) for cell in rule.cells) and not (rule.when == "H" and marks.issuperset(rule.cells)):
+                    rule.when in "BH" and not all(isBlock(tiles[cell]) for cell in rule.cells) and not all(HELD + cell in marks for cell in rule.cells):
                 continue
             self.done.add(n)
             done |= 1 << n

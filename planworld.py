@@ -319,6 +319,11 @@ class Choices:
         if result:
             if settings.crossdoors != "contained" or settings.dungeonfloors:
                 raise ChoiceError("Building dungeons needs Crossed doors on Self-contained, and one floor")
+            for name, room in self.rooms.items():
+                drawn = self.drawings.get(re.split(r"[.+]", room)[0])
+                lacks = ownrooms.lacking([drawn], settings) if drawn else None
+                if lacks:
+                    raise ChoiceError(lacks[0])
             if any(dungeon not in dungeons or dungeon in vanilla for dungeon in result):
                 raise ChoiceError("A dungeon that you built is not mixed")
             doorrando.checkBuilds(result, sorted(dungeon for dungeon in dungeons if dungeon not in vanilla))

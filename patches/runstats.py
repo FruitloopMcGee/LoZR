@@ -61,7 +61,7 @@ def _timed():
         result.append((name, "trade%d" % (n + 1), 0xDB40 if n < 8 else 0xDB7F, 1 << n % 8, 1 << n % 8))
     for n in DUNGEONS:
         result.append(("Boss %d" % n if n else "Color Boss", "heartcontainer", BOSS_FLAGS[n][0], BOSS_FLAGS[n][1], BOSS_FLAGS[n][1]))
-    return result
+    return result + [has("Somaria", "somaria", 0x11), has("Ice Rod", "icerod", 0x12), ("Raft", "raft", 0xDB6D, 0x20, 0x20)]  # (patches/newitems.py)
 
 
 TIMED = _timed()
@@ -1343,7 +1343,9 @@ def _picture(rom, name):
     """(96 bytes, palette): the item's picture in the middle of 16 x 24 pixels, 3 rows of 2 tiles"""
     import trackerData
     source = [[0] * 16 for _ in range(16)]
-    for n, (tile, attributes) in enumerate(trackerData.ICONS[name]):
+    if name in trackerData.DRAWN:
+        source = [row + [0] * 8 for row in trackerData.drawnRows(name)]
+    for n, (tile, attributes) in enumerate(trackerData.ICONS.get(name, ())):
         data = trackerData._tile(rom, tile & 0xFE, attributes & 0x08) + trackerData._tile(rom, tile | 1, attributes & 0x08)
         for y in range(16):
             for x in range(8):
@@ -1357,7 +1359,7 @@ def _picture(rom, name):
         for x in range(16):
             if source[y][x]:
                 pixels[y + dy][x + dx] = source[y][x]
-    palette = 4 if name.startswith("instrument") else ICON_PALETTE[trackerData.ICONS[name][0][1] & 7]
+    palette = 4 if name.startswith("instrument") else ICON_PALETTE[trackerData.DRAWN[name][1]] if name in trackerData.DRAWN else ICON_PALETTE[trackerData.ICONS[name][0][1] & 7]
     return b"".join(_tile(pixels, x, y) for y in (0, 8, 16) for x in (0, 8)), palette
 
 

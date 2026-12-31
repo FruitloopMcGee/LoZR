@@ -58,13 +58,17 @@ function logicItems(m, options) {
     for (let a = 0xDB00; a < 0xDB10; a++) inventory.add(m.byte(a));
     const slots = {BOMB: 0x02, BOW: 0x05, HOOKSHOT: 0x06, MAGIC_ROD: 0x07, PEGASUS_BOOTS: 0x08, OCARINA: 0x09,
                    FEATHER: 0x0A, SHOVEL: 0x0B, MAGIC_POWDER: 0x0C, BOOMERANG: 0x0D, TOADSTOOL: 0x0E, ROOSTER: 0x0F,
-                   HAMMER: 0x10};
+                   HAMMER: 0x10, SOMARIA: 0x11, ICE_ROD: 0x12};
     for (const [name, id] of Object.entries(slots)) give(name, inventory.has(id) ? 1 : 0);
     // (good boy modes: the logic has BowWow, the start item, as a sword: logic/requirements.py, locations/startItem.py)
     const dog = options.bowwow !== undefined && options.bowwow !== "normal" && m.byte(0xDB56) === 1 ? 1 : 0;
     give("SWORD", m.byte(0xDB4E) + dog);
     give("SHIELD", m.byte(0xDB44));
     give("POWER_BRACELET", m.byte(0xDB43));
+    if (options.somaria || options.icerod || options.raft) {  // (patches/newitems.py)
+        give("SEA_RAFT", m.byte(0xDB6D) & 0x20 ? 1 : 0);
+        if (m.byte(0xDB6D) & 0x40) give("TOADSTOOL", 1);
+    }
     give("FLIPPERS", m.byte(0xDB3E) ? 1 : 0);
     give("MEDICINE", m.byte(0xDB3F) ? 1 : 0);
     ["TAIL_KEY", "ANGLER_KEY", "FACE_KEY", "BIRD_KEY", "SLIME_KEY"].forEach((name, n) => give(name, m.byte(0xDB11 + n) ? 1 : 0));

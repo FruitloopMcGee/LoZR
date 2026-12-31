@@ -296,6 +296,7 @@ function showRoomLists() {
         button.onclick = function () {
             lozrPlan.choose(!list.id ? [] : on ? chosen.filter(function (id) { return id != list.id; }) : chosen.concat(list.id));
             showRoomLists();
+            if (ID("settingscheck")) scheduleSettingsCheck();  // (a room can need an item that is off)
         };
         row.append(button);
     });
@@ -790,7 +791,7 @@ var checkTimer = null;
 function scheduleSettingsCheck()
 {
     clearTimeout(checkTimer);
-    checkTimer = setTimeout(function () { postToWorker({type: "check", short: generateSettingsString()}); }, 500);
+    checkTimer = setTimeout(function () { postToWorker({type: "check", short: generateSettingsString(), rooms: customRoomsOn() ? lozrPlan.rooms().join("\n") : ""}); }, 500);
 }
 
 function showSettingsCheck(data)

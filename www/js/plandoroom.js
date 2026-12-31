@@ -453,6 +453,7 @@ function verdict() {
         if (sets === null) lines.push(`From ${way} there is no way`);
         else if (sets.every((some) => some.length)) lines.push(`From ${way}: ${list(sets)}`);
     }
+    if (c.lacks) lines.push(`It needs ${c.lacks}: a seed with this room needs that item turned on in the settings`);
     for (const [side, exit] of Object.entries(R.room.exits)) if (exit.only) lines.push(`There is no way back out at ${sideName(side)}${R.room.shuts || R.room.trigger === "R" || R.room.appears && R.room.trigger ? " until he did what the room asks for" : ""}`);
     if (R.room.trigger && R.room.trigger !== "R" && c.solving.length && c.solving.length < 5) lines.push(`${{T: "The torches", S: "The statue", K: "The enemies"}[R.room.trigger]}: ${c.solving.join(" or ")}`);
     return `<div class="note good"><b>This room works.</b>${c.ways.some(([, , sets]) => !sets || sets.every((some) => some.length)) ? "" : " Link needs nothing to get through."}${lines.length ? `<ul>${lines.map((line) => `<li>${esc(line)}</li>`).join("")}</ul>` : ""}</div>`;

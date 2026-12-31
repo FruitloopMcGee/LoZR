@@ -44,6 +44,9 @@ POWDER_10 = "POWDER_10"
 HEARTS_3 = "HEARTS_3"
 ROOSTER = "ROOSTER"
 HAMMER = "HAMMER"
+# New ones (patches/newitems.py), each with a setting. ("RAFT" is the ride on the rapids: logic/overworld.py)
+SOMARIA, ICE_ROD, SEA_RAFT = "SOMARIA", "ICE_ROD", "SEA_RAFT"
+NEW_ITEMS = {SOMARIA: "somaria", ICE_ROD: "icerod", SEA_RAFT: "raft"}  # {item: its setting}
 
 MAX_POWDER_UPGRADE = "MAX_POWDER_UPGRADE"
 MAX_BOMBS_UPGRADE = "MAX_BOMBS_UPGRADE"
