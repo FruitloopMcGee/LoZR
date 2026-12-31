@@ -86,6 +86,9 @@ def makeSeed(rom, settings, filename):
             main.main(arguments)
     except (utils.Error, SystemExit) as e:
         raise NoSeed("%r %s" % (e, output.getvalue()[-300:].replace("\n", " / "))) from e
+    finally:
+        if os.path.exists(filename + ".rooms"):
+            os.remove(filename + ".rooms")
     if not os.path.exists(filename):
         raise NoSeed(output.getvalue()[-300:].replace("\n", " / "))
     return _made[-1]._Randomizer__logic
