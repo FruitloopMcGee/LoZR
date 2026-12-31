@@ -10,6 +10,7 @@ The game still works one room at a time. This adds, in ROM banks and WRAM of its
 - Core helpers: the LoZR core draws each room with its own tiles and colors, and adds extra sprites (emulator-core/)"""
 from assembler import ASM
 from patches import banks, tilecolors
+own_banks = banks  # (addFreeCamera has a list with that name)
 from utils import Error
 import binascii
 
@@ -241,10 +242,12 @@ def indoorTiles(rom, map_id, objects):
         tilemap, (bank, base) = COLOR_TILEMAP, COLOR_ATTRS
     else:
         tilemap, bank, base = INDOOR_TILEMAP, indoorAttrBank(map_id), indoorAttrAddress(rom, map_id)
+        from patches import roomrules
+        own = roomrules.tileList(rom) if any(roomrules.isOurs(obj) for obj in objects) else None
     tiles, attrs = bytearray(ROOM_W * ROOM_H), bytearray(ROOM_W * ROOM_H)
     for n, obj in enumerate(objects):
         x, y = (n % 10) * 2, (n // 10) * 2
-        t = _read(rom, tilemap[0], tilemap[1] + obj * 4, 4)
+        t = _read(rom, tilemap[0], tilemap[1] + obj * 4, 4) if map_id == COLOR_DUNGEON or not own else own[obj * 4:obj * 4 + 4]
         a = _read(rom, bank, base + obj * 4, 4)
         for i, (dx, dy) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
             tiles[(y + dy) * ROOM_W + x + dx] = t[i]
@@ -501,12 +504,18 @@ DUNGEON_PALETTES = (0x21, 0x43EF)  # DungeonPalettesA, by map * 2: a dungeon's B
 SIDE_PALETTES = (0x21, 0x4401)  # DungeonPalettesB: its side-view rooms'
 SIDE_PALETTES_SPECIAL = {r: 0x6750 for r in (0x264, 0x265, 0x266, 0x267, 0x26A, 0x26B)}  # (21:4143: Turtle Rock's with lava)
 WORLDS_BANK = banks.CAMERA_WORLDS
+FARCOPY = 0xDD00     # FarCopyCode, in WRAM
 VTAB_ROM = 0x4000    # WORLDS_BANK: the dungeon worlds' VTAB, $200 each
 # ROOMS_BANK: per indoor WORLD (1-16) $100 bytes, a byte a room (RoomByte): the bank of its map (0: not the camera's), its
 # place in it (the maps for its other statuses follow: RoomMap), the status bits its objects use, its OpenMask
 ROOMS_BANK = banks.CAMERA_ROOMS
 ROOM_IN_BANK, ROOM_AT, ROOM_STATUS, ROOM_OPEN = 0x4000, 0x5000, 0x6000, 0x7000
 WORLDS_MAX = 16
+# The big rooms that somebody drew (cameraRooms) come after those: WORLD 17 on, a world each. Their pictures and tables are in patches/custombanks.py, but
+# for what the emulator core reads: banks.CAMERA_SHEETS_2 on, 16 worlds a bank, and what goes by the virtual number (ROOM_BG_BANK4, BLENDS_BANK2). There many of
+# them share one grid (OWN_GRIDS, each as a WORLD from OWN_WORLD on), at different places in it. RoomByte of room 0 and ROOM_STATUS says in which
+OWN_WORLD = WORLDS_MAX + 1
+OWN_GRIDS = 11
 
 
 def gameMap(m):
@@ -952,7 +961,58 @@ INDOOR_NEEDS_BANK = banks.CAMERA_NEEDS  # as those: the sheets the rooms' entiti
 
 def roomBgPlace(world):
     """(bank, address in it) of a WORLD's per-room BG table: 7 worlds a bank (RoomBg)."""
-    return (ROOM_BG_BANK, ROOM_BG_BANK2, ROOM_BG_BANK3)[world // 7], world % 7 * 0x800
+    return (ROOM_BG_BANK, ROOM_BG_BANK2, ROOM_BG_BANK3, banks.CAMERA_ROOM_BG_4)[world // 7], world % 7 * 0x800
+
+
+def cameraRooms(rom):
+    """As dungeonWorlds, for the big rooms that somebody drew with the free camera (patches/ownrooms.py CameraRoom)"""
+    from roomEditor import RoomEditor
+    worlds, grids = [], [set() for _ in range(OWN_GRIDS)]
+    def gridPlace(screens):
+        """The first place where these don't touch those of another room: the grid, x, y"""
+        wide, high = (max(place[n] for place in screens) for n in (0, 1))
+        for grid, taken in enumerate(grids):
+            for top in range(14 - high):
+                for left in range(14 - wide):
+                    here = {(left + x, top + y) for x, y in screens}
+                    if not any((x + dx, y + dy) in taken for x, y in here for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                        taken |= here
+                        return grid, left, top
+        raise Error("There are too many big rooms with the free camera")
+    for n, one in enumerate(getattr(rom, "camera_rooms", ())):
+        assert one.world == OWN_WORLD + n
+        grid, left, top = gridPlace(one.drawing.screens)
+        m, places = one.drawing.look - 1, [(left + x, top + y) for x, y in one.drawing.screens]
+        place = {slot: (y + 1) * 16 + x + 1 for slot, (x, y) in zip(one.slots, places)}
+        rooms, masks = {}, {}
+        for slot, (x, y) in zip(one.slots, places):
+            objs = ownObjects(rom, slot.own)
+            tiles, attrs = indoorTiles(rom, m, objs)
+            rooms[slot] = (objs, tiles, attrs)
+            masks[slot] = sum(1 << bit for bit, index in enumerate((0, 1, 2, 3, 5, 6, 7, 8)) if (x + index % 3 - 1, y + index // 3 - 1) in places)
+        animation = {slot: RoomEditor(rom, slot.own).animation_id for slot in rooms}
+        every = set(animation.values())
+        groups_of = lambda rs: every
+        groups_of.own = {place[slot]: animation[slot] for slot in rooms}
+        low, group = areaMasks({place[slot]: mask for slot, mask in masks.items()}, groups_of, merge=True, walls=True)
+        pal = _read(rom, DUNGEON_PALETTES[0], DUNGEON_PALETTES[1] + m * 2, 2)
+        def bgRow(slot):
+            t, page = rom.own_rooms[slot.own].tileset, ANIMATED_PAGES.get(animation[slot])
+            return bytes([DUNGEON_PALETTES[0], pal[0], pal[1], banks.ROOM_RULES if t >= 0x2E else INDOOR_TILES[0], (INDOOR_TILES[1] >> 8) + t]) + \
+                (bytes([0, 0]) if page is None else bytes([ANIMATED_TILES[0], (ANIMATED_TILES[1] >> 8) + page])) + bytes([1])
+        vtab = bytearray(0x200)
+        for slot, v in place.items():
+            vtab[slot & 0xFF], vtab[0x100 + v] = v, slot & 0xFF
+        vtab[0x1FF] = any(movingTiles(objs) & 2 for objs, _, _ in rooms.values())
+        worlds.append((m, rooms, {slot: low[place[slot]] for slot in rooms}, {slot: group[place[slot]] for slot in rooms}, {place[slot]: bgRow(slot) for slot in rooms}, bytes(vtab)))
+        rom.camera_grids = getattr(rom, "camera_grids", []) + [grid]
+    return worlds
+
+
+def ownObjects(rom, room):
+    """The objects of a screen that somebody drew, with those that the ROM's room data can't have"""
+    part = rom.own_rooms[room].part()
+    return [part.tiles[n] if part.drawing.isLater(part.tiles[n]) else tile for n, tile in enumerate(indoorObjects(rom, room, dungeon=True))]
 
 
 def blendSlots(bg, cells):
@@ -1368,6 +1428,15 @@ BANK_SELF := $%(bank)02X
 ROOM_BG_BANK := $%(room_bg_bank)02X  ; roomBgTable (at $4000)
 ROOM_BG_BANK2 := $%(room_bg_bank2)02X
 ROOM_BG_BANK3 := $%(room_bg_bank3)02X
+OWN_WORLD  := $%(own_world)02X         ; WORLD from here on: a big room that somebody drew (CameraRoom). Its tables are in other banks
+CAMERA_NOW := $%(camera_now)04X       ; save memory: the one Link is in, 0: none (patches/ownrooms.py)
+ROOMS_BANK2 := $%(rooms_bank2)02X     ; (patches/custombanks.py)
+SHEETS_BANK2 := $%(sheets_bank2)02X
+NEEDS_BANK2 := $%(needs_bank2)02X
+VTAB_BANK2 := $%(vtab_bank2)02X
+HIGH_COPY := $%(high_copy)04X
+BLENDS_BANK2 := $%(blends_bank2)02X
+ROOM_BG_BANK4 := $%(room_bg_bank4)02X
 MOVING    := $%(moving_tiles)04X         ; (BLENDS_BANK) movingTiles, per WORLD $100
 BLENDS_BANK := $%(blends_bank)02X  ; blendSlots
 ADVANCE   := $%(advance)04X  ; bank 2 AdvanceTransition (HOOK_CODE)
@@ -1376,7 +1445,7 @@ MAP_H     := %(map_h)d
 ROOM_W    := 20
 ROOM_H    := 16
 
-FARCOPY   := $DD00          ; FarCopyCode, in WRAM banks 1 and 7 (it switches ROM banks)
+FARCOPY   := $%(farcopy)04X          ; FarCopyCode, in WRAM banks 1 and 7 (it switches ROM banks)
 OPENB     := $DD24          ; 9 bytes: the window's rooms that fit in the view (by window index)
 CENTER    := $DD2D          ; the room the window is around
 CENTER_COL := $DD2E
@@ -1505,7 +1574,11 @@ RoomBg:
     ld   [PARAMS + 1], a
     xor  a
     ld   [PARAMS + 2], a
+#IF CAMERA_ROOMS
+    call BgWorld
+#ELSE
     ld   a, [WORLD]         ; the table: the overworld's at $4000, a cave world's at $4000 + WORLD * $800; 7 a bank
+#ENDIF
     ld   b, ROOM_BG_BANK    ; (roomBgPlace)
     cp   7
     jr   c, .bank
@@ -1515,6 +1588,12 @@ RoomBg:
     jr   c, .bank
     sub  7
     ld   b, ROOM_BG_BANK3
+#IF CAMERA_ROOMS
+    cp   7
+    jr   c, .bank
+    sub  7
+    ld   b, ROOM_BG_BANK4
+#ENDIF
 .bank:
     ld   c, a
     add  a, a
@@ -1534,16 +1613,36 @@ RoomBg:
     jr   nz, .blend
     ld   a, $06
     ld   [PARAMS + 5], a
+#IF CAMERA_ROOMS
+    call BgWorld
+    ld   c, BLENDS_BANK
+    cp   OWN_WORLD
+    jr   c, .blends
+    sub  OWN_WORLD - 1
+    ld   c, BLENDS_BANK2
+.blends:
+    ld   b, a
+    add  a, a
+    add  a, $40
+    ld   [PARAMS + 7], a
+    ld   a, c
+    ld   [PARAMS + 8], a
+#ELSE
     ld   a, [WORLD]
     add  a, a
     add  a, $40
     ld   [PARAMS + 7], a
     ld   a, BLENDS_BANK
     ld   [PARAMS + 8], a
+#ENDIF
     ld   a, [PARAMS]        ; on: where the rooms with tiles that move are listed (movingTiles; a core without it: just on)
     and  a
     jr   z, .blend
+#IF CAMERA_ROOMS
+    ld   a, b
+#ELSE
     ld   a, [WORLD]
+#ENDIF
     add  a, HIGH(MOVING)
     ld   [PARAMS], a
 .blend:
@@ -1553,6 +1652,20 @@ RoomBg:
 
 ; WORLD = the world of the room Link is in: carry; none (no camera): no carry
 FindWorld:
+#IF CAMERA_ROOMS
+    call $27D0              ; EnableSRAM
+    ld   a, [$DBA5]         ; a big room that somebody drew, with this camera?
+    and  a
+    jr   z, .others
+    ld   a, [CAMERA_NOW]
+    and  a
+    jr   nz, .world
+.others:
+#IF %(only_own)d
+    and  a
+    ret
+#ENDIF
+#ENDIF
     ld   a, [$DBA5]         ; the overworld, or a room indoors it knows (ROOM_IN_BANK: not dark, a side-view one only when
     and  a                  ; DUNGEON_SIDE has it...)
     jr   z, .world
@@ -1743,6 +1856,9 @@ FreeCameraMain:
     ld   a, $01
     ld   [ROOM_KEPT], a
     call SetCenter
+#IF CAMERA_ROOMS
+    call OwnAround
+#ENDIF
     call CellReset
     ld   hl, $DD56          ; LOADED
     set  4, [hl]            ; the room itself (window index 4)
@@ -2604,7 +2720,7 @@ BorderCopy:
     and  $0F
     ld   c, a
     pop  af
-    jp   FARCOPY
+    jp   ANYCOPY
 .from:                      ; hl += (B_R >> 4) * 10 + (B_W >> 4)
     ld   a, [B_R]
     swap a
@@ -3972,6 +4088,16 @@ Clamp:
     dec  a
     ret
 
+#IF CAMERA_ROOMS
+; What the screens around are like now goes into the records (patches/roomrules.py Around)
+OwnAround:
+    ld   a, [WORLD]
+    cp   OWN_WORLD
+    ret  c
+    call $27D0
+    %(own_around)s
+#ENDIF
+
 ; z: the overworld (a = WORLD). Keeps bc, de, hl.
 WorldZ:
     ld   a, [WORLD]
@@ -4077,6 +4203,9 @@ KeptDraw:
     call ZoneReset
     call ClearRecords
     call SetCenter
+#IF CAMERA_ROOMS
+    call OwnAround
+#ENDIF
     xor  a
     ld   [CAM_X], a
     ld   [CAM_Y], a
@@ -4862,9 +4991,37 @@ EdgeAhead:
 RoomByte:
     ld   a, [WORLD]
 RoomByteOf:
+#IF CAMERA_ROOMS
+    cp   OWN_WORLD
+    jr   c, RoomByteFirst
+    sub  OWN_WORLD - 1
+    push bc                 ; 16 worlds a bank
+    ld   b, a
+    dec  a
+    and  $0F
+    inc  a
+    add  a, h
+    ld   h, a
+    ld   a, b
+    pop  bc
+    dec  a
+    swap a
+    and  $0F
+    add  a, ROOMS_BANK2
+    jr   FarByte2
+; -> a: the WORLD whose table of the rooms' colors has those of this one (a big room that somebody drew: its grid's)
+BgWorld:
+    ld   a, [WORLD]
+    cp   OWN_WORLD
+    ret  c
+    ld   hl, ROOM_STATUS << 8
+    jr   RoomByteOf
+RoomByteFirst:
+#ENDIF
     add  a, h
     ld   h, a
     ld   a, ROOMS_BANK
+FarByte2:
     jp   FarByte
 
 ; a = a target offset, d/e = window index of the room before/after: a, or 0 when that room is not in the view, or
@@ -5720,7 +5877,7 @@ CopyPart:
     ld   c, $01
 .copy:
     ld   a, [PART_BANK]
-    jp   FARCOPY
+    jp   ANYCOPY
 
 ; The current room: object (WRAM bank 2, rows 16 apart) -> its 4 tiles (ObjTiles) and their attributes (the room's
 ; attribute table, ATTR_CACHE in WRAM bank 7)
@@ -6085,6 +6242,26 @@ SetCenter:
     ld   a, [WORLD]         ; a dungeon: its VTAB into WRAM bank 7 (ToV, ToR)
     sub  DUNGEON_WORLD
     jr   c, .placed
+#IF CAMERA_ROOMS
+    ld   b, VTAB_BANK
+    cp   OWN_WORLD - DUNGEON_WORLD
+    jr   c, .layout
+    sub  OWN_WORLD - DUNGEON_WORLD
+    ld   b, a               ; 32 a bank
+    swap a
+    rra
+    and  $07
+    add  a, VTAB_BANK2
+    ld   c, a
+    ld   a, b
+    and  $1F
+    ld   b, c
+.layout:
+    ld   c, a
+    ld   a, b
+    ldh  [$FFD9], a
+    ld   a, c
+#ENDIF
     add  a, a
     add  a, HIGH(VTAB_ROM)
     ld   h, a
@@ -6096,8 +6273,12 @@ SetCenter:
     ld   bc, $0002          ; 2 rows of 256
     ld   a, $07
     ldh  [$FF70], a
+#IF CAMERA_ROOMS
+    ldh  a, [$FFD9]
+#ELSE
     ld   a, VTAB_BANK
-    call FARCOPY            ; (it is in WRAM banks 1 and 7)
+#ENDIF
+    call ANYCOPY            ; (it is in WRAM banks 1 and 7)
     ld   a, [VTAB + $1FF]   ; (no room's place)
     ld   b, a
     ld   a, $01
@@ -6150,6 +6331,20 @@ SetCenter:
     ; the room's attribute table (1 KB) into ATTR_CACHE, WRAM bank 7 (indoors: its map's)
     call WorldZ
     jr   z, .overworldAttr
+#IF CAMERA_ROOMS
+    cp   OWN_WORLD          ; a big room that somebody drew: those of the dungeon that it looks like
+    jr   c, .attrWorld
+    ldh  a, [$FFF7]
+    ld   hl, IndoorMapIds
+    ld   b, $00
+.attrMap:
+    inc  b
+    cp   [hl]
+    inc  hl
+    jr   nz, .attrMap
+    ld   a, b
+.attrWorld:
+#ENDIF
     dec  a
     ld   c, a
     ld   b, $00
@@ -7631,6 +7826,9 @@ FlushStart:
     call WorldZ         ; indoors: its world's table of the rooms' sheets (IndoorSheets, 1 KB a world)
     jr   z, .sheetsSet
     dec  a
+#IF CAMERA_ROOMS
+    and  $0F
+#ENDIF
     add  a, a
     add  a, a
     add  a, $40
@@ -7639,6 +7837,16 @@ FlushStart:
     ld   [PARAMS + 3], a
     ld   a, $%(indoor_sheets_bank)02X
     ld   [PARAMS + 2], a
+#IF CAMERA_ROOMS
+    ld   a, [WORLD]
+    cp   OWN_WORLD
+    jr   c, .sheetsSet
+    sub  OWN_WORLD
+    swap a
+    and  $0F
+    add  a, SHEETS_BANK2
+    ld   [PARAMS + 2], a
+#ENDIF
 .sheetsSet:
     ld   a, $06
     ldh  [$FF7F], a
@@ -9583,7 +9791,7 @@ FarByte:
     pop  hl
     ld   a, [de]
     ld   bc, $0101
-    call FARCOPY
+    call ANYCOPY
     pop  af
     pop  de
     pop  bc
@@ -9657,7 +9865,7 @@ EnsureObjects:
     ldh  [$FFD8], a         ; rows 16 apart
     ld   bc, $0A08
     pop  af
-    call FARCOPY
+    call ANYCOPY
 .borders:
     ld   a, [CTX_ROOM]
     call ContextBorders
@@ -10755,6 +10963,11 @@ RecordToObjects:
 ; Link leaves the current room (first frame of a room transition, the room still loaded): if something was done
 ; to it (its objects are not those of its map), keep it as it is now
 RecordRoom:
+#IF CAMERA_ROOMS
+    ld   a, [WORLD]         ; (patches/roomrules.py remembers those, and makes the records)
+    cp   OWN_WORLD
+    ret  nc
+#ENDIF
     ldh  a, [$FFF7]
     inc  a
     jr   nz, .keep
@@ -10927,7 +11140,7 @@ StaticObjects:
     ld   a, $07
     ldh  [$FF70], a
     ldh  a, [$FFD9]
-    call FARCOPY            ; (it is in WRAM banks 1 and 7)
+    call ANYCOPY            ; (it is in WRAM banks 1 and 7)
     ld   a, $01
     ldh  [$FF70], a
     ret
@@ -10948,6 +11161,11 @@ RestoreRecords:
     ld   [hl], $00
     ld   a, $01
     ldh  [$FF70], a
+#IF CAMERA_ROOMS
+    ld   a, [WORLD]
+    cp   OWN_WORLD
+    jr   nc, .far
+#ENDIF
     ld   a, [REC_INDEX]
     call RecordAddr
     ld   h, d
@@ -11038,7 +11256,14 @@ CutCopy:
     ld   h, [hl]
     ld   l, a
     ld   a, [$CC52]
-    jp   FARCOPY
+    jp   ANYCOPY
+#IF CAMERA_ROOMS
+; As FARCOPY. A bank below $41 is one of patches/custombanks.py
+AnyCopy:
+    cp   $41
+    jp   nc, FARCOPY
+    jp   HIGH_COPY
+#ENDIF
 
 ; a = a room -> a = the ROM bank of its map (tiles, attributes, objects), de = its address. The map of its other
 ; layout once its status says so (wOverworldRoomStatus, WRAM bank 1: a bombed cave entrance, Eagle's Tower open...;
@@ -11228,9 +11453,16 @@ WindowRoom:
     ld   a, [hl]
     and  c
     jr   z, .closed
+#IF CAMERA_ROOMS
+    ld   h, $44             ; NEED_TS: these seeds need the space here
+    ld   l, e
+    ld   a, TABLES_BANK
+    call FarByte
+#ELSE
     ld   hl, NeedTs
     add  hl, de
     ld   a, [hl]
+#ENDIF
     and  c
     jr   z, .open
     ; only with the tileset that is loaded (the centre keeps the tileset of an earlier room)
@@ -11358,6 +11590,9 @@ SpritesMissing:
     add  hl, hl
     ld   a, [WORLD]
     dec  a
+#IF CAMERA_ROOMS
+    and  $0F                ; (SpriteByte knows the bank)
+#ENDIF
     add  a, a
     add  a, a
     add  a, $40
@@ -11396,6 +11631,17 @@ SpriteByte:
     call WorldZ
     ld   a, SPRITES_BANK
     jr   z, .bank
+#IF CAMERA_ROOMS
+    ld   a, [WORLD]
+    cp   OWN_WORLD
+    jr   c, .needs
+    sub  OWN_WORLD
+    swap a
+    and  $0F
+    add  a, NEEDS_BANK2
+    jr   .bank
+.needs:
+#ENDIF
     ld   a, NEEDS_BANK
 .bank:
     push hl
@@ -11677,6 +11923,7 @@ Bias:
 BOUNDS_ADDR = 0x7D28  # bank 2, free (after the quick lift stub)
 QUICK_FLAG_ADDR = 0x0D82  # bank 0: the last 9 of the 11 bytes TsBase frees ($0D80)
 HELD_ADDR = 0x7F48    # bank $14, free to $7F7F (HeldThrow)
+OWN_LOAD = 0x7ED0     # bank 2, free (behind patches/roomrules.py's stub)
 HOOK_ADDR = 0x7D90    # bank 2, free (after BOUNDS_CODE), to the egg path's $7E00
 BOUNDS_CODE = """
 BoundsEdges:                ; (BOUNDS_ADDR, also LedgeRoomChange's) b bottom, c right, h top, l left edges
@@ -11764,7 +12011,11 @@ LoadRoomEntitiesHook:
     cp   [hl]
     jr   nz, .next
     bit  0, e
+#IF CAMERA_ROOMS
+    jp   nz, $7ED0          ; (its rules: OWN_LOAD)
+#ELSE
     ret  nz
+#ENDIF
 .next:
     inc  hl
     srl  d
@@ -11880,7 +12131,7 @@ def spriteNeeds(rom, room, type_slots, placed=None):
                 values[idx] = values[idx].intersection(value)
             elif isinstance(values[idx], set) and value in values[idx]:
                 values[idx] = value
-    loaded = rom.room_sprite_data_overworld[room] if room < 0x100 else rom.room_sprite_data_indoor[room - 0x100]
+    loaded = rom.own_rooms[room].sheets if room >= 0x400 else rom.room_sprite_data_overworld[room] if room < 0x100 else rom.room_sprite_data_indoor[room - 0x100]
     need = bytearray()
     for slot, v in enumerate(values):
         if isinstance(v, set):
@@ -12353,6 +12604,12 @@ NewRec:
     ld   a, h
     ld   [CUT_FROM + 1], a
     ld   a, [CUT_BANK]
+#IF CAMERA_ROOMS
+    cp   $41                ; patches/custombanks.py
+    jr   nc, .game
+    add  a, %(own_images)d - %(images)d & $FF
+.game:
+#ENDIF
     add  a, %(images)d
     ld   [CUT_BANK], a
     ld   a, [CUT_REC]
@@ -13931,6 +14188,7 @@ MARK_Q    := $DF23
 MARK_REC  := $DF24
 OPENB     := $DD24
 WINROOMS  := $DDC0
+OWN_WORLD := $11            ; (as CODE's)
 WORLD     := $DDAF
 CAM_X     := $DD40
 CAM_Y     := $DD41
@@ -14012,6 +14270,11 @@ MarkSetup:
     ld   a, [hl]
     and  a
     jr   z, .next
+#IF CAMERA_ROOMS
+    ld   a, [WORLD]
+    cp   OWN_WORLD
+    jr   nc, .next
+#ENDIF
     ld   hl, WINROOMS
     add  hl, bc
     ld   l, [hl]
@@ -15021,6 +15284,13 @@ EventDone:
 ; c = a room: carry: in KillRooms: b = its kind, [hl] = its enemies
 FightEntry:
     ld   a, [WORLD]
+#IF CAMERA_ROOMS
+    cp   OWN_WORLD          ; (their own rules shut them)
+    jr   c, .known
+    and  a
+    ret
+.known:
+#ENDIF
     add  a, a
     ld   hl, KillIndex
     add  a, l
@@ -15083,7 +15353,7 @@ def checkMarks(rom, check_colors, overworld_maps, worlds, indoor_maps):
     tables = rom.banks[MARK_BANK]
     where = [(room, 0, 0xFE) for room in range(256)]  # room, WORLD, chest key
     maps = dict(enumerate(overworld_maps))
-    for w, (m, rooms, masks, groups, bg_rows, vtab) in enumerate(worlds):
+    for w, (m, rooms, masks, groups, bg_rows, vtab) in enumerate(worlds[:WORLDS_MAX]):
         for r in rooms:
             where.append((r, w + 1, gameMap(m)))
             maps[r] = indoor_maps[r]
@@ -15097,7 +15367,7 @@ def checkMarks(rom, check_colors, overworld_maps, worlds, indoor_maps):
         return all(objs[cell] == obj for status, objs in maps[room] if not (chest and status & 0x10))
 
     assert not any(tables[MARK_INDEX - 0x4000:0x4000]), "MARK_BANK in use from MARK_INDEX"
-    assert MARK_INDEX + (len(worlds) + 1) * 0x200 <= MARK_CODE
+    assert MARK_INDEX + OWN_WORLD * 0x200 <= MARK_CODE
     lists = bytearray()
     marked_rooms = 0
     for room, world, key in where:
@@ -15153,11 +15423,13 @@ def sheetBase(rom, worlds):
     """A room number (low byte) without entities on the overworld and in the camera's rooms indoors (SHEET_BASE)."""
     from roomEditor import RoomEditor
     used = {r for r in range(256) if RoomEditor(rom, r).entities}
-    used |= {r & 0xFF for world in worlds for r in world[1] if RoomEditor(rom, r).entities}
+    used |= {r & 0xFF for world in worlds for r in world[1] if RoomEditor(rom, getattr(r, "own", r)).entities}
     return next((r for r in range(255, 0, -1) if r not in used), 0xFF)
 
 
-def addFreeCamera(rom, check_colors=None):
+def addFreeCamera(rom, check_colors=None, only=False):
+    """only: the camera is off, but for the big rooms that somebody drew with it"""
+    from patches import custombanks, ownrooms, roomrules
     expandRom(rom)
     # ApplyLinkMotionState (00:17D3) draws no sword when Link is at Y $88 or more (the status bar's rows, in a
     # scroll); the camera shows those rows of the room (he stands there right after a room change upwards)
@@ -15229,35 +15501,53 @@ def addFreeCamera(rom, check_colors=None):
         return bank, index
     world_maps = INDOOR_MAPS + DUNGEON_MAPS + tuple(m for m, _, _ in SIDE_CAVES)  # WORLD 1 on
     attr_maps = INDOOR_MAPS + tuple(gameMap(m) for m in DUNGEON_MAPS) + tuple(a for _, _, a in SIDE_CAVES)  # the maps whose attributes they take
-    assert len(world_maps) <= WORLDS_MAX
-    room_tables = {table: bytearray(0x100 * len(world_maps)) for table in (ROOM_IN_BANK, ROOM_AT, ROOM_STATUS, ROOM_OPEN)}
+    assert len(world_maps) == WORLDS_MAX
+    own_worlds, next_own = cameraRooms(rom), [custombanks.MAPS, 0]
+    def ownPlace(count):
+        if next_own[1] + count > ROOMS_PER_BANK:
+            next_own[:] = [next_own[0] + 1, 0]
+        if next_own[0] >= custombanks.IMAGES:
+            raise Error("There are too many big rooms with the free camera")
+        next_own[1] += count
+        return next_own[0], next_own[1] - count
+    room_tables = {table: bytearray(0x100 * WORLDS_MAX) for table in (ROOM_IN_BANK, ROOM_AT, ROOM_STATUS, ROOM_OPEN)}
     slots, long_rooms = 0, False
     indoor_anim = [0xFF] * (256 * len(world_maps))
-    indoor_type_slots, needs_bank = bytearray(256), rom.banks[INDOOR_NEEDS_BANK]
+    indoor_type_slots = bytearray(256)
     indoor_placed = set()
     indoor_maps = {}  # per room: (status, the objects of its map) (checkMarks)
-    sheets_bank = rom.banks[INDOOR_SHEETS_BANK]
-    for bank in (INDOOR_SHEETS_BANK, INDOOR_NEEDS_BANK, ROOMS_BANK):
+    for bank in (INDOOR_SHEETS_BANK, INDOOR_NEEDS_BANK, ROOMS_BANK) + ((*range(own_banks.CAMERA_SHEETS_2, own_banks.CAMERA_SHEETS_2_END), own_banks.CAMERA_BLENDS_2, own_banks.CAMERA_ROOM_BG_4) if own_worlds else ()):
         assert not any(rom.banks[bank]), "bank $%02X in use" % bank
     worlds = [world + (None,) for world in indoorWorlds(rom)] + dungeonWorlds(rom)
+    if only:
+        worlds = [(world[0], {}, {}, {}, {}, world[5]) for world in worlds]
+    worlds += own_worlds
     for w, (m, rooms, masks, groups, bg_rows, vtab) in enumerate(worlds):
+        own = w - WORLDS_MAX  # (0 on: a big room that somebody drew)
         if vtab is not None:  # a dungeon's: ToV, ToR (SetCenter copies it to WRAM)
-            at = VTAB_ROM - 0x4000 + (w - len(INDOOR_MAPS)) * 0x200
-            assert not any(rom.banks[WORLDS_BANK][at:at + 0x200]) and at + 0x200 <= 0x4000
-            rom.banks[WORLDS_BANK][at:at + 0x200] = vtab
+            vtab_nr, at = (custombanks.FIRST + custombanks.LAYOUTS + own // 32, own % 32 * 0x200) if own >= 0 else (WORLDS_BANK, VTAB_ROM - 0x4000 + (w - len(INDOOR_MAPS)) * 0x200)
+            assert not any(rom.banks[vtab_nr][at:at + 0x200]) and at + 0x200 <= 0x4000
+            rom.banks[vtab_nr][at:at + 0x200] = vtab
         # its rows of the per-room BG table (RoomBg: roomBgPlace; a dungeon's by virtual number)
-        bg = bytearray(0x800)
+        bg_nr, at = roomBgPlace(OWN_WORLD + rom.camera_grids[own] if own >= 0 else w + 1)
+        bg = rom.banks[bg_nr][at:at + 0x800]
+        assert own >= 0 or not any(bg), "bank $%02X in use at $%04X" % (bg_nr, 0x4000 + at)
         for r, row in bg_rows.items():
+            assert not any(bg[(r & 0xFF) * 8:(r & 0xFF) * 8 + 8])
             bg[(r & 0xFF) * 8:(r & 0xFF) * 8 + 8] = row
-        bg_nr, at = roomBgPlace(w + 1)
-        assert not any(rom.banks[bg_nr][at:at + 0x800]), "bank $%02X in use at $%04X" % (bg_nr, 0x4000 + at)
         rom.banks[bg_nr][at:at + 0x800] = bg
         # the sprite sheets each room loads (as the game, 00:0DFD): the emulator draws a neighbour's entities with
         # them (helper 6, IndoorSheets)
         table = bytearray([0xFF] * 0x400)
         for r in rooms:
-            table[(r & 0xFF) * 4:(r & 0xFF) * 4 + 4] = bytes(rom.room_sprite_data_indoor[r - 0x100])
-        sheets_bank[w * 0x400:w * 0x400 + 0x400] = table
+            table[(r & 0xFF) * 4:(r & 0xFF) * 4 + 4] = rom.own_rooms[r.own].sheets if hasattr(r, "own") else bytes(rom.room_sprite_data_indoor[r - 0x100])
+        sheets_nr, needs_nr, there = (own_banks.CAMERA_SHEETS_2 + own // 16, custombanks.FIRST + custombanks.NEEDS + own // 16, own % 16) if own >= 0 else (INDOOR_SHEETS_BANK, INDOOR_NEEDS_BANK, w)
+        rom.banks[sheets_nr][there * 0x400:(there + 1) * 0x400] = table
+        needs_bank, needs_at = rom.banks[needs_nr], there * 0x400
+        tables_bank = rom.banks[custombanks.FIRST + custombanks.ROOMS + own // 16] if own >= 0 else None
+        if own >= 0:
+            assert not any(r & 0xFF == 0 for r in rooms) and all(group is None for group in groups.values())
+            tables_bank[ROOM_STATUS - 0x4000 + there * 0x100] = OWN_WORLD + rom.camera_grids[own]
         for r, (objs, tiles, attrs) in sorted(rooms.items()):
             if groups[r] is not None:
                 indoor_anim[w * 256 + (r & 0xFF)] = groups[r]
@@ -15267,25 +15557,31 @@ def addFreeCamera(rom, check_colors=None):
             bits = [1 << b for b in range(8) if mask >> b & 1]
             assert len(bits) <= 5, "room %03X: too many status objects" % r  # (its four sides and a chest or stairs)
             long_rooms |= len(bits) == 5
-            under = indoorObjects(rom, r, dungeon=vtab is not None, without=INDOOR_STATUS_APPEAR)
-            at = w * 0x400 + (r & 0xFF) * 4
-            needs_bank[at:at + 4] = spriteNeeds(rom, r, indoor_type_slots, indoor_placed)
-            bank, index = roomPlace(1 << len(bits))
+            under = indoorObjects(rom, getattr(r, "own", r), dungeon=vtab is not None, without=INDOOR_STATUS_APPEAR)
+            at = needs_at + (r & 0xFF) * 4
+            needs_bank[at:at + 4] = spriteNeeds(rom, getattr(r, "own", r), indoor_type_slots, indoor_placed)
+            bank, index = ownPlace(1 << len(bits)) if own >= 0 else roomPlace(1 << len(bits))
             for table, value in ((ROOM_IN_BANK, bank), (ROOM_AT, index), (ROOM_STATUS, mask), (ROOM_OPEN, masks[r])):
-                room_tables[table][w * 0x100 + (r & 0xFF)] = value
+                if own >= 0:
+                    tables_bank[table - 0x4000 + there * 0x100 + (r & 0xFF)] = value
+                else:
+                    room_tables[table][w * 0x100 + (r & 0xFF)] = value
             shown_maps = indoor_maps[r] = []
             for v in range(1 << len(bits)):
                 status = sum(bit for n, bit in enumerate(bits) if v >> n & 1)
                 shown = indoorStatusObjects(objs, under, status, dungeon=vtab is not None)
                 shown_maps.append((status, list(shown)))
-                tiles, attrs = indoorTiles(rom, attr_maps[w], shown)
+                tiles, attrs = indoorTiles(rom, m if own >= 0 else attr_maps[w], shown)
                 data = bytes(tiles) + bytes(attrs) + bytes(shown)
                 map_bank, n = bank + (index + v) // ROOMS_PER_BANK, (index + v) % ROOMS_PER_BANK
+                image_bank = map_bank - MAPS_BANK + IMAGES_BANK
+                if own >= 0:
+                    map_bank, image_bank = custombanks.FIRST + map_bank, custombanks.FIRST + map_bank - custombanks.MAPS + custombanks.IMAGES
                 at = n * ROOM_DATA
                 assert all(b == 0 for b in rom.banks[map_bank][at:at + ROOM_DATA])
                 rom.banks[map_bank][at:at + ROOM_DATA] = data
                 at = n * IMAGE_SIZE
-                rom.banks[map_bank - MAPS_BANK + IMAGES_BANK][at:at + IMAGE_SIZE] = roomImage(shown, shown, attrs)
+                rom.banks[image_bank][at:at + IMAGE_SIZE] = roomImage(shown, shown, attrs)
                 slots += 1
     open_mask, need_ts, tileset, area_group, keep_edge, glide_edge, keep_anim = roomKeys(rom, variants, [k or b for b, k in zip(ts_base, ts_keep)])
     # such a room loads the tileset of the rooms of its area next to it, when they have one (after a warp too)
@@ -15307,13 +15603,17 @@ def addFreeCamera(rom, check_colors=None):
         return data[:ROOM_W * ROOM_H], data[ROOM_W * ROOM_H:]
     blends[:0x200] = blendSlots(bg, {room: [stored(banks[room], lows[room], highs[room])] +
                                      ([stored(var_bank[room], var_lo[room], var_hi[room])] if variants[room] else []) for room in range(256)})
+    grids = {}  # {WORLD (the big rooms that somebody drew: their grid's): {the number there: (objects, tiles, attributes)}}
     for w, (m, rooms, masks, groups, bg_rows, vtab) in enumerate(worlds):
-        bg_nr, at = roomBgPlace(w + 1)
-        assert (w + 2) * 0x200 <= MOVING_TILES - 0x4000
-        blends[(w + 1) * 0x200:(w + 2) * 0x200] = blendSlots(rom.banks[bg_nr][at:at + 0x800], {
-            vtab[r & 0xFF] if vtab is not None else r & 0xFF: [(tiles, attrs)] for r, (objs, tiles, attrs) in rooms.items()})
-        for r, (objs, tiles, attrs) in rooms.items():
-            blends[MOVING_TILES - 0x4000 + (w + 1) * 0x100 + (vtab[r & 0xFF] if vtab is not None else r & 0xFF)] = movingTiles(objs)
+        grid = grids.setdefault(OWN_WORLD + rom.camera_grids[w - WORLDS_MAX] if w >= WORLDS_MAX else w + 1, {})
+        grid.update({vtab[r & 0xFF] if vtab is not None else r & 0xFF: there for r, there in rooms.items()})
+    for world, there in grids.items():
+        bg_nr, at = roomBgPlace(world)
+        blends, n = (rom.banks[own_banks.CAMERA_BLENDS_2], world - WORLDS_MAX) if world >= OWN_WORLD else (rom.banks[BLENDS_BANK], world)
+        assert (n + 1) * 0x200 <= MOVING_TILES - 0x4000
+        blends[n * 0x200:(n + 1) * 0x200] = blendSlots(rom.banks[bg_nr][at:at + 0x800], {r: [(tiles, attrs)] for r, (objs, tiles, attrs) in there.items()})
+        for r, (objs, tiles, attrs) in there.items():
+            blends[MOVING_TILES - 0x4000 + n * 0x100 + r] = movingTiles(objs)
     # check colours in the rooms around (spots, chests): their marks (MarkSetup)
     if check_colors:
         checkMarks(rom, check_colors, overworld_maps, worlds, indoor_maps)
@@ -15328,11 +15628,14 @@ def addFreeCamera(rom, check_colors=None):
     attr_table = bytes(v for a, b in zip(attr_addrs, attr_banks) for v in (a >> 8, b | (a & 0xFF) << 1))
     rom.patch(ATTR_BANK, ATTR_TABLE - 0x4000, "00" * len(attr_table), attr_table.hex())
     # TsKey: bit 7: a room that keeps an overworld tileset (TilesetPick), with its own (NeedTs never compares those)
-    data += table("OpenMask", open_mask) + table("NeedTs", need_ts)
+    data += table("OpenMask", open_mask) + (table("NeedTs", need_ts) if not own_worlds else "")
     tables = rom.banks[TABLES_BANK]
     assert not any(tables[:0x200])
     tables[0x000:0x100] = bytes(exitMask(rom, room, variants) for room in range(256))  # EXIT_MASK
     tables[0x100:0x200] = bytes(glide_edge)  # GLIDE_EDGE
+    if own_worlds:
+        assert not any(tables[0x400:0x500])
+        tables[0x400:0x500] = bytes(need_ts)  # NEED_TS
     assert not any(rom.banks[ZONE_BANK])
     zones = zoneData(rom, variants, open_mask) if ZONES else bytes([0xFE] * 0x100)
     rom.banks[ZONE_BANK][0:len(zones)] = zones
@@ -15349,7 +15652,7 @@ def addFreeCamera(rom, check_colors=None):
     # KillRooms (MARK_SRC): the camera's indoor rooms whose event is to kill enemies (all, in order, the specials), with
     # the ones that count for it (not ENTITY_OPT1_EXCLUDED_FROM_KILL_ALL, 03:42F1); then 0
     kill_rooms = []
-    for w, world in enumerate(worlds):
+    for w, world in enumerate(worlds[:WORLDS_MAX]):
         for r in sorted(world[1]):
             event = rom.banks[0x14][(r & 0xFF) + ((r >> 8) - 1) * 0x100]
             if event & 0x1F not in (0x01, 0x06, 0x08):
@@ -15365,7 +15668,7 @@ def addFreeCamera(rom, check_colors=None):
             known = event & 0x1F == 0x01 and event & 0xE0 != 0xC0 and all(n < 8 for n in enemies)
             kill_rooms += [w + 1, r & 0xFF, known | (event & 0xE0 in (0x20, 0xC0)) << 1, sum(1 << n for n in enemies) & 0xFF]
     for at, values in room_tables.items():
-        rom.banks[ROOMS_BANK][at - 0x4000:at - 0x4000 + len(values)] = values
+        rom.banks[ROOMS_BANK][at - 0x4000:at - 0x4000 + 0x100 * WORLDS_MAX] = values
     anim_list = []  # (world, room, 4 groups: AreaAnimation) of the rooms that need other animated tiles groups, then $FF
     for world, values in enumerate([area_anim] + [indoor_anim[w * 256:w * 256 + 256] for w in range(len(world_maps))]):
         anim_list += [b for room, groups in enumerate(values) if groups != 0xFF for b in (world, room) + groups]
@@ -15411,7 +15714,7 @@ def addFreeCamera(rom, check_colors=None):
         "grid_lo": "$%02X" % (0xD200 // 8 & 0xFF), "grid_hi": "$%02X" % (0xD200 // 8 >> 8),
         "has_core": tilecolors.HAS_CORE, "fades": trees.FADES, "fade_n": trees.FADE_N,
         "index_hi": "$%02X" % (MARK_INDEX >> 8), "rec_shown": "$%04X" % (0xD000 + 0x50),
-        "kill_rooms": killTable(kill_rooms, len(worlds)),
+        "kill_rooms": killTable(kill_rooms, WORLDS_MAX),
         "solid_ground": ", ".join("$%02X" % v for v in edgePass(rom, OVERWORLD_PHYSICS[1] - 0x4000, SOLID_GROUND) +
                                   edgePass(rom, INDOOR_PHYSICS[1] - 0x4000, SOLID_GROUND, without=(OBJECT_VOID,)) +
                                   edgePass(rom, COLOR_PHYSICS[1] - 0x4000, SOLID_GROUND, without=(OBJECT_VOID,))),
@@ -15427,14 +15730,16 @@ def addFreeCamera(rom, check_colors=None):
         assert enemy_bank[enemydrops.HOME_BASE - 0x4000] == 0
         enemy_bank[enemydrops.HOME_BASE - 0x4000] = sheet_base
     actors = binascii.unhexlify(ASM(ACTOR_SRC % {"dungeon_world": DUNGEON_WORLD, "moving": ", ".join("$%02X" % v for v in moving + [0xFF]), "items": typeBits(ITEM_TYPES), "stay": typeBits(STAY_TYPES), "alone": typeBits(ALONE_TYPES)}, 0x4000))
-    assert not any(rom.banks[ACTOR_BANK])
+    assert not any(rom.banks[ACTOR_BANK]) and len(actors) <= 0x4000
     rom.banks[ACTOR_BANK][:len(actors)] = actors
     assert not any(rom.banks[MARK_BANK][MARK_CODE - 0x4000:MARK_LISTS - 0x4000])
     rom.banks[MARK_BANK][MARK_CODE - 0x4000:MARK_CODE - 0x4000 + len(mark)] = mark
     import os
     from patches import slide, sprites
     assert CODE.count("\n;SPRITES_SOURCE\n") == 1
-    src = CODE.replace("\n;SPRITES_SOURCE\n", sprites.SOURCE)
+    src = CODE.replace("\n;SPRITES_SOURCE\n", sprites.SOURCE).replace("ANYCOPY", "AnyCopy" if own_worlds else "FARCOPY")
+    if own_worlds:
+        custombanks.addCopy(rom, FARCOPY)
     for label in os.environ.get("FC_ABLATE", "").split():
         assert ("\n%s:\n" % label) in src, label
         src = src.replace("\n%s:\n" % label, "\n%s:\n    ret\n" % label)
@@ -15444,7 +15749,8 @@ def addFreeCamera(rom, check_colors=None):
                                          "cell_types": cell_types, "cell_state": "$%04X" % spotcolors.STATE if spots else "NoState", "chest_state": "$%04X" % chestcolors.STATE_ADDR if chests else "NoState", "hostile": hostileTypes(), "shots": typeBits(SHOTS),
                                          "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK, "long_rooms": int(long_rooms), "var_at": 256 % ROOMS_PER_BANK, "var_bank": 256 // ROOMS_PER_BANK,
                                          "ow_tiles": OVERWORLD_TILEMAP[1], "ow_tiles_bank": OVERWORLD_TILEMAP[0],
-                                         "in_tiles": INDOOR_TILEMAP[1], "color_tiles": COLOR_TILEMAP[1], "in_tiles_bank": INDOOR_TILEMAP[0], "worlds_end": len(world_maps) + 1,
+                                         "in_tiles": roomrules.NEW_LIST if roomrules.wanted() else INDOOR_TILEMAP[1], "color_tiles": COLOR_TILEMAP[1], "in_tiles_bank": own_banks.OBJECT_TILES if roomrules.wanted() else INDOOR_TILEMAP[0], "worlds_end": OWN_WORLD, "own_world": OWN_WORLD, "camera_now": ownrooms.CAMERA, "only_own": int(only), "rooms_bank2": custombanks.ROOMS, "vtab_bank2": custombanks.LAYOUTS, "high_copy": custombanks.HIGH_COPY, "farcopy": FARCOPY,
+                                         "own_around": custombanks.enter(0x4018, "ld a, [$BF5F]", "BANK_SELF"), "sheets_bank2": own_banks.CAMERA_SHEETS_2, "needs_bank2": custombanks.NEEDS, "blends_bank2": own_banks.CAMERA_BLENDS_2, "room_bg_bank4": own_banks.CAMERA_ROOM_BG_4,
                                          "dungeon_world": DUNGEON_WORLD, "vtab_bank": WORLDS_BANK, "vtab_rom": VTAB_ROM,
                                          "indoor_sheets_bank": INDOOR_SHEETS_BANK,
                                          "advance": hookLabel("ADVANCETRANSITION")} + data, CODE_ADDR,
@@ -15462,7 +15768,7 @@ def addFreeCamera(rom, check_colors=None):
     bank[CODE_ADDR - 0x4000:end] = code
     at = {name: code_labels[label] for name, label in (("map", "CUTMAP"), ("copy", "CUTCOPY"))}
     cuts = binascii.unhexlify(ASM(CUT_SRC % {
-        "bank": "$%02X" % CUTS_BANK, "camera": "$%02X" % BANK, "images": IMAGES_BANK - MAPS_BANK, "room_data": ROOM_DATA,
+        "bank": "$%02X" % CUTS_BANK, "camera": "$%02X" % BANK, "images": IMAGES_BANK - MAPS_BANK, "own_images": custombanks.IMAGES - custombanks.MAPS, "room_data": ROOM_DATA,
         "map_lo": "$%02X" % (at["map"] & 0xFF), "map_hi": "$%02X" % (at["map"] >> 8),
         "copy_lo": "$%02X" % (at["copy"] & 0xFF), "copy_hi": "$%02X" % (at["copy"] >> 8)}, 0x4000))
     assert not any(rom.banks[CUTS_BANK])
@@ -15508,6 +15814,25 @@ def addFreeCamera(rom, check_colors=None):
     hook = binascii.unhexlify(ASM(HOOK_CODE, HOOK_ADDR))
     assert BOUNDS_ADDR == 0x7D28 and BOUNDS_ADDR + len(bounds) <= HOOK_ADDR  # (LedgeRoomChange calls BoundsEdges)
     assert HOOK_ADDR + len(hook) <= 0x7E00  # (the egg path)
+    if own_worlds:  # a quick room change to a screen of a big room: its rules load, as the game would have it with its entities
+        from patches.crossed import _stub
+        _stub(rom, 0x02, OWN_LOAD, """
+            ldh  a, [$%04X]         ; hOwnMap
+            and  a
+            ret  z
+            ld   a, [$DBAF]         ; wCurrentBank
+            push af
+            call far
+            pop  af
+            ld   [$DBAF], a
+            ret
+        far:
+            ld   a, $02
+            push af
+            ld   hl, $4003          ; patches/roomrules.py Load
+            ld   a, $%02X
+            jp   $3FF5
+        """ % (ownrooms.HRAM, own_banks.ROOM_RULES))
     bounds_labels = {}
     ASM(BOUNDS_CODE, BOUNDS_ADDR, labels_result=bounds_labels)
     bounds_call = {k.upper(): v for k, v in bounds_labels.items()}["FREECAMERABOUNDS"]

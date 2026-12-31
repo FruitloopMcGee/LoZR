@@ -1378,6 +1378,56 @@ var options =
   ]
  },
  {
+  "key": "vanilladungeons",
+  "category": "Entrances",
+  "short_key": "_V",
+  "label": "Vanilla dungeons",
+  "description": "Dungeons that Door rando and Crossed doors leave alone. They keep their own rooms, map and doors.\n[Random] Each seed picks from 1 to 8 dungeons.\n[Choose] Pick the dungeons that stay vanilla.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "None"
+   },
+   {
+    "key": "random",
+    "short": "r",
+    "label": "Random"
+   },
+   {
+    "key": "choose",
+    "short": "c",
+    "label": "Choose"
+   }
+  ],
+  "visible_if": [
+   [
+    "doorrando",
+    "true"
+   ],
+   [
+    "crossdoors",
+    "contained",
+    "stairs"
+   ]
+  ]
+ },
+ {
+  "key": "vanilladungeonlist",
+  "category": "Entrances",
+  "short_key": "_A",
+  "label": "Dungeons that stay vanilla",
+  "description": "Door rando and Crossed doors leave these alone.",
+  "aesthetic": false,
+  "default": "",
+  "visible_if": [
+   "vanilladungeons",
+   "choose"
+  ]
+ },
+ {
   "key": "dungeonfloors",
   "category": "Entrances",
   "short_key": "_O",
@@ -1414,6 +1464,47 @@ var options =
   "short_key": "_v",
   "label": "Insane Mode (test)",
   "description": "Random bosses and minibosses in ordinary dungeon rooms. The doors stay shut until you win, and the bosses hold an item. The minibosses of the dungeons are random too. The boss before each instrument stays, unless Boss shuffle is on.\n[Random] Each dungeon has its own amount, from none to many.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "rare",
+    "short": "r",
+    "label": "Rare"
+   },
+   {
+    "key": "common",
+    "short": "c",
+    "label": "Common"
+   },
+   {
+    "key": "many",
+    "short": "m",
+    "label": "Many"
+   },
+   {
+    "key": "random",
+    "short": "a",
+    "label": "Random"
+   }
+  ],
+  "visible_if": [
+   "crossdoors",
+   "contained",
+   "stairs"
+  ]
+ },
+ {
+  "key": "customrooms",
+  "category": "Entrances",
+  "short_key": "_U",
+  "label": "Custom rooms (test)",
+  "description": "Puts rooms that you made into the dungeons. Make them in the plando maker: World, Your rooms. Rooms that don't work yet are left out. With a plan, you place them yourself.\n[Rare] About one screen for each dungeon.\n[Common] About three screens for each dungeon.\n[Many] About eight screens for each dungeon. A room can come up to three times.\n[Random] Each seed picks one of these.",
   "aesthetic": false,
   "default": "",
   "options": [
@@ -2668,7 +2759,7 @@ var options =
   "category": "Map",
   "short_key": "_C",
   "label": "Checks on map",
-  "description": "The map shows how many checks are left in the area under the cursor.",
+  "description": "The map shows how many checks are left in the area under the cursor. With Zoom map, a chest marks each room you know that still has some.",
   "aesthetic": false,
   "default": false
  },

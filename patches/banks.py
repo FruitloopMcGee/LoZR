@@ -59,11 +59,20 @@ WORLD_MAP = 0xCD        # patches/worldmap.py: the world map's picture of worlds
 ZOOM_MAP = 0xCF         # patches/zoommap.py: the zoom map's pages and buttons
 ZOOM_ROOMS = 0xD0       # to ZOOM_ROOMS_END - 1: what each room on it looks like
 ZOOM_ROOMS_END = 0xD8
-# ($D8-$FF are free: a new feature takes the next one)
+ZOOM_CHECKS = 0xD8      # patches/zoommap.py: the rooms' checks
+OWN_PAGES = 0xD9        # to OWN_PAGES_END - 1: rooms of our own (patches/ownrooms.py), as many of these as they take. (With rooms that somebody drew: patches/custombanks.py)
+OWN_PAGES_END = 0xDF
+ROOM_RULES = 0xDF       # patches/roomrules.py: the rules of rooms that players drew: its code and pictures (the rules: patches/custombanks.py)
+CAMERA_SHEETS_2 = 0xE0  # to CAMERA_SHEETS_2_END - 1: patches/freecamera.py: as CAMERA_SHEETS, for the big rooms that somebody drew
+CAMERA_SHEETS_2_END = 0xE8
+OBJECT_TILES = 0xEF     # patches/roomrules.py: bank 8 again, with a longer list of what objects look like
+CAMERA_BLENDS_2 = 0xF3  # patches/freecamera.py: as those without the number, for the big rooms that somebody drew (the emulator core reads these)
+CAMERA_ROOM_BG_4 = 0xF4
+# ($E8-$EE, $F0-$F2 and $F5-$FF are free: a new feature takes the next one)
 
 _owned = [CAMERA, *range(CAMERA_MAPS, CAMERA_MAPS_END), CAMERA_ZONES, CAMERA_ROOM_BG, CAMERA_ROOM_BG3, CAMERA_ROOMS, CAMERA_SHEETS, CAMERA_NEEDS, CAMERA_TABLES, TILE_COLORS, CAMERA_EDGES, WARP_LOG, ITEM_NAMES,
           GOAL_MIX, BOSS_SOULS, SOLVED_JINGLE,
           BOOTS, TRAPS, ENEMY_DROPS, POTS, PAUSE_SCREEN, CAMERA_SPRITES, CAMERA_ROOM_BG2, CAMERA_WORLDS,
-          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES, STALFOS, SPRITES, MONKEY, ITEM_BAR, CHECK_COUNT, SWORD_POTS, NOTHING, RUN_STATS, STATS_ROLL, STATS_COUNT, DOORS, CROSSED, SLIDES, STAIRS_NEW, BOSS_DOORS, BOSSES, SIDE_FIGHTS, WORLD_MAP, ZOOM_MAP, *range(ZOOM_ROOMS, ZOOM_ROOMS_END),
+          CAMERA_MARKS, CAMERA_ACTORS, LOST_CHECKS, PICKUPS, CAMERA_BLENDS, CAMERA_CUTS, CHECKS_LEFT, TREES, STALFOS, SPRITES, MONKEY, ITEM_BAR, CHECK_COUNT, SWORD_POTS, NOTHING, RUN_STATS, STATS_ROLL, STATS_COUNT, DOORS, CROSSED, SLIDES, STAIRS_NEW, BOSS_DOORS, BOSSES, SIDE_FIGHTS, WORLD_MAP, ZOOM_MAP, *range(ZOOM_ROOMS, ZOOM_ROOMS_END), ZOOM_CHECKS, *range(OWN_PAGES, OWN_PAGES_END), ROOM_RULES, *range(CAMERA_SHEETS_2, CAMERA_SHEETS_2_END), OBJECT_TILES, CAMERA_BLENDS_2, CAMERA_ROOM_BG_4,
           *range(CAMERA_IMAGES, CAMERA_IMAGES_END)]
 assert len(_owned) == len(set(_owned)) and all(0x40 <= b <= 0xFF for b in _owned), "two features share a bank"

@@ -97,8 +97,7 @@ def addChecksLeft(rom, iteminfo_list, camera, skip_fishing=False):
             data.extend(body)
         data[at:at + 2] = (0x4000 + lists[body]).to_bytes(2, "little")
 
-    assert max(rooms) < 0x400
-    for room in sorted(rooms):
+    for room in sorted(room for room in rooms if room < 0x400):  # (in a room of our own, patches/ownrooms.py, the bar shows none)
         put(INDEX + room * 2, *rooms[room])
     for n in range(9):  # (the pause screen's key list: patches/itembar.py)
         put(DUNGEONS + n * 2, *dungeons.get((n + 1) % 9, ({}, set())))

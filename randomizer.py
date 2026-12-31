@@ -32,6 +32,8 @@ def planRnd(seed: str) -> random.Random:
 
 
 class Randomizer:
+    choices = None  # a plan's, about the world (planworld.py)
+
     def __init__(self, args: argparse.Namespace, settings: Settings, *, seed: Optional[bytes] = None, attempt: int = 0) -> None:
         self.seed = seed
         self.plan = None
@@ -48,6 +50,7 @@ class Randomizer:
         if args.plan:
             self.plan = Plan(args.plan)
         if self.plan and self.plan.seed:  # its world, whatever the seed: only the items it leaves open are rolled
+            self.choices = self.plan.world
             rolls = self.rnd
             self.rnd = planRnd(self.plan.seed)
             self._makeWorld(args, settings, 0)
@@ -91,7 +94,7 @@ class Randomizer:
         small_pools = 0
         for n in range(1000):  # Try the world setup in case entrance randomization generates unsolvable logic
             world_setup = worldSetup.WorldSetup()
-            world_setup.randomize(settings, self.rnd)
+            world_setup.randomize(settings, self.rnd, self.choices)
             if settings.overworld == "random":
                 random.seed(self.rnd.getrandbits(64))  # the map generator draws from the global random: same seed, same map
                 world_setup.map = mapgen.generate(args.input_filename, 8, 8)
@@ -190,22 +193,27 @@ class Randomizer:
                 item_placer.addSpot(spot)
                 spot.item = None
 
-        if self.plan:
-            for item, count in self.plan.item_pool.items():
-                item_pool[item] = item_pool.get(item, 0) + count
+        extra = self.plan.item_pool if self.plan else {}
+        for item, count in extra.items():
+            item_pool[item] = max(0, item_pool.get(item, 0) + count)
 
         # The plandomizer might cause an item pool item to go negative, and we need to correct for that.
         need_to_remove = 0
         for item, count in item_pool.items():
             if count < 0:
                 need_to_remove -= count
+                item_pool[item] = 0
+        if extra:  # (as many items as places: rupees for those that are gone, and for the new ones junk makes way)
+            need_to_remove = sum(item_pool.values()) - len(item_placer._spots)
+            if need_to_remove < 0:
+                item_pool[RUPEES_20] = item_pool.get(RUPEES_20, 0) - need_to_remove
         for item in (RUPEES_50, RUPEES_20, RUPEES_200, MESSAGE, MEDICINE, GEL, SEASHELL, RUPEES_100, RUPEES_5, RUPEES_1, ARROWS_10, SINGLE_ARROW, BOMBS_10,
                      POWDER_10, HEARTS_3, RUPEES_500, RUPEES_999, HEART_PIECE, MAX_POWDER_UPGRADE, MAX_ARROWS_UPGRADE, MAX_BOMBS_UPGRADE, HEART_CONTAINER):
-            remove = min(need_to_remove, item_pool.get(item, 0))
+            remove = min(need_to_remove, item_pool.get(item, 0)) if extra.get(item, 0) <= 0 else 0
             if remove > 0:
                 item_pool[item] -= remove
                 need_to_remove -= remove
-        if need_to_remove:
+        if need_to_remove > 0:
             raise Error("The plan has more extra items than there is room for")
         self.__ensureRupees(item_pool, settings)
         return item_pool

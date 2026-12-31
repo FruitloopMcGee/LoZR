@@ -21,8 +21,10 @@ def settingsFor(number, args):
         "seed": "play%d" % number, "crossdoors": r.choice(["contained", "contained", "stairs"]), "doorrando": r.random() < .7,
         "dungeon_keys": r.choice(["", "", "keysanity", "removed"]), "nightmare_keys": r.choice(["", "keysanity"]), "logic": r.choice(["casual", "", ""]),
         "bosssouls": r.random() < .3, "entranceshuffle": r.choice(["none", "none", "simple", "split"]),
+        "vanilladungeons": r.choice(["", "", "random"]),
         "insane": r.choice(["", "rare", "common", "many", "random"]), "dungeonfloors": r.choice(["", "2", "4"]),
     }
+    settings["customrooms"] = random.Random("custom %d" % number).choice(["", "rare", "common", "many", "random"])
     if args.chain:
         settings.update(overworld="dungeonchain", entranceshuffle="none", dungeonchainlength=r.choice("345678"))
     return common.withSettings(settings, args)
@@ -33,8 +35,8 @@ class Player:
         import patches.doors
         import tiles
         self.logic, self.doors = logic, patches.doors.readDoors(rom)
-        self.dungeons = tuple(self.doors.links)
-        self.chain = [dungeon for dungeon in logic.world_setup.dungeon_chain or [] if isinstance(dungeon, int)]
+        self.dungeons = self.doors.crossed
+        self.chain = [dungeon for dungeon in logic.world_setup.dungeon_chain or [] if dungeon in self.dungeons]  # (the logic decides about vanilla ones)
         who = {**self._ownMinibosses(rom), **self.doors.fights}
         self.fights = {room: FIGHTS[name] for room, name in who.items()}
         self.graph = tiles.Graph(rom, self.doors, self.fights, careful=settings["logic"] in ("", "casual"))
@@ -63,6 +65,12 @@ class Player:
         room = before.get(check.room, check.room)
         if room in rooms.side:
             return [(room, 0)]
+        own = rooms.rom.own_rooms.get(room)
+        if own and own.drawing:  # (its chest: as tiles.py _drawn has it)
+            drawing = own.part().drawing
+            before = drawing.chest + drawing.wide
+            screens = [other for other, its in rooms.rom.own_rooms.items() if its.drawing and (its.id & 0xFF, its.number) == (own.id & 0xFF, own.number)]
+            return [(screens[drawing.screen[before]], drawing.parts()[drawing.screen[before]].local(before))]
         ground = [(room, tile) for tile in range(80) if rooms.free[room][tile] and not self.graph.isGap((room, tile))]
         if type(check).__name__ == "BossFight":  # (his item lies somewhere on the floor of the fight)
             x1, y1, x2, y2 = fights.ROOMS[check.room]["floor"]
@@ -134,7 +142,7 @@ class Player:
         if not self.chain:
             return self.graph.flood(dungeons, can)
         # Dungeon chain: he starts in the first dungeon. The last room of each leads to the next, also if he gets there by stairs
-        starts = self.chain[:1]
+        starts = [dungeon for dungeon in self.chain[:1] if dungeon in dungeons]
         while True:
             areas = self.graph.flood(starts, can)
             more = [after for dungeon, after in zip(self.chain, self.chain[1:])
@@ -152,6 +160,8 @@ def test(number, args):
         logic = common.makeSeed(args.rom, settings, filename)
     except common.NoSeed as e:
         return None, "%s %s" % (e, common.describe(settings))
+    if not logic.world_setup.doors.links:
+        return None, "all of its dungeons are vanilla %s" % common.describe(settings)
     with open(filename, "rb") as f:
         player = Player(ROMWithTables(f), logic, settings)
     left, won, rounds = player.play()

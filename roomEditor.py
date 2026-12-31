@@ -88,7 +88,7 @@ class RoomEditor:
         self.attribset = None
 
         if isinstance(room, int):
-            entities_raw = rom.entities[room]
+            entities_raw = rom.entities[room] if room < 0x400 else rom.own_rooms[room].entities
             idx = 0
             while entities_raw[idx] != 0xFF:
                 x = entities_raw[idx] & 0x0F
@@ -116,6 +116,8 @@ class RoomEditor:
                 objects_raw = rom.rooms_indoor_a[room - 0x100]
             elif room < 0x300:
                 objects_raw = rom.rooms_indoor_b[room - 0x200]
+            elif room >= 0x400:  # (patches/ownrooms.py)
+                objects_raw = rom.own_rooms[room].objects
             else:
                 objects_raw = rom.rooms_color_dungeon[room - 0x300]
 
@@ -180,6 +182,8 @@ class RoomEditor:
             rom.rooms_indoor_a[new_room_nr - 0x100] = objects_raw
         elif new_room_nr < 0x300:
             rom.rooms_indoor_b[new_room_nr - 0x200] = objects_raw
+        elif new_room_nr >= 0x400:
+            rom.own_rooms[new_room_nr].objects = bytes(objects_raw)
         else:
             rom.rooms_color_dungeon[new_room_nr - 0x300] = objects_raw
 
@@ -195,14 +199,20 @@ class RoomEditor:
                 rom.banks[0x21][0x02ef + new_room_nr] = self.palette_index
         elif isinstance(new_room_nr, int) and new_room_nr >= 0x100:
             if self.tileset_index is not None:
-                rom.banks[0x20][0x2EB3 + new_room_nr - 0x100] = self.tileset_index
+                if new_room_nr < 0x400:
+                    rom.banks[0x20][0x2EB3 + new_room_nr - 0x100] = self.tileset_index
+                else:
+                    rom.own_rooms[new_room_nr].tileset = self.tileset_index
 
         if isinstance(new_room_nr, int):
             entities_raw = bytearray()
             for entity in self.entities:
                 entities_raw += bytearray([entity[0] | entity[1] << 4, entity[2]])
             entities_raw += bytearray([0xFF])
-            rom.entities[new_room_nr] = entities_raw
+            if new_room_nr < 0x400:
+                rom.entities[new_room_nr] = entities_raw
+            else:
+                rom.own_rooms[new_room_nr].entities = bytes(entities_raw)
 
             if new_room_nr < 0x0CC:
                 rom.banks[0x26][new_room_nr * 80:new_room_nr * 80 + 80] = self.overlay

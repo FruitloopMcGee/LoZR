@@ -21,8 +21,11 @@ from logic.requirements import AND
 _OWN_ITEM = re.compile(r"\b(?:KEY|KEYRING|NIGHTMARE_KEY|STONE_BEAK|MAP|COMPASS)(\d)\b")
 
 
-def join(dungeons, doors):
-    """dungeons: {number: its logic (logic/dungeon3.py...)}, at least those in doors.links. All their places"""
+def join(dungeons, doors, own=None):
+    """dungeons: {number: its logic (logic/dungeon3.py...)}, at least those in doors.crossed. All their places.
+    own: that of our own rooms, if the seed has some (ownrooms.Rooms)"""
+    if own:
+        dungeons = {**dungeons, doorrando.OWN: own}
     cuts = {number: dungeons[number].cut for number in doors.links}
     home = {place: number for number, cut in cuts.items() for place in _places(cut)}  # {place: the dungeon it is from}
     now = _dungeonsNow(cuts, home, doors)
@@ -236,7 +239,7 @@ def addSpots(dungeon_obj, number, world_setup, r, requirements):
     from patches.bossfights import bossItems
     now = world_setup.doors.rooms
     pots.addDungeonPots(dungeon_obj, number, [pot[:4] + (now.get(pot[0], pot[4]),) + pot[5:] for pot in world_setup.pots], r)
-    for home in world_setup.doors.links:
+    for home in world_setup.doors.crossed:
         enemies.addDungeonEnemies(dungeon_obj, number, [enemy[:5] + (number,) + enemy[6:] for enemy in world_setup.enemies
                                                         if enemy[5] == home and now[enemy[0]] == number], requirements(home))
     for room, boss, index in bossItems(world_setup):
@@ -288,7 +291,7 @@ class _Part:
         rooms = {place: next(iter(inside)) for place, inside in _roomsOf({number: cut}, home).items() if inside}
         first = len(leads.static)
         ids = {place: first + n for n, place in enumerate(rooms)}
-        self.entrance = ids[entrance]
+        self.entrance = ids.get(entrance)  # (None: rooms of our own)
         self.places = {name: ids[place] for name, place in cut.places.items() if place in ids}
         self.own, self.backs, self.locks, self.passes, self.needed, self.look, self.spots = {}, {}, {}, {}, {}, {}, {}
         self.switch_at = {}  # {the event of a switch: (its place, those beside it)}
@@ -624,9 +627,9 @@ class Leads:
 
 def fits(dungeons, doors, options):
     """The same test as Leads.fits, but on the joined logic"""
-    places = [place for number in doors.links for place in dungeons[number].places]
+    places = [place for number in doors.crossed for place in dungeons[number].places]
     inside = {*places, *(other for place in places for other, _ in place.connections if other.dungeon is None)}.__contains__  # (over the mountain)
-    entrances = [dungeons[number].entrance for number in doors.links]
+    entrances = [dungeons[number].entrance for number in doors.crossed]
     checks = {item: place.dungeon for place in places for item in place.items if type(item) is not KeyLocation}
 
     def places_with(keys, without=()):
@@ -644,11 +647,11 @@ def fits(dungeons, doors, options):
                 todo.append(other)
     if any(place not in seen for place in places if any(item in checks for item in place.items)):
         return False  # (rooms that nothing leads to)
-    rooms = {place for number in doors.links for places in dungeons[number].room_places.values() for place in places}
+    rooms = {place for number in doors.crossed for places in dungeons[number].room_places.values() for place in places}
     if options.logic == "nologic":
         return True
     events = {item.item or item.OPTIONS[0] for place in places for item in place.items if type(item) is KeyLocation}
-    locks = {number: doors.locks(number) for number in doors.links}
+    locks = {number: doors.locks(number) for number in doors.crossed}
     if not rooms | {place for place in places if any(item in checks for item in place.items)} <= places_with(locks):
         return False
     for item in checks:

@@ -1,5 +1,5 @@
 diff --git a/Core/display.c b/Core/display.c
-index 47887d9..a5d3452 100644
+index 47887d9..04856b7 100644
 --- a/Core/display.c
 +++ b/Core/display.c
 @@ -92,7 +92,157 @@ static const GB_fifo_item_t *fifo_pop(GB_fifo_t *fifo)
@@ -645,7 +645,7 @@ index 47887d9..a5d3452 100644
          }
      }
      
-@@ -795,10 +1358,924 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
+@@ -795,10 +1358,1044 @@ static void render_pixel_if_possible(GB_gameboy_t *gb)
          }
      }
      
@@ -938,9 +938,14 @@ index 47887d9..a5d3452 100644
 +   address, 7 its color sets', 10: 0 the first change whose status bits are all set, 1 all of them, 11 how many changes, 12 its 80
 +   objects, 92 the changes: the bits, how many cells, then each cell and its object. The tile sheets, 85 a bank from the next bank
 +   on: where 4 tiles are, 64 times. In work RAM: DEF2 the page, DEF1 its floor, DEF7 how far in (0-2), DEF8 a dungeon's cell,
-+   DBB4 the world's, DEF9 is set to 0x5A: this core draws it. */
++   DBB4 the world's, DEF9 is set to 0x5A: this core draws it.
++   Bank LOZR_ZOOM_CHECKS, if there: a signature, 0x10 where the bits of pots... are (as lozr_left_of's), 0x100 per room the address
++   of its checks (0: none): how many groups; each: how many rooms (0: it counts always, else once Link was in one of them) and their
++   status' addresses, how many flags and spots, the flags (address, mask, another address), the spots' numbers. */
 +#define LOZR_ZOOM_BANK 0xCF
-+#define LOZR_ZOOM_ROOMS 0x316
++#define LOZR_ZOOM_CHECKS 0xD8
++#define LOZR_ZOOM_GAME_ROOMS 0x316 /* (from there on: rooms that are not the game's. Their records say where their status is) */
++#define LOZR_ZOOM_ROOMS 0x400
 +#define LOZR_ZOOM_TOP 16
 +#define LOZR_ZOOM_LINES (LINES - LOZR_ZOOM_TOP)
 +#define LOZR_ZOOM_STEPS 16
@@ -952,6 +957,7 @@ index 47887d9..a5d3452 100644
 +    unsigned step, frame, made;
 +    struct { double x, y, w, h; } from, to, now; /* the middle, and how much is seen, in rooms */
 +    uint16_t cells[256];
++    uint16_t left[256];                /* how many checks it still has, if that shows */
 +    uint8_t seen[256];                 /* 0: nothing there, 1: not seen yet, 2: known from the dungeon's map, 3: Link was there */
 +    bool still_ready, small_ready[256];
 +    uint16_t small[256][32 * 40], big[LOZR_ZOOM_BIG][128 * 160], still[LOZR_ZOOM_LINES * WIDTH];
@@ -965,6 +971,38 @@ index 47887d9..a5d3452 100644
 +{
 +    const uint8_t *table = lozr_rom(gb, LOZR_ZOOM_BANK, 0x4000, 0x4000);
 +    return table && !memcmp(table, "LoZR zoom map  1", 16)? table : NULL;
++}
++
++/* How many checks a room still has */
++static unsigned lozr_zoom_left(GB_gameboy_t *gb, unsigned room)
++{
++    const uint8_t *table = lozr_rom(gb, LOZR_ZOOM_CHECKS, 0x4000, 0x4000);
++    if (!table || memcmp(table, "LoZR zoom checks", 16) || room >= LOZR_ZOOM_ROOMS) return 0;
++    unsigned at = table[0x100 + room * 2] | table[0x101 + room * 2] << 8, left = 0;
++    if (at < 0x4000 || at >= 0x8000) return 0;
++    uint16_t ram[5];
++    for (unsigned i = 0; i < 5; i++) ram[i] = table[0x10 + i * 2] | table[0x11 + i * 2] << 8;
++    bool set_up = lozr_peek(gb, ram[3]) == 0xA5; /* (else none is taken yet) */
++    uint16_t bits = lozr_peek(gb, ram[2]) == lozr_peek(gb, ram[4])? ram[0] : ram[1];
++    at -= 0x4000;
++    for (unsigned groups = table[at++]; groups; groups--) {
++        if (at >= 0x4000 || at + 3 + table[at] * 2 > 0x4000) break;
++        unsigned known = table[at++];
++        bool counts = !known;
++        for (; known; known--, at += 2) counts |= !!(lozr_peek(gb, table[at] | table[at + 1] << 8) & 0x80);
++        unsigned flags = table[at], spots = table[at + 1];
++        at += 2;
++        if (at + flags * 5 + spots * 2 > 0x4000) break;
++        for (; flags; flags--, at += 5) {
++            uint16_t other = table[at + 3] | table[at + 4] << 8;
++            left += counts && !((lozr_peek(gb, table[at] | table[at + 1] << 8) | (other? lozr_peek(gb, other) : 0)) & table[at + 2]);
++        }
++        for (; spots; spots--, at += 2) {
++            unsigned index = table[at] | table[at + 1] << 8;
++            left += counts && !(set_up && (lozr_peek(gb, bits + index / 8) >> (index & 7) & 1));
++        }
++    }
++    return left;
 +}
 +
 +/* A room as it is now, 160x128 */
@@ -1128,14 +1166,24 @@ index 47887d9..a5d3452 100644
 +    if (!cells) return false;
 +    bool has_map = page && lozr_peek(gb, page == 9? 0xDDDA : 0xDB16 + (page - 1) * 5), any = false;
 +    memset(lozr_zoom.seen, 0, sizeof(lozr_zoom.seen));
++    memset(lozr_zoom.left, 0, sizeof(lozr_zoom.left));
 +    memset(lozr_zoom.small_ready, 0, sizeof(lozr_zoom.small_ready));
 +    for (unsigned i = 0; i < LOZR_ZOOM_BIG; i++) lozr_zoom.big_of[i] = -1;
 +    for (unsigned i = 0; i < count; i++) {
 +        uint16_t room = lozr_zoom.cells[i] = cells[i * 2] | cells[i * 2 + 1] << 8;
 +        if (room >= LOZR_ZOOM_ROOMS) continue;
-+        bool been = lozr_peek(gb, room >= 0x300? 0xDDE0 + room - 0x300 : 0xD800 + room) & 0x80;
++        uint16_t status = room >= 0x300? 0xDDE0 + room - 0x300 : 0xD800 + room;
++        if (room >= LOZR_ZOOM_GAME_ROOMS) {
++            const uint8_t *at = table + 0x1800 + room * 3, *record = lozr_rom(gb, at[0], at[1] | at[2] << 8, 92);
++            if (!record) continue;
++            status = record[0] | record[1] << 8;
++        }
++        bool been = lozr_peek(gb, status) & 0x80;
 +        lozr_zoom.seen[i] = been? 3 : !page? 1 : has_map? 2 : 0;
 +        any |= lozr_zoom.seen[i];
++        /* (a dungeon's rooms he only knows from the map: with the compass) */
++        bool shows = lozr_zoom.seen[i] == 3 || (lozr_zoom.seen[i] == 2 && lozr_peek(gb, page == 9? 0xDDDB : 0xDB17 + (page - 1) * 5));
++        lozr_zoom.left[i] = shows? lozr_zoom_left(gb, room) : 0;
 +    }
 +    lozr_zoom.page = page;
 +    lozr_zoom.floor = floor;
@@ -1182,6 +1230,69 @@ index 47887d9..a5d3452 100644
 +    if (y < top || y > bottom) return;
 +    for (int x = MAX(x0, 0); x <= MIN(x1, WIDTH - 1); x++) {
 +        if (y == top || y == bottom || x == x0 || x == x1) line[x] = color;
++    }
++}
++
++/* A picture of letters: K black, O and Y the chest's colors, W white. A pixel at a time through put */
++static void lozr_zoom_draw(uint16_t *picture, int left, int top, const char *const *rows, unsigned height)
++{
++    for (unsigned y = 0; y < height; y++) {
++        for (unsigned x = 0; rows[y][x]; x++) {
++            int px = left + (int)x, py = top + (int)y;
++            if (rows[y][x] == '.' || px < 0 || px >= WIDTH || py < 0 || py >= LOZR_ZOOM_LINES) continue;
++            picture[py * WIDTH + px] = rows[y][x] == 'K'? 0 : rows[y][x] == 'O'? 0x023B : rows[y][x] == 'Y'? 0x1F9F : 0x7FFF;
++        }
++    }
++}
++
++/* The mark of a room with checks left, at its top right: a chest, and how many if it is more than one. Small rooms: a dot */
++static void lozr_zoom_mark(uint16_t *picture, int x0, int y0, int width, unsigned left)
++{
++    static const char *const chest[8] = {".KKKKKKK.", "KOOOOOOOK", "KOOOOOOOK", "KKKKYKKKK", "KOOKYKOOK", "KOOOKOOOK", "KOOOOOOOK", ".KKKKKKK."};
++    static const char *const dot[5] = {".KKK.", "KYYYK", "KYOOK", "KOOOK", ".KKK."};
++    static const uint16_t digits[10] = {075557, 026227, 071747, 071717, 055711, 074717, 074757, 071111, 075757, 075717}; /* 3x5, a row 3 bits */
++    if (width < 32) {
++        lozr_zoom_draw(picture, x0 + width - 6, y0 + 1, dot, 5);
++        return;
++    }
++    int x = x0 + width - 11, y = y0 + 2;
++    if (left > 1) {
++        char text[4];
++        unsigned count = snprintf(text, sizeof(text), "%u", MIN(left, 999));
++        x -= count * 4 + 1;
++        for (unsigned n = 0; n < count; n++) {
++            for (int dy = -1; dy <= 5; dy++) { /* white, with a black line around */
++                for (int dx = -1; dx <= 3; dx++) {
++                    int px = x + 10 + (int)n * 4 + dx, py = y + 2 + dy;
++                    if (px < 0 || px >= WIDTH || py < 0 || py >= LOZR_ZOOM_LINES) continue;
++                    bool on = dx >= 0 && dx < 3 && dy >= 0 && dy < 5 && (digits[text[n] - '0'] >> ((4 - dy) * 3 + 2 - dx) & 1);
++                    if (on) picture[py * WIDTH + px] = 0x7FFF;
++                    else if (dx >= 0 || !n) picture[py * WIDTH + px] = 0;
++                }
++            }
++        }
++    }
++    lozr_zoom_draw(picture, x, y, chest, 8);
++}
++
++/* The whole world's map is the game's own picture, 8 pixels a room: a dot on the rooms with checks left, under the sprites */
++static void lozr_zoom_world(GB_gameboy_t *gb)
++{
++    uint32_t *screen = gb->screen;
++    unsigned pitch = WIDTH;
++    if (gb->border_mode == GB_BORDER_ALWAYS) {
++        screen += (BORDERED_WIDTH - WIDTH) / 2 + (BORDERED_HEIGHT - LINES) / 2 * BORDERED_WIDTH;
++        pitch = BORDERED_WIDTH;
++    }
++    for (unsigned cell = 0; cell < 256; cell++) {
++        if (!lozr_zoom.left[cell]) continue;
++        for (unsigned y = 0; y < 4; y++) {
++            for (unsigned x = 0; x < 4; x++) {
++                unsigned px = 16 + cell % 16 * 8 + 4 + x, py = LOZR_ZOOM_TOP + cell / 16 * 8 + y;
++                if (gb->lozr_px[py * WIDTH + px] & 4) continue;
++                screen[py * pitch + px] = lozr_zoom_color(gb, !x || y == 3? 0 : 0x1F9F, 8);
++            }
++        }
 +    }
 +}
 +
@@ -1244,7 +1355,11 @@ index 47887d9..a5d3452 100644
 +            n++;
 +        }
 +    }
-+    if (!lozr_zoom.shows || !gb->screen || gb->disable_rendering) return;
++    if (!gb->screen || gb->disable_rendering) return;
++    if (!lozr_zoom.shows) {
++        if (!page) lozr_zoom_world(gb);
++        return;
++    }
 +
 +    static uint16_t picture[LOZR_ZOOM_LINES * WIDTH];
 +    if (lozr_zoom.step < LOZR_ZOOM_STEPS) {
@@ -1275,6 +1390,11 @@ index 47887d9..a5d3452 100644
 +            lozr_zoom_box(picture + y * WIDTH, x0, x1, y, y0, y1, (lozr_zoom.frame & 16)? 0x7FFF : 0x03FF);
 +            lozr_zoom_box(picture + y * WIDTH, x0 + 1, x1 - 1, y, y0 + 1, y1 - 1, 0);
 +        }
++    }
++    for (unsigned cell = 0; cell < columns * columns; cell++) {
++        if (!lozr_zoom.left[cell]) continue;
++        int x0 = lround((cell % columns - left) * width), y0 = lround((cell / columns - top) * height);
++        if (x0 < WIDTH && y0 < LOZR_ZOOM_LINES && x0 + width > 0 && y0 + height > 0) lozr_zoom_mark(picture, x0, y0, lround(width), lozr_zoom.left[cell]);
 +    }
 +    /* Link: where he is, or in the middle of the room whose door he took */
 +    bool indoors = lozr_peek(gb, 0xDBA5);
@@ -1570,7 +1690,7 @@ index 47887d9..a5d3452 100644
  static inline void dma_sync(GB_gameboy_t *gb, unsigned *cycles)
  {
      if (unlikely(GB_is_dma_active(gb))) {
-@@ -947,6 +2424,7 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -947,6 +2544,7 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
                  gb->fetcher_y = y;
              }
              gb->last_tile_index_address = map + x + y / 8 * 32;
@@ -1578,7 +1698,7 @@ index 47887d9..a5d3452 100644
          }
          gb->fetcher_state++;
          break;
-@@ -1005,6 +2483,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -1005,6 +2603,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
              }
              if (!use_glitched) {
                  gb->current_tile_data[0] = vram_read(gb, gb->last_tile_data_address);
@@ -1589,7 +1709,7 @@ index 47887d9..a5d3452 100644
              }
              if (gb->last_tileset && gb->tile_sel_glitch) {
                  gb->data_for_sel_glitch = vram_read(gb, gb->last_tile_data_address);
-@@ -1063,6 +2545,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -1063,6 +2665,10 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
              if (!use_glitched) {
                  gb->data_for_sel_glitch = gb->current_tile_data[1] =
                      vram_read(gb, gb->last_tile_data_address);
@@ -1600,7 +1720,7 @@ index 47887d9..a5d3452 100644
              }
              if (gb->last_tileset && gb->tile_sel_glitch) {
                  gb->data_for_sel_glitch = vram_read(gb, gb->last_tile_data_address);
-@@ -1098,8 +2584,16 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
+@@ -1098,8 +2704,16 @@ static void advance_fetcher_state_machine(GB_gameboy_t *gb, unsigned *cycles)
                  }
              }
              
@@ -1619,7 +1739,7 @@ index 47887d9..a5d3452 100644
              gb->fetcher_state = GB_FETCHER_GET_TILE_T1;
          }
          break;
-@@ -1132,10 +2626,30 @@ static inline uint8_t flip(uint8_t x)
+@@ -1132,10 +2746,30 @@ static inline uint8_t flip(uint8_t x)
      return x;
  }
  
@@ -1651,7 +1771,7 @@ index 47887d9..a5d3452 100644
      
      uint16_t tile_address = 0;
      
-@@ -1155,6 +2669,10 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
+@@ -1155,6 +2789,10 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
      
      *data0 = gb->vram[tile_address +  ((y & 7) ^ y_flip) * 2];
      *data1 = gb->vram[tile_address +  ((y & 7) ^ y_flip) * 2 + 1];
@@ -1662,7 +1782,7 @@ index 47887d9..a5d3452 100644
      
      if (*attributes & 0x20) {
          *data0 = flip(*data0);
-@@ -1163,6 +2681,11 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
+@@ -1163,6 +2801,11 @@ static inline void get_tile_data(const GB_gameboy_t *gb, uint8_t tile_x, uint8_t
  
  }
  
@@ -1674,7 +1794,7 @@ index 47887d9..a5d3452 100644
  static void render_line(GB_gameboy_t *gb)
  {
      if (gb->disable_rendering) return;
-@@ -1172,7 +2695,7 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1172,7 +2815,7 @@ static void render_line(GB_gameboy_t *gb)
      struct {
          unsigned pixel:2; // Color, 0-3
          unsigned priority:6; // Object priority – 0 in DMG, OAM index in CGB
@@ -1683,7 +1803,7 @@ index 47887d9..a5d3452 100644
          bool bg_priority:1; // BG priority bit
      } _object_buffer[160 + 16]; // allocate extra to avoid per pixel checks
      static const uint8_t empty_object_buffer[sizeof(_object_buffer)];
-@@ -1192,6 +2715,7 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1192,6 +2835,7 @@ static void render_line(GB_gameboy_t *gb)
              uint16_t line_address = get_object_line_address(gb, object->y, object->tile, object->flags);
              uint8_t data0 = gb->vram[line_address];
              uint8_t data1 = gb->vram[line_address + 1];
@@ -1691,7 +1811,7 @@ index 47887d9..a5d3452 100644
              if (gb->n_visible_objs == 0) {
                  gb->data_for_sel_glitch = data1;
              }
-@@ -1213,7 +2737,7 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1213,7 +2857,7 @@ static void render_line(GB_gameboy_t *gb)
                      p->priority = priority;
                      
                      if (gb->cgb_mode) {
@@ -1700,7 +1820,7 @@ index 47887d9..a5d3452 100644
                      }
                      else {
                          p->palette = (object->flags & 0x10) >> 4;
-@@ -1242,12 +2766,15 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1242,12 +2886,15 @@ static void render_line(GB_gameboy_t *gb)
      if (unlikely(gb->background_disabled) || (!gb->cgb_mode && !(gb->io_registers[GB_IO_LCDC] & GB_LCDC_BG_EN))) {
          uint32_t bg = gb->background_palettes_rgb[gb->cgb_mode? 0 : (gb->io_registers[GB_IO_BGP] & 3)];
          for (unsigned i = 160; i--;) {
@@ -1717,7 +1837,7 @@ index 47887d9..a5d3452 100644
              }
              else {
                  *(p++) = bg;
-@@ -1267,26 +2794,37 @@ static void render_line(GB_gameboy_t *gb)
+@@ -1267,26 +2914,37 @@ static void render_line(GB_gameboy_t *gb)
      uint8_t y = gb->current_line + gb->io_registers[GB_IO_SCY];
      uint8_t attributes;
      uint8_t data0, data1;
@@ -1759,7 +1879,7 @@ index 47887d9..a5d3452 100644
  pixels++;\
  object_buffer_pointer++\
      
-@@ -1298,7 +2836,7 @@ object_buffer_pointer++\
+@@ -1298,7 +2956,7 @@ object_buffer_pointer++\
          if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
  activate_window:
              check_window = false;
@@ -1768,7 +1888,7 @@ index 47887d9..a5d3452 100644
              tile_x = -1;
              y = ++gb->window_y;
              break;
-@@ -1308,7 +2846,8 @@ activate_window:
+@@ -1308,7 +2966,8 @@ activate_window:
      tile_x++;
      
      while (pixels < 160 - 8) {
@@ -1778,7 +1898,7 @@ index 47887d9..a5d3452 100644
          nounroll for (unsigned i = 0; i < 8; i++) {
              if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
                  goto activate_window;
-@@ -1319,7 +2858,8 @@ activate_window:
+@@ -1319,7 +2978,8 @@ activate_window:
      }
      
      gb->fetcher_state = (160 - pixels) & 7;
@@ -1788,7 +1908,7 @@ index 47887d9..a5d3452 100644
      while (pixels < 160) {
          if (check_window && gb->io_registers[GB_IO_WX] == pixels + 7) {
              goto activate_window;
-@@ -1641,6 +3181,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -1641,6 +3301,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
          GB_STATE(gb, display, 41);
          GB_STATE(gb, display, 42);
          GB_STATE(gb, display, 43);
@@ -1796,7 +1916,7 @@ index 47887d9..a5d3452 100644
      }
      
      gb->wy_check_modulo = cycles;
-@@ -1763,6 +3304,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -1763,6 +3424,7 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
              if (unlikely(gb->lcd_line_callback)) {
                  gb->lcd_line_callback(gb, gb->current_line);
              }
@@ -1804,7 +1924,7 @@ index 47887d9..a5d3452 100644
              
              gb->oam_write_blocked = GB_is_cgb(gb) && !gb->cgb_double_speed;
              gb->accessed_oam_row = 0;
-@@ -1848,8 +3390,9 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -1848,8 +3510,9 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
              fifo_clear(&gb->bg_fifo);
              fifo_clear(&gb->oam_fifo);
              /* Fill the FIFO with 8 pixels of "junk", it's going to be dropped anyway. */
@@ -1815,7 +1935,7 @@ index 47887d9..a5d3452 100644
              
              /* The actual rendering cycle */
              gb->fetcher_state = GB_FETCHER_GET_TILE_T1;
-@@ -2011,11 +3554,18 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
+@@ -2011,11 +3674,18 @@ void GB_display_run(GB_gameboy_t *gb, unsigned cycles, bool force)
                      
                      uint8_t palette = (gb->object_flags & 0x10) ? 1 : 0;
                      if (gb->cgb_mode) {
@@ -1837,7 +1957,7 @@ index 47887d9..a5d3452 100644
                                              palette,
                                              gb->object_flags & 0x80,
                                              gb->object_priority == GB_OBJECT_PRIORITY_INDEX? gb->visible_objs[gb->n_visible_objs - 1] : 0,
-@@ -2073,6 +3623,12 @@ skip_slow_mode_3:
+@@ -2073,6 +3743,12 @@ skip_slow_mode_3:
  
              }
              
@@ -1850,7 +1970,7 @@ index 47887d9..a5d3452 100644
              /* TODO: Verify timing { */
              if (gb->current_line == 143) {
                  gb->window_y = -1;
-@@ -2170,6 +3726,23 @@ skip_slow_mode_3:
+@@ -2170,6 +3846,23 @@ skip_slow_mode_3:
              GB_SLEEP(gb, display, 24, 1);
  
              if (gb->current_line == LINES) {

@@ -9,6 +9,8 @@ import binascii
 
 import doorrando
 import fights
+import ownrooms
+from ownrooms import nameOf
 from assembler import ASM
 from doorrando import DOORWAYS, DUNGEONS, KILL_ROOMS, ONLY_CROSSED, OPEN, KEY
 from logic.doorkinds import ALL_KINDS, BOMBABLE, NIGHTMARE
@@ -47,7 +49,7 @@ def _setDoor(rom, room, side, at, kind, other_opening=False, floor=()):
     here = [_edge(side, n) for n in range(length)]
     # what of the opening is not the door becomes wall
     solid = lambda n: tiles[here[n][0] + here[n][1] * 10] in WALL
-    beside = lambda n: tiles[here[n][0] + here[n][1] * 10] in BESIDE
+    beside = lambda n: tiles[here[n][0] + here[n][1] * 10] in BESIDE or tiles[here[n][0] + here[n][1] * 10] == 0xC3  # (roomdraw.py LEVER)
     corner = lambda n, which: other_opening and tiles[here[n][0] + here[n][1] * 10] == ENDS[side][which]
     first = last = at
     while first > 1 and not beside(first - 1) and not corner(first - 1, 1):
@@ -175,14 +177,18 @@ def _setShadows(rom, dungeons):
     rom.patch(0x07, 0x1EFE, ASM("ld hl, $DB6B\nset 2, [hl]"), ASM("call $%04X" % SHADOWS_STUB), fill_nop=True)
 
 
+def _cutRoom(rom, room, objects):
+    re = RoomEditor(rom, room)
+    cells = {(x, y) for x, y, _ in objects}
+    re.objects = [obj for obj in re.objects if type(obj) is not Object or (obj.x, obj.y) not in cells] + [Object(*obj) for obj in objects]
+    re.store(rom)
+
+
 def _setCuts(rom, dungeon):
     """A crossed dungeon's rooms as CUTS has them"""
     module = DUNGEONS[dungeon]
     for room, objects in getattr(module, "CUTS", ()):
-        re = RoomEditor(rom, room)
-        cells = {(x, y) for x, y, _ in objects}
-        re.objects = [obj for obj in re.objects if type(obj) is not Object or (obj.x, obj.y) not in cells] + [Object(*obj) for obj in objects]
-        re.store(rom)
+        _cutRoom(rom, room, objects)
         event = _event(rom, room)
         if event & 0xE0 == OPENS and not any(_hasShutter(rom, room, side) for side in range(4)):
             _setEvent(rom, room, NOTHING)
@@ -216,10 +222,15 @@ def _eventAt(room):
 
 
 def _setEvent(rom, room, event):
+    if room >= ownrooms.FIRST:
+        rom.own_rooms[room].event = event
+        return
     rom.banks[0x14][_eventAt(room)] = event
 
 
 def _event(rom, room):
+    if room >= ownrooms.FIRST:
+        return rom.own_rooms[room].event
     return rom.banks[0x14][_eventAt(room)]
 
 
@@ -254,6 +265,7 @@ def _setStairs(rom, doors):
 def addDoors(rom, doors):
     import patches.enemies
     import patches.freecamera
+    import patches.ownrooms
     patches.freecamera.expandRom(rom)
     if 0 in doors.kinds:
         patches.enemies.fixGhoulDoorCheck(rom)  # the Color Dungeon's ghouls come out in a room that does not shut too
@@ -264,12 +276,16 @@ def addDoors(rom, doors):
     _setShadows(rom, doors.links)
     for dungeon in doors.links:
         _setCuts(rom, dungeon)
+    if doorrando.OWN in doors.links:
+        patches.ownrooms.create(rom, doors)
     for dungeon in doors.kinds:
         doorways = doors.doorways(dungeon)
         other_openings, floors = (getattr(DUNGEONS[dungeon], name, ()) for name in ("OTHER_OPENINGS", "FLOOR"))
         shadows = getattr(DUNGEONS[dungeon], "SHADOWS", {}) if dungeon in doors.links else {}  # (the same doors in the room that takes its place)
         for n, (a, b, way, at_a, at_b, _) in enumerate(doorways):
             for room, side, at in ((a, BOTTOM if way == "v" else RIGHT, at_a), (b, TOP if way == "v" else LEFT, at_b)):
+                if room >= ownrooms.GHOSTS:
+                    continue
                 if doors.walled(dungeon, room, b if room == a else a):
                     for place in (room, shadows.get(room)):
                         if place:
@@ -310,7 +326,7 @@ def addDoors(rom, doors):
     data.append(0xFF)
     data.append(0xFF)
     words = lambda numbers: b"".join((n & 0xFFFF).to_bytes(2, "little") for n in numbers)
-    links = SIGN + b"".join(bytes([dungeon, len(doors.layouts[dungeon]) // 64]) + words(numbers) + words(doors.layouts[dungeon]) + words(doors.stairs[dungeon]) for dungeon, numbers in doors.links.items()) + b"\xFF"
+    links = SIGN + b"".join(bytes([dungeon, len(doors.layouts.get(dungeon, ())) // 64]) + words(numbers) + words(doors.layouts.get(dungeon, ())) + words(doors.stairs[dungeon]) for dungeon, numbers in doors.links.items()) + b"\xFF"
 
     bank = rom.banks[DOORS_BANK]
     code = binascii.unhexlify(ASM("""
@@ -326,7 +342,15 @@ def addDoors(rom, doors):
         ld   b, a
         and  $1F
         cp   $01                ; TRIGGER_KILL_ALL_ENEMIES
+#IF OWN_ROOMS
+        jr   z, kills
+        ldh  a, [$FF81]         ; hOwnMap: a drawn room can want something else (patches/ownrooms.py)
+        and  a
+        ret  z
+    kills:
+#ELSE
         ret  nz
+#ENDIF
         ld   a, b
         and  $E0
         cp   $60                ; EFFECT_REVEAL_CHEST
@@ -350,6 +374,7 @@ def addDoors(rom, doors):
         ld   hl, $C18F          ; wRoomEventEffectExecuted
         or   [hl]
         ret  nz
+    close:
         ldh  a, [$FF98]         ; (as CloseDoors, 02:5E7B: once Link is in)
         sub  $11
         cp   $7E
@@ -361,6 +386,14 @@ def addDoors(rom, doors):
         ld   a, $01
         ld   [$C18D], a         ; wEnqueueDoorsClosing
         inc  a
+#IF OWN_ROOMS
+        ld   hl, $C18E
+        inc  [hl]
+        dec  [hl]
+        jr   nz, event2
+        inc  a                  ; (3: for good)
+    event2:
+#ENDIF
         ld   [$C190], a         ; (2: shut by this)
         ld   a, $04
         ld   [$C111], a
@@ -370,7 +403,19 @@ def addDoors(rom, doors):
     solved:                     ; (the game clears wRoomEvent once its effect is done)
         ld   a, [$C190]
         cp   $02
+#IF OWN_ROOMS
+        jr   z, open
+        and  a
         ret  nz
+        ldh  a, [$FF81]
+        and  a
+        jr   nz, close          ; a drawn room with nothing to do: its shutters are only a way in
+        ret
+    open:
+        ld   a, $02
+#ELSE
+        ret  nz
+#ENDIF
         dec  a
         ld   [$C190], a
         ld   [$C18C], a         ; wEnqueueDoorsOpening
@@ -385,7 +430,7 @@ def addDoors(rom, doors):
     if doors.links:
         bank[LINKS - 0x4000:LINKS - 0x4000 + len(links)] = links
         _setStairs(rom, doors)
-        for room in _rooms(doors.links) + [shadow for dungeon in doors.links for shadow in getattr(DUNGEONS[dungeon], "SHADOWS", {}).values()]:
+        for room in _rooms(doors.crossed) + [shadow for dungeon in doors.links for shadow in getattr(DUNGEONS[dungeon], "SHADOWS", {}).values()]:
             re = RoomEditor(rom, room)
             _shorten(re)
             re.store(rom)
@@ -417,6 +462,8 @@ def movedDoorways(rom):
     doors, result = readDoors(rom), {}
     for dungeon in doors.links if doors else ():
         way = {doorway[:2]: doorway[2] for doorway in doorrando.DOORWAYS[dungeon]}
+        if dungeon == doorrando.OWN:
+            continue
         result[dungeon - 1 & 0xFF] = {(move[0], "R" if way[move] == "h" else "D") for move in doorrando.MOVES[dungeon] + doorrando.WALLS[dungeon]}
     return result
 
@@ -425,6 +472,7 @@ def readDoors(rom):
     """What the seed picked, or None"""
     if len(rom.banks) <= DOORS_BANK or bytes(rom.banks[DOORS_BANK][DATA - 0x4000:DATA - 0x4000 + 4]) != SIGN:
         return None
+    ownrooms.use(rom.own_rooms.names(), rom.own_rooms.drawings())
     data = rom.banks[DOORS_BANK][DATA - 0x4000 + 4:DATA - 0x4000 + 0x400]
     kinds, kill_rooms, at = {}, {}, 0
     while data[at] != 0xFF:
@@ -432,7 +480,7 @@ def readDoors(rom):
         count = len(DOORWAYS[dungeon]) - (0 if data[at] & CROSSED else ONLY_CROSSED[dungeon])
         kinds[dungeon] = [ALL_KINDS[k] for k in data[at + 1:at + 1 + count]]
         at += 1 + count
-        page = DOORWAYS[dungeon][0][0] & 0xF00
+        page = DOORWAYS[dungeon][0][0] & 0xF00  # (rooms of our own never shut)
         kill_rooms[dungeon] = [page | low for low in data[at + 1:at + 1 + data[at]]]
         at += 1 + data[at]
     links, layouts, stairs, new_stairs, data, at = {}, {}, {}, [], rom.banks[DOORS_BANK][LINKS - 0x4000:DATA - 0x4000], len(SIGN)
@@ -445,7 +493,8 @@ def readDoors(rom):
             dungeon, floors = data[at:at + 2]
             at += 2
             links[dungeon] = [n if n != 0xFFFF else -1 for n in words(len(doorrando.MOVES[dungeon]))]
-            layouts[dungeon] = words(64 * floors)
+            if floors:  # (none: rooms of our own)
+                layouts[dungeon] = words(64 * floors)
             stairs[dungeon] = words(2 * len(DUNGEONS[dungeon].STAIRS))
         import patches.stairs
         new_stairs = patches.stairs.readStairs(rom)
@@ -469,16 +518,18 @@ def spoilerLines(rom):
         way = {doorway[:2]: doorway[2] for doorway in doorrando.DOORWAYS[dungeon]}
         for a, b in doorrando.MOVES[dungeon]:
             for room, other, side in ((a, b, SIDES[way[a, b]][0]), (b, a, SIDES[way[a, b]][1])):
+                if room >= ownrooms.GHOSTS:
+                    continue
                 if doors.walled(dungeon, room, other):
-                    lines.append("Crossed door: %s, room %03X, %s side -> a wall" % (DUNGEON_NAMES[doors.now(dungeon, room)], room, side))
+                    lines.append("Crossed door: %s, room %s, %s side -> a wall" % (DUNGEON_NAMES[doors.now(dungeon, room)], nameOf(room), side))
                 elif room == a:
-                    lines.append("Crossed door: %s, room %03X, %s side -> room %03X" % (DUNGEON_NAMES[doors.now(dungeon, a)], a, side, doors.across(dungeon, a, b)[0]))
+                    lines.append("Crossed door: %s, room %s, %s side -> room %s" % (DUNGEON_NAMES[doors.now(dungeon, a)], nameOf(a), side, nameOf(doors.across(dungeon, a, b)[0])))
     for dungeon in doors.kinds if doors else ():
         doorway = doors.nightmareDoorway(dungeon)
         if doorway:
             home, room, other = doorway
             there = doors.across(home, room, other)
-            lines.append("Nightmare door: %s, room %03X <-> room %03X" % (DUNGEON_NAMES[dungeon], room, there[0]))
+            lines.append("Nightmare door: %s, room %s <-> room %s" % (DUNGEON_NAMES[dungeon], nameOf(room), nameOf(there[0])))
     for dungeon in doors.layouts if doors else ():
         here = ["%s (room %03X)" % (fights.title(name), room) for room, name in sorted(doors.fights.items()) if doors.rooms[room] == dungeon]
         if here:
@@ -492,7 +543,8 @@ def spoilerLines(rom):
         (one, *here), (other, *there) = ends
         lines.append("New stairs: %s, room %03X, %s <-> room %03X, %s%s" % (names[0], one, _corner(*here), other, _corner(*there), "" if names[0] == names[1] else " (%s)" % names[1]))
     for dungeon, layout in doors.layouts.items() if doors else ():
+        wide = max(len(nameOf(room)) for room in layout if room)  # (136+1: a room of our own)
         for floor in range(0, len(layout), 64):
             lines += ["Map of %s%s:" % (DUNGEON_NAMES[dungeon], ", floor %d" % (floor // 64 + 1) if len(layout) > 64 else "")]
-            lines += ["  " + " ".join("%03X" % room if room else "..." for room in layout[y:y + 8]) for y in range(floor, floor + 64, 8)]
+            lines += ["  " + " ".join((nameOf(room) if room else "...").ljust(wide) for room in layout[y:y + 8]).rstrip() for y in range(floor, floor + 64, 8)]
     return lines

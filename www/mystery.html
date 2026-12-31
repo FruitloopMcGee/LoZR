@@ -104,7 +104,7 @@ function ID(s) { return document.getElementById(s); }
 
 buildUI(function(s) { return s.aesthetic; });
 
-function isMystery(s) { return !s.aesthetic && s.key != "race" && (typeof(s.default) == 'boolean' || s.options); }
+function isMystery(s) { return !s.aesthetic && s.key != "race" && s.key != "customrooms" && (typeof(s.default) == 'boolean' || s.options); }
 
 function buildMysteryUI() {
     var last_cat = ""

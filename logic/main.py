@@ -18,8 +18,10 @@ from .location import Location
 from locations.items import *
 from locations.keyLocation import KeyLocation
 import worldSetup
+import doorrando
 import itempool
 import mapgen
+import ownrooms
 
 
 class Logic:
@@ -37,7 +39,7 @@ class Logic:
             return patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), dungeon)
 
         def _own(dungeon):  # and for its own logic
-            return markEnemies(_dr(dungeon), world_setup)
+            return markEnemies(_dr(dungeon), world_setup, dungeon)
 
         if configuration_options.overworld == "dungeondive":
             world = overworld.DungeonDiveOverworld(configuration_options, r)
@@ -79,7 +81,7 @@ class Logic:
                 dungeons[8] = dungeon8.Dungeon8(configuration_options, world_setup, _own(8), back_entrance_heartpiece=0x0E0)
             doors = getattr(world_setup, "doors", None)
             if doors and doors.links:
-                crossed.join(dungeons, doors)  # Crossed doors: which dungeon each room is in now
+                crossed.join(dungeons, doors, ownrooms.Rooms(configuration_options, world_setup, r) if doorrando.OWN in doors.links else None)  # Crossed doors: which dungeon each room is in now
             for n, d in dungeons.items():
                 if doors and n in doors.links:
                     crossed.addSpots(d, n, world_setup, r, _dr)

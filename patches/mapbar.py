@@ -17,7 +17,9 @@ from entranceInfo import ENTRANCE_INFO
 from checkMetadata import checkMetadataTable
 from locations.keyLocation import KeyLocation
 from locations.pot import Pot
+import ownrooms
 from patches import banks
+from patches.ownrooms import FIRST as OWN_FIRST, STATUS as OWN_STATUS
 from roomEditor import RoomEditor
 from patches.checkcount import Checks, addCheckCount
 from patches.dungeon import CHAIN_ADDR
@@ -81,8 +83,10 @@ def checkFlag(name_id):
     """(address, mask, alternate address or 0) of a check, None if it cannot be tracked."""
     if name_id in UNTRACKED or name_id not in checkMetadataTable:
         return None
-    room = int(name_id.split('-')[0], 16)
-    if room >= 0x300:
+    room = ownrooms.roomOf(name_id.split('-')[0])
+    if room >= OWN_FIRST:
+        address = OWN_STATUS + room - OWN_FIRST
+    elif room >= 0x300:
         address = 0xDDE0 + room - 0x300  # color dungeon
     else:
         address = 0xD800 + room
@@ -104,8 +108,19 @@ def checkCells(rom, logic):
     return {item: min(cells) for item, cells in checkDoors(rom, logic, drops=False).items()}
 
 
-def checkDoors(rom, logic, drops=True):
-    """The map cells of every check: its own, or all doors and pits that lead to it"""
+def doorsInRom(rom, mapping):
+    """[(cell, an interior its door leads to)], for worlds that are not Koholint. mapping: the shuffled entrances, not in the ROM yet"""
+    names = {}
+    for name, info in ENTRANCE_INFO.items():
+        if info.target is not None:
+            names.setdefault(info.target, []).append(name + ":inside")
+    return sorted({(room, mapping.get(name[:-7], name)) for room in range(0x100) for warp in RoomEditor(rom, room).getWarps() for name in names.get(warp.room, ())})
+
+
+def checkDoors(rom, logic, drops=True, koholint=True, through=None, shuffled=False):
+    """The map cells of every check: its own, or all doors and pits that lead to it. koholint: the doors are where the game has them.
+    through: gets {(check, cell): the interiors that this cell's doors lead to} (patches/zoommap.py). shuffled: the ROM's doors are, by now"""
+    through = {} if through is None else through
     world = logic.world
     entrances = getattr(world, "entrances", {})
     mapping = getattr(logic.world_setup, "entrance_mapping", None) or {}
@@ -118,6 +133,8 @@ def checkDoors(rom, logic, drops=True):
     beyond = {}  # check -> the cell of the first door that leads there through other interiors
     ways = [(ENTRANCE_INFO[source].room, target) for source, target in mapping.items()
             if source in ENTRANCE_INFO and target.endswith(":inside")]
+    if not koholint:
+        ways, drops = [(door, target) for door, target in doorsInRom(rom, {} if shuffled else mapping) if target in entrances], False
     for door, target in sorted(ways) + ([(cell, name + ":inside") for cell, name in DROPS.items()] if drops else []):
         door_of_target.setdefault(target[:-7], door)
         start = entrances[target].location if target in entrances else None
@@ -129,6 +146,7 @@ def checkDoors(rom, logic, drops=True):
             while todo:
                 location = todo.pop()
                 for item in location.items:
+                    through.setdefault((item, door), set()).add(target[:-7])
                     if past:
                         beyond.setdefault(item, door)
                     else:
@@ -155,6 +173,8 @@ def checkDoors(rom, logic, drops=True):
                     result[item] = {door_of_target[name]}
                     break
             else:
+                if not koholint:
+                    continue
                 for name, info in ENTRANCE_INFO.items():
                     if info.target == item.room:
                         result[item] = {info.room}
@@ -256,7 +276,7 @@ def warpDestinations(rom, logic, dungeons):
 
 def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fishing=False, world=None, chain=None, zoom=False, page_names=None):
     """show_checks: show the bar. warps: None, "holes" or "dungeons": Manbo's Mambo opens the map to warp. notes: map notes are on
-    world: patches/worldmap.py World, when it is not Koholint: always with the bar (the checks: only the dungeons')
+    world: patches/worldmap.py World, when it is not Koholint: always with the bar
     zoom: with patches/zoommap.py. The names are in the bar then, as A zooms in. page_names: other names of dungeons
     chain: Dungeon chain's steps (patches/dungeon.py chainPage), whose page takes the world map's place"""
     if world:
@@ -270,7 +290,7 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
 
     checks = [Checks() for _ in group_names]
     dungeon_checks = {n: Checks() for n in COLUMN_DUNGEONS}
-    cells = checkDoors(rom, logic) if show_checks and not world else {}
+    cells = checkDoors(rom, logic, koholint=not world) if show_checks else {}
     for item in logic.iteminfo_list if show_checks else ():
         if isinstance(item, KeyLocation) or item.room is None:
             continue
@@ -359,7 +379,8 @@ def addMapBar(rom, logic, *, show_checks=True, warps=None, notes=False, skip_fis
         name = dungeon_names[n]
         data.append("DoorName%d:\n" % n + _db([len(name)] + tiles(name)))
     if show_checks:
-        addCompassCount(rom)
+        changed = getattr(logic.world_setup, "doors", None)
+        addCompassCount(rom, 0xFE if changed and 7 in changed.links else 0x06)  # (Eagle's Tower. Crossed doors shows it like the others)
     farcall = binascii.unhexlify(ASM("""
         ld   [$2100], a
         call jumpHL
@@ -522,8 +543,9 @@ COMPASS_STUB = 0x7FE0  # bank $20
 COMPASS_TILE = 0x50  # 12 tiles in VRAM bank 1 ($9500): 0-9, "/", empty
 
 
-def addCompassCount(rom):
-    """With a dungeon's compass, the pause screen shows "3/12" (checks done/checks) under its map (patches/checkcount.py)."""
+def addCompassCount(rom, split_map):
+    """With a dungeon's compass, the pause screen shows "3/12" (checks done/checks) above its map (patches/checkcount.py).
+    split_map: the map that is shown in four parts, up to that row ($FE: none). There it is between them"""
     import patches.controls
     codepoint_map = rom.banks[CODEPOINT_MAP_BANK][CODEPOINT_MAP_ADDR - 0x4000:CODEPOINT_MAP_ADDR - 0x4000 + 256]
     font = rom.banks[FONT_BANK][FONT_ADDR - 0x4000:]
@@ -534,7 +556,7 @@ def addCompassCount(rom):
     data = []
     data.append("CompassGlyphs:\n" + _db(glyphs))
     asm = Assembler()
-    asm.process("COMPASS_TILE := %d\n" % COMPASS_TILE + "CHECK_COUNT := %d\n" % banks.CHECK_COUNT + COMPASS_CODE + "\n".join(data) + "\n",
+    asm.process("COMPASS_TILE := %d\nSPLIT_MAP := %d\n" % (COMPASS_TILE, split_map) + "CHECK_COUNT := %d\n" % banks.CHECK_COUNT + COMPASS_CODE + "\n".join(data) + "\n",
                 base_address=COMPASS_ADDR, bank=COMPASS_BANK)
     asm.link()
     code = list(asm.getSections())[0].data
@@ -555,7 +577,8 @@ def addCompassCount(rom):
 
 
 COMPASS_CODE = """
-COUNT_ROW       := $9C00 + 17 * 32
+COUNT_PLACE     := $9C00 + 7 * 32 + 11
+SPLIT_PLACE     := $9C00 + 11 * 32 + 11
 COUNT_WIDTH     := 7
 
 CompassCount:
@@ -589,7 +612,7 @@ CompassCount:
     ; digits and "/" once: tiles and attributes
     ld   a, $01
     ldh  [$FF4F], a
-    ld   hl, COUNT_ROW + 11
+    call CountPlace
     call WaitVRAM
     ld   a, [hl]
     cp   $09
@@ -606,7 +629,7 @@ CompassCount:
     ld   a, b
     or   c
     jr   nz, .glyph
-    ld   hl, COUNT_ROW + 11
+    call CountPlace
     ld   b, COUNT_WIDTH
 .attr:
     call WaitVRAM
@@ -642,8 +665,10 @@ CompassCount:
     call $0BD7              ; Farcall
     pop  af
     ld   [$DE04], a
+    call CountPlace
+    ld   d, h
+    ld   e, l
     ld   hl, $DEDA
-    ld   de, COUNT_ROW + 11
     ld   b, COUNT_WIDTH
 .write:
     call WaitVRAM
@@ -652,6 +677,14 @@ CompassCount:
     inc  de
     dec  b
     jr   nz, .write
+    ret
+
+CountPlace:                 ; -> hl
+    ldh  a, [hDungeonNow]
+    cp   SPLIT_MAP
+    ld   hl, COUNT_PLACE
+    ret  nz
+    ld   hl, SPLIT_PLACE
     ret
 
 WaitVRAM:

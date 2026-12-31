@@ -299,6 +299,13 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
                 description="""Dungeons swap rooms, so one can be small and the next big. A room's keys, map and items belong to the dungeon it is in now. Each dungeon keeps its entrance, its boss and its instrument. Some doorways are walls, and some rooms have new stairs. The free camera stops at doorways that lead elsewhere. In Dungeon chain, the dungeons of the chain swap rooms.
 [Self-contained] Each entrance is a dungeon of its own.
 [Stairs can lead to other dungeons] The game's stairs lead where they do in the game, new ones anywhere, even into another dungeon."""),
+            Setting('vanilladungeons', 'Entrances', '_V', 'Vanilla dungeons', options=[('', '', 'None'), ('random', 'r', 'Random'), ('choose', 'c', 'Choose')], default='',
+                description="""Dungeons that Door rando and Crossed doors leave alone. They keep their own rooms, map and doors.
+[Random] Each seed picks from 1 to 8 dungeons.
+[Choose] Pick the dungeons that stay vanilla.""",
+                visible_if=[['doorrando', 'true'], ['crossdoors', 'contained', 'stairs']]),
+            Setting('vanilladungeonlist', 'Entrances', '_A', 'Dungeons that stay vanilla', default='',
+                description='Door rando and Crossed doors leave these alone.', visible_if=['vanilladungeons', 'choose']),
             Setting('dungeonfloors', 'Entrances', '_O', 'Dungeon floors (test)', options=[('', '', 'One'), ('2', '2', 'Up to 2'), ('4', '4', 'Up to 4')], default='',
                 description="""How many floors a dungeon can have. One holds 64 rooms, and stairs lead to the others. Up and Down on a dungeon's map show its other floors.
 [One] No dungeon has more than 64 rooms.
@@ -308,6 +315,13 @@ Spoiler logs can not be generated for ROMs generated with race mode enabled, and
             Setting('insane', 'Entrances', '_v', 'Insane Mode (test)', options=[('', '', 'Off'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('random', 'a', 'Random')], default='',
                 description="""Random bosses and minibosses in ordinary dungeon rooms. The doors stay shut until you win, and the bosses hold an item. The minibosses of the dungeons are random too. The boss before each instrument stays, unless Boss shuffle is on.
 [Random] Each dungeon has its own amount, from none to many.""",
+                visible_if=['crossdoors', 'contained', 'stairs']),
+            Setting('customrooms', 'Entrances', '_U', 'Custom rooms (test)', options=[('', '', 'Off'), ('rare', 'r', 'Rare'), ('common', 'c', 'Common'), ('many', 'm', 'Many'), ('random', 'a', 'Random')], default='',
+                description="""Puts rooms that you made into the dungeons. Make them in the plando maker: World, Your rooms. Rooms that don't work yet are left out. With a plan, you place them yourself.
+[Rare] About one screen for each dungeon.
+[Common] About three screens for each dungeon.
+[Many] About eight screens for each dungeon. A room can come up to three times.
+[Random] Each seed picks one of these.""",
                 visible_if=['crossdoors', 'contained', 'stairs']),
             Setting('entranceshuffle', 'Entrances', 'E', 'Entrance randomizer', options=[("none", '', "Default"), ("simple", 's', "Simple"), ("split", 'S', "Split"), ("mixed", 'm', "Mixed"), ("wild", 'w', "Wild"), ("chaos", "c", "Chaos"), ("insane", 'i', "Insane"), ("madness", 'M', "Madness")], default='none',
                 description="""Randomizes where overworld entrances lead to.
@@ -472,7 +486,7 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
             Setting('warpmenu', 'Map', '_M', 'Warp menu', options=[('', '', 'Off'), ('holes', 'h', 'Warp holes'), ('dungeons', 'd', 'Warp holes + dungeons')], default='',
                 description="Manbo's Mambo opens the map: pick a warp hole or dungeon you've found."),
             Setting('checksonmap', 'Map', '_C', 'Checks on map', default=False,
-                description='The map shows how many checks are left in the area under the cursor.'),
+                description='The map shows how many checks are left in the area under the cursor. With Zoom map, a chest marks each room you know that still has some.'),
             Setting('checksleft', 'Map', '_i', 'Checks left in room', default=False,
                 description="The status bar shows how many checks are left in the room you're in, then a green check. With keysanity, the pause screen counts them for each dungeon whose compass you have.",
                 needs_core=True),
@@ -708,9 +722,13 @@ X, Y, L and R need the extra item buttons.''',
             req("doorrando", False, "Door rando needs the normal overworld or Dungeon chain")
         if self.overworld not in ("normal", "dungeonchain"):
             req("crossdoors", "", "Crossed doors need the normal overworld or Dungeon chain")
+        if self.vanilladungeons == "choose" and set(self.vanilladungeonlist) >= set("012345678"):
+            req("doorrando", False, "All dungeons are vanilla: no Door rando")
+            req("crossdoors", "", "All dungeons are vanilla: no Crossed doors")
         if not self.crossdoors:
             req("insane", "", "Insane Mode needs Crossed doors")
             req("dungeonfloors", "", "Dungeon floors need Crossed doors")
+            req("customrooms", "", "Custom rooms need Crossed doors")
         if self.overworld == "nodungeons":
             dis("owlstatues", "dungeon", "", "No dungeons does not work with owl statues in dungeons")
             dis("owlstatues", "both", "overworld", "No dungeons does not work with owl statues in dungeons")

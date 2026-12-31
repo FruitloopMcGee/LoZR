@@ -11,10 +11,10 @@
 <body>
 <div id="app">
 <header>
-    <div class="title"><h1>Plando maker</h1><label for="planfile" role="button" tabindex="0">Load</label><button id="save">Save</button><a href="index.html" id="back">Settings</a></div>
+    <div class="title"><h1>Plando maker</h1><button id="undo" disabled>Undo</button><label for="planfile" role="button" tabindex="0">Load</label><button id="save">Save</button><a href="index.html" id="back">Settings</a></div>
     <input type="file" id="planfile" accept=".txt" hidden>
     <p class="sub">Pick what is where. The randomizer fills in the rest.</p>
-    <div class="tabs"><button data-tab="places">Places</button><button data-tab="map">Map</button><button data-tab="items">Items</button></div>
+    <div class="tabs"><button data-tab="places">Places</button><button data-tab="map">Map</button><button data-tab="items">Items</button><button data-tab="world">World</button></div>
 </header>
 <div class="search" id="searchbar"><input id="find" placeholder="Find a place or item" autocomplete="off"><button id="only">Placed</button></div>
 <p class="note" id="note" hidden></p>
@@ -23,6 +23,9 @@
 <footer><div><p id="state"></p><button class="go" id="make" disabled>Make the seed</button></div></footer>
 <div id="sheet" hidden></div>
 <script src="js/plan.js"></script>
+<script src="js/plandoworld.js"></script>
+<script src="js/plandobuild.js"></script>
+<script src="js/plandoroom.js"></script>
 <script src="js/plando.js"></script>
 </body>
 </html>

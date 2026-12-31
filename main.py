@@ -7,7 +7,7 @@ import spoilerLog
 import progress
 import seedname
 import argparse
-from utils import Error
+from utils import ChoiceError, Error
 from settings import Settings
 from typing import Optional, List
 
@@ -51,6 +51,8 @@ def main(mainargs: Optional[List[str]] = None) -> None:
 
     parser.add_argument('--plan', dest="plan", metavar='plandomizer', type=str, required=False,
         help="Read an item placement plan")
+    parser.add_argument('--rooms', dest="rooms", metavar='file', type=str, required=False,
+        help="The rooms for the setting customrooms, as text from the plando maker: one in each line")
     parser.add_argument('--planforce', dest="planforce", action="store_true",
         help="Make the plan's seed even if it can't be won: the other items go anywhere")
     parser.add_argument('--doubletrouble', dest="doubletrouble", action="store_true",
@@ -153,6 +155,11 @@ def main(mainargs: Optional[List[str]] = None) -> None:
             print("Cannot read spoiler log for race rom")
             sys.exit(1)
 
+    import ownrooms
+    ownrooms.saved = []
+    if args.rooms:
+        with open(args.rooms, "rt", encoding="utf-8") as f:
+            ownrooms.saved = ownrooms.readSaved(f.read())
     userSeed = seedname.seedBytes(settings.seed)
     retry_count = 0
     while True:
@@ -163,8 +170,11 @@ def main(mainargs: Optional[List[str]] = None) -> None:
             break
         except Error as e:
             retry_count += 1  # (a typed seed: each try's rolls come from it, so it always gives the same game)
-            if args.plan and retry_count > 15:
+            if args.plan and (retry_count > 60 or isinstance(e, ChoiceError)):
                 print("This plan can't be made with these settings: %s" % e)
+                sys.exit(1)
+            if isinstance(e, ChoiceError):
+                print(e)
                 sys.exit(1)
             if retry_count > 100:
                 print("Randomization keeps failing, abort!")

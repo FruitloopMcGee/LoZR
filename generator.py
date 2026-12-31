@@ -21,6 +21,8 @@ import patches.nothing
 import patches.runstats
 import patches.doors
 import patches.crossed
+import patches.roomrules
+import patches.ownrooms
 import patches.slide
 import patches.stairs
 import patches.trees
@@ -51,6 +53,7 @@ import patches.mapnotes
 import patches.eggpath
 import patches.signmaze
 import patches.freecamera
+import patches.custombanks
 import patches.lostchecks
 import patches.lostwoods
 import patches.seashellsensor
@@ -103,6 +106,7 @@ import patches.maze
 import patches.tradeSequence
 import patches.alttp
 import patches.bombcaves
+import patches.font
 import patches.colorBook
 import hints
 import locations.keyLocation
@@ -143,6 +147,9 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     patches.hearts.setConstants(settings)
     crossed_layouts = patches.crossed.crossedLayouts(logic.world_setup.doors)
     patches.crossed.setConstants(crossed_layouts)
+    patches.ownrooms.setConstants(logic.world_setup.doors)
+    patches.custombanks.expand(rom)
+    camera = bool(settings.freecamera or patches.ownrooms.cameraWanted())  # (rooms that somebody drew can want it, too)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
     assembler.const("HEARTS_HEAL", 12 if settings.hardmode == "oracle" else 24)  # (8 a heart; half in Oracle, as its drops)
@@ -171,7 +178,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     assembler.const("MONKEY_BANK", patches.monkey.MONKEY_BANK)
     spot_colored = any(c != "off" for c in (settings.potcolor, settings.bushcolor, settings.rockcolor, settings.treecolor))
     assembler.const("SPOT_COLORS", 1 if logic.world_setup.pots and spot_colored else 0)  # patches/spotcolors.py
-    tile_colors = bool(settings.chestcolors or logic.world_setup.pots and spot_colored or settings.bosssouls)
+    tile_colors = bool(settings.chestcolors or logic.world_setup.pots and spot_colored or settings.bosssouls or patches.roomrules.wanted())
     patches.tilecolors.setConstants(tile_colors)
     assembler.const("GOAL_MIX", 1 if mix else 0)  # patches/bank3e.asm/goalmix.asm
     assembler.const("GOAL_MIX_INSTRUMENTS", int(settings.mix_instruments or 0) if mix else 0)
@@ -265,7 +272,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.tradeSequence.unrequiredTradeSequence(rom)
     patches.bowwow.fixBowwow(rom, keep_moblins=bool(logic.world_setup.enemies))
     patches.follower.patchFollowerCreation(rom, bowwow_everywhere=settings.bowwow != 'normal', extra_spawn=settings.follower,
-                                            keep_held=settings.freecamera)
+                                            keep_held=camera)
     if settings.bowwow != 'normal':
         patches.bowwow.bowwowMapPatches(rom)
     patches.desert.desertAccess(rom)
@@ -283,7 +290,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     elif settings.overworld == 'random':
         patches.overworld.patchOverworldTilesets(rom)
         mapgen.store_map(rom, logic.world.map)
-    if settings.bombcaves:
+    if logic.world_setup.bomb_caves is not None:  # (the setting, or a plan)
         patches.bombcaves.store(rom, logic.world_setup.bomb_caves)
     if logic.world_setup.doors:
         patches.doors.addDoors(rom, logic.world_setup.doors)
@@ -306,6 +313,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         hints.addStyledHints(rom, rnd, logic, settings.hints)
     else:
         hints.addHints(rom, rnd, logic.iteminfo_list)
+    for text_id, text in logic.world_setup.own_hints.items():
+        rom.texts[text_id] = patches.font.encode(text)
+    if logic.world_setup.own_hints:
+        patches.font.addSigns(rom)
     # after the hints and the egg path: the route can go on an owl or into the egg book
     if settings.lostwoods and settings.overworld in ("normal", "nodungeons"):
         patches.lostwoods.addLostWoods(rom, rnd, settings, logic.world_setup.lostwoods_hint)
@@ -345,9 +356,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     map_pages = settings.overworld == "normal" or settings.overworld == "nodungeons" and bool(settings.checksonmap or settings.warpmenu or zoom)
     other_world = settings.overworld in ("dungeondive", "random", "alttp")  # (its map: patches/worldmap.py)
     if other_world:
-        secret = settings.overworld == "random" or bool(settings.dungeonshuffle) or settings.entranceshuffle != "none"
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, notes=bool(settings.mapnotes), skip_fishing=bool(settings.skipfishing),
-                                 world=patches.worldmap.readWorld(rom, settings.overworld, secret), zoom=zoom)
+                                 world=patches.worldmap.readWorld(rom, settings.overworld, logic.world_setup.entrance_mapping or {}), zoom=zoom)
     if settings.overworld == "dungeonchain":
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, world=patches.worldmap.World([""] * 256, [], False),
                                  chain=patches.dungeon.chainPage(logic.world_setup.dungeon_chain), zoom=zoom,
@@ -356,7 +366,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.mapbar.addMapBar(rom, logic, show_checks=settings.checksonmap, warps=settings.warpmenu or None,
                                   notes=bool(settings.mapnotes), skip_fishing=bool(settings.skipfishing), zoom=zoom)
     if settings.checksleft:
-        patches.checksleft.addChecksLeft(rom, logic.iteminfo_list, bool(settings.freecamera), bool(settings.skipfishing))
+        patches.checksleft.addChecksLeft(rom, logic.iteminfo_list, camera, bool(settings.skipfishing))
     if settings.textmode == 'instant':
         patches.aesthetics.fastText(rom)
         patches.instanttext.instantText(rom)
@@ -480,10 +490,14 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
 
     # Patch the generated logic into the rom
     patches.chest.setMultiChest(rom, world_setup.multichest)
+    doors_moved = settings.entranceshuffle != "none" or settings.dungeonshuffle or \
+        any(there != door + ":inside" for door, there in (world_setup.entrance_mapping or {}).items() if not door.endswith(":inside"))  # (a plan's)
     if settings.overworld not in {"dungeondive", "dungeonchain", "random", "alttp"}:
         patches.entrances.changeEntrances(rom, world_setup.entrance_mapping)
-        if settings.entranceshuffle != "none" or settings.dungeonshuffle:
+        if doors_moved:
             patches.warplog.addWarpLog(rom)  # the tracker follows the doors taken
+    elif settings.overworld == "dungeondive" and doors_moved:
+        patches.entrances.changeDiveDoors(rom, world_setup.entrance_mapping)
     for spot in item_list:
         if spot.item and spot.item.startswith("*"):
             spot.item = spot.item[1:]
@@ -509,6 +523,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     patches.titleScreen.setRomInfo(rom, binascii.hexlify(seed).decode("ascii").upper(), settings, seed_name)
     patches.endscreen.updateEndScreen(rom)
     patches.aesthetics.updateSpriteData(rom)
+    patches.ownrooms.follow(rom)  # (after the enemizer)
     patches.runstats.addRunStats(rom, settings, item_list, seed_name or "")  # (after everything that changes the item pictures)
     doors = patches.mapbar.shuffledDungeonDoors(logic) if settings.overworld in ("normal", "nodungeons") else None
     if settings.itembar or settings.gearcolors or doors or 'keysanity' in (settings.dungeon_keys, settings.nightmare_keys):  # (after everything that changes the item pictures)
@@ -524,8 +539,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if logic.world_setup.pots and spot_colors:  # (after the chest colors: their palettes are taken)
         spot_plan = patches.spotcolors.spotColors(rom, spots, spot_colors, chest_entries)
     if tile_colors:
-        patches.tilecolors.addTileColors(rom, spots, spot_colors, chest_entries, patches.bossdoors.tileColors(world_setup.boss_mapping) if settings.bosssouls else {})
-    patches.trees.addTrees(rom, spots, bool(settings.freecamera))
+        patches.tilecolors.addTileColors(rom, spots, spot_colors, chest_entries, *([patches.bossdoors.tileColors(world_setup.boss_mapping)] if settings.bosssouls else []), *([patches.roomrules.tileColors()] if patches.roomrules.wanted() else []))
+    patches.trees.addTrees(rom, spots, camera)
     if settings.traps:
         patches.traps.addTraps(rom, settings)
         patches.traps.addTrapLooks(rom, item_list, seed, settings)
@@ -543,7 +558,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         marker = "question" if settings.mysteryitems and settings.enemymarker == "item" else settings.enemymarker
         patches.enemydrops.addEnemyDrops(rom, patches.doors.movedEnemies(logic.world_setup.doors, logic.world_setup.enemies), settings.enemycolor, marker, bool(settings.traps))
     if logic.world_setup.pots or logic.world_setup.enemies or fights:
-        patches.lostchecks.addLostChecks(rom, bool(logic.world_setup.enemies), settings.freecamera)
+        patches.lostchecks.addLostChecks(rom, bool(logic.world_setup.enemies), camera)
     side_fights, side_spots = {}, {}
     if fights:  # (after the enemies are placed)
         side_fights, side_spots = patches.sidefights.sideFights(world_setup.doors), patches.fights.addFights(rom, world_setup)
@@ -553,6 +568,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.music.writeMusicPackTable(rom)
     if crossed_layouts:
         patches.crossed.addCrossed(rom, crossed_layouts)
+        patches.roomrules.addRules(rom)
     if logic.world_setup.doors and logic.world_setup.doors.links:
         patches.stairs.addStairs(rom, logic.world_setup.doors.new_stairs, patches.sidefights.sideStairs(side_fights, side_spots))
     patches.bossdoors.addBossDoors(rom, world_setup.boss_mapping, settings.bosssouls, world_setup.doors, settings.nightmare_keys != 'removed')
@@ -564,10 +580,13 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.worldmap.addWorldMap(rom)
     if zoom:
         patches.zoommap.addZoomMap(rom, dungeons=settings.overworld != "nodungeons")
-    if settings.freecamera:  # last: it copies the final overworld rooms
-        patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, spots, chest_entries))
-    patches.sprites.moreSprites(rom, settings.freecamera)
+        if settings.checksonmap:
+            patches.zoommap.addZoomChecks(rom, logic, settings.overworld in ("normal", "nodungeons"), bool(settings.skipfishing))
+    if camera:  # last: it copies the final overworld rooms
+        patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, spots, chest_entries), only=not settings.freecamera)
+    patches.sprites.moreSprites(rom, camera)
     progress.report(95, "Finishing the ROM")
     for pymod in pymods:
         pymod.postPatch(rom)
+    patches.roomrules.finish(rom)
     return rom

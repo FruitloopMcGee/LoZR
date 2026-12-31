@@ -1,6 +1,7 @@
 from locations.bossFight import BossFight
 from locations.items import *
 from logic.requirements import rupeeCost
+import ownrooms
 import patches.traps
 
 
@@ -273,6 +274,8 @@ class ItemPool:
             self.add(fillers[n % len(fillers)])
         for n in range(sum(type(spot) is BossFight for spot in logic.iteminfo_list)):  # and for each boss in an ordinary room (Insane Mode)
             self.add(fillers[n % len(fillers)])
+        for n in range(len(ownrooms.chests())):  # and for each chest in a room that somebody drew
+            self.add(fillers[n % len(fillers)])
         for spot in logic.iteminfo_list:  # and the marks of their dungeons' checks (a pot reached once all are)
             if "_POT_CLEAR" in spot.nameId:
                 self.add(spot.nameId)
@@ -489,6 +492,9 @@ class ItemPool:
                         required_items[item] = max(required_items.get(item, 0), amount)
             if logic.world_setup.doors and any("bomb" in kinds for kinds in logic.world_setup.doors.kinds.values()):
                 required_items[BOMB] = max(required_items.get(BOMB, 0), 1)
+            required_item_count += len(ownrooms.chests())  # rooms that somebody drew: their chests, and what gets Link through
+            for item in ownrooms.needed(logic.requirements_settings):
+                required_items[item] = max(required_items.get(item, 0), 1)
             for item, amount in required_items.items():
                 self.add(item, amount)
                 required_item_count -= amount

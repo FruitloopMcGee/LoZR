@@ -37,9 +37,9 @@ class Beaten:
         return self.requirement in inventory if isinstance(self.requirement, str) else self.requirement.test(inventory)
 
 
-def markEnemies(r, world_setup):
-    """The requirements for a dungeon's logic: with fights, each enemy's is Beaten"""
-    if not getattr(world_setup, "doors", None) or not world_setup.doors.fights:
+def markEnemies(r, world_setup, dungeon):
+    """The requirements for a dungeon's logic: with fights, each enemy's is Beaten (crossed.join takes it out again)"""
+    if not getattr(world_setup, "doors", None) or not world_setup.doors.fights or dungeon not in world_setup.doors.links:
         return r
     r = copy.copy(r)
     for name in ("enemy_requirements", "miniboss_requirements"):
@@ -176,6 +176,25 @@ class Cut:
             self.locks.append((doorway, self[first], self[second], requirement, keys))
         else:
             self[first].connect(self[second], requirement, back=False)
+
+    def isOpen(self, room, ghost):
+        """Is this doorway of a room of our own neither locked nor a bomb wall?"""
+        return isinstance(self.doors, doorrando.AnyDoors) or self.doors.walled(self.number, room, ghost) or self.doors.kindAt(self.number, room, room, ghost) == OPEN
+
+    def exit(self, room, ghost, place, leave=""):
+        """A doorway of a room of our own (ownrooms.py): it leads elsewhere, whatever is there. place: where Link comes in, leave: where he
+        goes out (the same without it, None: nowhere)"""
+        place = self[place]
+        if leave == "":
+            self.room(room, place)
+            leave = place
+        self.arrive[room, ghost] = place
+        if leave is None:
+            return
+        if isinstance(self.doors, doorrando.AnyDoors):
+            self.passes.append((room, ghost, leave, leave, None, None))
+        else:
+            self.moved.append((room, ghost, leave, self.r.bomb_wall if self.doors.kindAt(self.number, room, room, ghost) == BOMBABLE else None))
 
     def fight(self, room):
         """What the boss or miniboss in this room takes (Insane Mode)"""
@@ -336,6 +355,7 @@ def _spots(start, events, key, keys, without=()):
 def keysFit(options, world_setup):
     """Returns fits(dungeon, doors) for doorrando.pick: is there always a free check for the next small key?
     For Crossed doors: fits.leads (fast, logic/crossed.py Leads) and fits.crossed (the real logic)"""
+    import ownrooms
     import patches.enemizer
     import logic.crossed
     from logic import dungeon1, dungeon2, dungeon3, dungeon4, dungeon5, dungeon6, dungeon7, dungeon8, dungeonColor
@@ -348,7 +368,9 @@ def keysFit(options, world_setup):
     def build(number, doors, r=r):
         before, world_setup.doors = world_setup.doors, doors
         try:
-            return dungeons[number](options, world_setup, markEnemies(patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), number), world_setup))
+            if number == doorrando.OWN:
+                return ownrooms.Rooms(options, world_setup, r)
+            return dungeons[number](options, world_setup, markEnemies(patches.enemizer.dungeonRequirements(r, getattr(world_setup, "enemy_swaps", None), number), world_setup, number))
         finally:
             world_setup.doors = before
 
@@ -392,5 +414,5 @@ def keysFit(options, world_setup):
         return logic.crossed.fits(joined, doors, options)
 
     fits.crossed = crossed
-    fits.leads = lambda dungeons: logic.crossed.Leads(lambda number, doors: build(number, doors, RequirementsSettings(options)), dungeons, options)
+    fits.leads = lambda dungeons: logic.crossed.Leads(lambda number, doors: build(number, doors, RequirementsSettings(options)), doorrando.homes(dungeons), options)
     return fits

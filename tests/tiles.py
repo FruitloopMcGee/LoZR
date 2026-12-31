@@ -79,7 +79,7 @@ class Rooms:
                       for place, others in STEPS.items()}
 
     def physics(self, room, obj):
-        return self.rom.banks[0x08][(PHYSICS_COLOR if room >= 0x300 else PHYSICS) + obj]
+        return self.rom.banks[0x08][(PHYSICS_COLOR if 0x300 <= room < 0x400 else PHYSICS) + obj]
 
     def _read(self, room):
         editor = RoomEditor(self.rom, room)
@@ -215,6 +215,11 @@ class Graph:
     def _from(self, place):
         rooms = self.rooms
         room, tile = place
+        own = rooms.rom.own_rooms.get(room)
+        if own and own.drawing:
+            import roomdraw
+            yield from self._drawn(place, roomdraw.read(own.drawing))
+            return
         for other in rooms.steps.get((room, 0) if room in rooms.side else place, ()):
             if other[0] in rooms.tiles:
                 yield other, None
@@ -248,6 +253,31 @@ class Graph:
             elif other[0] not in rooms.side:
                 yield other, need or self._toStepOn(other)
         yield from self._overGaps(place, around)
+
+    def _drawn(self, place, drawing):
+        """In a drawn room (roomdraw.py): from one exit to another, and to its chest, as its doors and rules let him. Not tile by tile: doors
+        there shut, open and only lead in"""
+        import roomdraw
+        import roomrules
+        room, tile = place
+        own = self.rooms.rom.own_rooms[room]
+        there = own.part().cells[tile]
+        side = next((side for side, cells in drawing.openings.items() if there in cells), None)
+        if side is None:
+            return
+        for other, need in self._walk(place):  # (out of it, or to the other half of the doorway)
+            if other[0] != room or self.rooms.rom.own_rooms[room].part().cells[other[1]] in drawing.openings[side]:
+                yield other, need
+        screens = [other for other, its in self.rooms.rom.own_rooms.items() if its.drawing and (its.id & 0xFF, its.number) == (own.id & 0xFF, own.number)]
+        name = lambda token: "MAGIC_POWDER" if token == roomrules.FIRE else "POWER_BRACELET" if token == roomrules.PULL else "SWORD" if token.startswith(roomrules.FIGHT) else token
+        ends = {end: (screens[int(end[:-1] or 0)], roomdraw.openings(end[-1], drawing.exits[end])[0]) for end in drawing.exits if end not in drawing.only_in and end != side}
+        if drawing.chest is not None:
+            before = drawing.chest + drawing.wide  # (that can be the next screen)
+            ends["chest"] = screens[drawing.screen[before]], drawing.parts()[drawing.screen[before]].local(before)
+        for end, target in ends.items():
+            ways = drawing.takes(side, end)
+            if ways:
+                yield target, None if frozenset() in ways else Need(_items(*(tuple(map(name, way)) for way in ways)))
 
     def _moldormsPit(self, place):
         room, tile = place

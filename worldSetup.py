@@ -56,6 +56,7 @@ class WorldSetup:
         self.enemy_swaps = None  # {dungeon: {enemy: replacement}}, see patches.enemizer.pickDungeonSwaps
         self.shop_prices = None  # {shop room: [price of item 1, price of item 2]}, see patches.shop.pickPrices
         self.bomb_caves = None  # the cave entrances that are walls (None: the game's), see patches.bombcaves.pick
+        self.own_hints = {}  # {text number: a plan's own hint} (planworld.py)
         self.doors = None  # door rando (doorrando.Doors)
         self.medicine_price = None  # Crazy Tracy's (None: hers, 28 or 42), see patches.shop.pickMedicinePrice
 
@@ -233,7 +234,14 @@ class WorldSetup:
                 assert v not in found, f"one-on-one rule violated: {k}->{v}"
                 found.add(v)
 
-    def randomize(self, settings, rnd):
+    def randomize(self, settings, rnd, choices=None):
+        """choices: a plan's (planworld.py)"""
+        import ownrooms
+        ownrooms.use(*(choices.ownRooms() if choices else ((),)))
+        doors_change = settings.doorrando or settings.crossdoors
+        if doors_change:
+            import doorrando
+        vanilla = doorrando.pickVanilla(rnd, settings) if doors_change else set()
         if settings.boss != "default":
             values = list(range(9))
             if settings.heartcontainers:
@@ -248,12 +256,13 @@ class WorldSetup:
                     values.remove(value)
             if settings.heartcontainers:
                 self.boss_mapping += [8]
+        original = dict(self.miniboss_mapping)
         if settings.miniboss != "default" or settings.insane:  # (Insane Mode: the dungeons' own are random too, for bingo shuffled)
             values = [name for name in self.miniboss_mapping.values()]
             keys = list(self.miniboss_mapping)
             miniboss = settings.miniboss
             if miniboss == "default":
-                keys = [key for key in keys if key not in ("moblin_cave", "armos_temple")]
+                keys = [key for key in keys if key not in ("moblin_cave", "armos_temple") and (0 if key in ("c1", "c2") else key + 1) not in vanilla]
                 miniboss = "random"
                 if settings.goal.startswith("bingo") or settings.goal == "mix" and settings.mix_bingo:
                     values, miniboss = [self.miniboss_mapping[key] for key in keys], "shuffle"
@@ -261,7 +270,93 @@ class WorldSetup:
                 self.miniboss_mapping[key] = rnd.choice(values)
                 if miniboss == 'shuffle':
                     values.remove(self.miniboss_mapping[key])
+        if choices:
+            choices.changeBosses(self, settings)
+            self.own_hints = choices.hintTexts()
+            rolled, before = dict(self.miniboss_mapping), rnd.getstate()
+            choices.changeMinibosses(self, settings, original)
+            if self.miniboss_mapping != rolled:  # (what comes after them is rolled as with the others)
+                chosen, self.miniboss_mapping = self.miniboss_mapping, rolled
+                self._pickChecks(settings, rnd)
+                after = rnd.getstate()
+                rnd.setstate(before)
+                self.miniboss_mapping = chosen
+                self._pickChecks(settings, rnd, choices)
+                rnd.setstate(after)
+            else:
+                self._pickChecks(settings, rnd, choices)
+        else:
+            self._pickChecks(settings, rnd)
 
+        if settings.overworld == "dungeonchain":
+            self._buildDungeonChain(settings, rnd)
+
+        self.multichest = rnd.choices(MULTI_CHEST_OPTIONS, MULTI_CHEST_WEIGHTS)[0]
+        if settings.enemylocks and settings.overworld == "normal":
+            import patches.enemizer
+            self.enemy_swaps = patches.enemizer.pickDungeonSwaps(rnd, settings)
+        if settings.lostwoods and settings.overworld in ("normal", "nodungeons"):
+            import patches.lostwoods
+            self.lostwoods_hint = patches.lostwoods.pickHint(rnd, settings)
+
+        self.inside_to_outside = settings.entranceshuffle not in {"wild", "insane", "madness"}
+        self.keep_two_way = settings.entranceshuffle not in {"chaos", "insane", "madness"}
+        self.one_on_one = settings.entranceshuffle not in {"madness"}
+        if settings.bombcaves:
+            import patches.bombcaves
+            self.bomb_caves = patches.bombcaves.pick(rnd)
+        if choices:
+            choices.changeCaves(self, settings)
+        self.pickEntrances(settings, rnd)
+        if choices:
+            choices.changeEntrances(self, settings)
+        if settings.shopprices and settings.overworld in ("normal", "nodungeons"):
+            import patches.shop
+            self.shop_prices = patches.shop.pickPrices(rnd, settings.shopprices)
+            self.medicine_price = patches.shop.pickMedicinePrice(rnd, settings.shopprices)
+        if choices:
+            choices.changePrices(self, settings)
+        if choices:
+            vanilla = choices.changeVanilla(vanilla)
+        if doors_change or choices and (choices.doors or choices.shut):
+            import doorrando
+            import logic.doors
+            # (in a chain only its own: a generated dungeon can be in the rooms of one that is not in the chain)
+            dungeons = range(9) if self.dungeon_chain is None else [dungeon for dungeon in self.dungeon_chain if isinstance(dungeon, int)]
+            mixed = [dungeon for dungeon in dungeons if dungeon not in vanilla]
+            if settings.customrooms and mixed and choices is None:  # (in the plando maker he puts them where he likes)
+                fits = self._mixRooms(settings, rnd, mixed)
+            else:
+                fits = logic.doors.keysFit(settings, self)
+                if doors_change:
+                    self.doors = doorrando.pick(choices.doorRnd(rnd) if choices else rnd, settings, mixed, fits, choices.builds(settings, dungeons, vanilla) if choices else {})
+            if choices:
+                choices.changeDoors(self, settings, dungeons, fits)
+            if self.doors.rooms:
+                self.bingo_goals = bingo.withCrossedDoors(self.bingo_goals, settings, self.doors.rooms)
+            if self.doors.fights:
+                self._dropEnemies()
+
+    def _mixRooms(self, settings, rnd, dungeons):
+        """The doors, with some of the player's own rooms (settings.customrooms). If these don't fit: with fewer of them"""
+        import doorrando
+        import logic.doors
+        import ownrooms
+        wanted, drawn = ownrooms.mix(rnd, settings.customrooms, len(dungeons))
+        whole = list(dict.fromkeys(map(ownrooms.wholeOf, wanted)))
+        for share in (1, .6, .3):
+            some = whole[:max(1, round(len(whole) * share))]
+            ownrooms.use([name for name in wanted if ownrooms.wholeOf(name) in some], drawn)
+            fits = logic.doors.keysFit(settings, self)
+            try:
+                self.doors = doorrando.pick(rnd, settings, dungeons, fits, {})
+                return fits
+            except Error as e:
+                problem = e
+        raise problem
+
+    def _pickChecks(self, settings, rnd, choices=None):
+        """The pots and enemies with a check, and the goal"""
         self.pots = pickPots(settings, rnd)
         self.enemies = pickEnemies(settings, rnd, self.miniboss_mapping, len(self.pots))
         self.goal = settings.goal
@@ -291,41 +386,8 @@ class WorldSetup:
                 self.goal_count = int(settings.goalcount)
         if self.goal in {"bingo", "bingo-double", "bingo-triple", "bingo-full"} or (self.goal == "mix" and settings.mix_bingo):
             self.bingo_goals = bingo.randomizeGoals(rnd, settings, self.pots, self.enemies)
-
-        if settings.overworld == "dungeonchain":
-            self._buildDungeonChain(settings, rnd)
-
-        self.multichest = rnd.choices(MULTI_CHEST_OPTIONS, MULTI_CHEST_WEIGHTS)[0]
-        if settings.enemylocks and settings.overworld == "normal":
-            import patches.enemizer
-            self.enemy_swaps = patches.enemizer.pickDungeonSwaps(rnd, settings)
-        if settings.lostwoods and settings.overworld in ("normal", "nodungeons"):
-            import patches.lostwoods
-            self.lostwoods_hint = patches.lostwoods.pickHint(rnd, settings)
-
-        self.inside_to_outside = settings.entranceshuffle not in {"wild", "insane", "madness"}
-        self.keep_two_way = settings.entranceshuffle not in {"chaos", "insane", "madness"}
-        self.one_on_one = settings.entranceshuffle not in {"madness"}
-        if settings.bombcaves:
-            import patches.bombcaves
-            self.bomb_caves = patches.bombcaves.pick(rnd)
-        self.pickEntrances(settings, rnd)
-        if settings.shopprices and settings.overworld in ("normal", "nodungeons"):
-            import patches.shop
-            self.shop_prices = patches.shop.pickPrices(rnd, settings.shopprices)
-            self.medicine_price = patches.shop.pickMedicinePrice(rnd, settings.shopprices)
-        if settings.doorrando or settings.crossdoors:
-            import doorrando
-            import logic.doors
-            fits = logic.doors.keysFit(settings, self)
-            if self.dungeon_chain is None:
-                self.doors = doorrando.pick(rnd, settings, fits=fits)
-            else:  # (only its own: a generated dungeon can be in the rooms of one that is not in the chain)
-                self.doors = doorrando.pick(rnd, settings, [dungeon for dungeon in self.dungeon_chain if isinstance(dungeon, int)], fits)
-            if self.doors.rooms:
-                self.bingo_goals = bingo.withCrossedDoors(self.bingo_goals, settings, self.doors.rooms)
-            if self.doors.fights:
-                self._dropEnemies()
+        if choices:
+            choices.changeBingo(self, settings)
 
     def _dropEnemies(self):
         """Insane Mode: no enemy in a room with a fight has a check (it goes for the fight)"""
@@ -358,8 +420,8 @@ class WorldSetup:
             import patches.bombcaves
             self.bomb_caves = patches.bombcaves.read(rom)
         else:
-            self.entrance_mapping = {"d%d" % (n): "d%d:inside" % (n) for n in range(9)}
-            self.entrance_mapping.update({"d%d:inside" % (n): "d%d" % (n) for n in range(9)})
+            import patches.entrances
+            self.entrance_mapping = patches.entrances.readDiveDoors(rom)
         self.boss_mapping = patches.enemies.readBossMapping(rom)
         self.miniboss_mapping = patches.enemies.readMiniBossMapping(rom)
         self.goal = 8 # Better then nothing

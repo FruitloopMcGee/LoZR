@@ -34,7 +34,7 @@ def _rgb15(color):
     return r | g << 5 | b << 10
 
 
-def addTileColors(rom, pots, colors, chest_entries, more={}):
+def addTileColors(rom, pots, colors, chest_entries, *more):
     """The tables: per map (inside: pots and a cave's rocks have the same tiles, but no map has both) the tiles of the
     objects that can hold a check, with their colors. more: {map: {(tile, attributes): colors}} of other things."""
     from patches import chestcolors, spotcolors
@@ -64,7 +64,7 @@ def addTileColors(rom, pots, colors, chest_entries, more={}):
                     continue
                 trees.add((tile, 0x80 | attr & 8))
             assert table.setdefault((tile, 0x80 | attr & 8), want) == want, "two kinds of checks with tile %02X in map %s" % (tile, maps.get(room))
-    for number, entries in more.items():
+    for number, entries in (item for one in more for item in one.items()):
         table = tables.setdefault(number, dict(chests))
         assert not set(table) & set(entries)
         table.update(entries)

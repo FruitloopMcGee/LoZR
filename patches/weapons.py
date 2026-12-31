@@ -2,7 +2,7 @@ from assembler import ASM
 from roomEditor import RoomEditor
 
 
-ALL_ITEMS = "fbpmwrhgsdo"  # letters of settings.superweaponitems (www/js/ui.js SUPER_WEAPON_ITEMS)
+ALL_ITEMS = "fbpmwrhgsdo"  # letters of settings.superweaponitems (www/js/ui.js TICK_BOXES)
 
 
 def superWeaponItems(settings):

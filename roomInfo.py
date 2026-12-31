@@ -144,7 +144,7 @@ class RoomInfo:
                 subtiles[n] = (0x2D, (n - 0x20) * 0x10)
             if self.main_tileset_id is not None and self.main_tileset_id != 0xFF:
                 for n in range(0x00, 0x10):
-                    subtiles[n] = (0x2D, 0x1000 + self.main_tileset_id * 0x100 + n*0x10)
+                    subtiles[n] = (0xDF if self.main_tileset_id in (0x2E, 0x2F) else 0x2D, 0x1000 + self.main_tileset_id * 0x100 + n*0x10)  # ($2E, $2F: patches/roomrules.py)
             for n in range(0x10, 0x20):
                 subtiles[n] = (0x2D, 0x2000 + n * 0x10)
             for n in range(0x10):

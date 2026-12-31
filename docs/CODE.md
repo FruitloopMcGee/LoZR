@@ -15,7 +15,7 @@ picked          bosses, pots...     which item    there are       where they fit
 - `generator.py` calls every patch. The order matters, and notes there say where.
 - `main.py` is the command line. The web page, the Android app and the PC app all run the same Python code.
 - `spoilerLog.py` and `trackerData.py` read everything back from the finished ROM.
-- `plandoMaker.py` tells the plando maker (`www/plando.html`) which places and items there are, and whether a plan can be won. `plan.py` reads the plan file.
+- `plandoMaker.py` tells the plando maker (`www/plando.html`) which places and items there are, and whether a plan can be won. `plan.py` reads the plan file. `planworld.py` applies what a plan chooses about the world (bosses, entrances, dungeon doors, built dungeons, prices, hint texts...) while it is rolled.
 
 ## Folders
 
@@ -40,6 +40,13 @@ picked          bosses, pots...     which item    there are       where they fit
 |---|---|---|---|
 | Door rando | `doorrando.py` | `logic/doors.py`, `logic/doors0.py` to `doors8.py` | `patches/doors.py` |
 | Crossed doors, floors | `crossed.py` | `logic/crossed.py` | `patches/crossed.py` |
+| Rooms of our own (more than the game has numbers for) | a plan (`planworld.py`), `ownrooms.py` | `ownrooms.py` | `patches/ownrooms.py` |
+| Rooms that players draw | `www/js/plandoroom.js` (as text, in a plan) | `roomdraw.py`: what a room can have, and what Link needs in it | `patches/ownrooms.py` (`_draw`), `patches/doors.py` |
+| Big rooms: up to 16 screens that stay together | the same: one drawing, `R1.1`, `R1.2`... are its screens | `roomdraw.py`, `roomrules.py`: all screens as one board | a room for each screen, `patches/roomrules.py` remembers those Link is not in |
+| ... with the free camera (a check mark on the room, whatever the setting says) | the same, a `C` at the end of its text | `roomdraw.py`: blocks can go over the lines, no torch makes it dark | `patches/ownrooms.py` (`_cameras`: a number for each screen), `patches/freecamera.py`, `patches/roomrules.py` (`Watch`: what the screens around look like) |
+| Their own rules ("when Link does this, that happens") and the lever that starts a room over | `www/js/plandoroom.js` | `roomrules.py`: plays the room to find out what Link needs | `patches/roomrules.py` |
+| The player's rooms in any seed (setting `customrooms`) | `ownrooms.py` (`mix`), `worldSetup.py` (`_mixRooms`). The rooms: `main.py --rooms`, from `www/js/plan.js` | as above | as above |
+| Where all of that is: 2 MB more, only in a seed with such rooms | - | - | `patches/custombanks.py` |
 | New stairs | `crossed.py` | `logic/crossed.py` | `patches/stairs.py` |
 | Slides between different rooms | - | - | `patches/slide.py`, `slidecolors.py` |
 | Insane Mode | `fights.py` | `logic/doors.py` (fights) | `patches/fights.py`, `bossfights.py`, `sidefights.py` (fish, eagle) |
@@ -81,6 +88,10 @@ picked          bosses, pots...     which item    there are       where they fit
 3. `logic/crossed.py` checks that nobody gets stuck. `Leads` is the fast check while picking, `join` builds the real logic.
 4. `patches/doors.py` writes `Doors` into the ROM, and `readDoors` reads it back.
 5. In the game, `hMapRoom` still says which room it is, and `hDungeonNow` says which dungeon Link is in (`patches/crossed.py`).
+
+Rooms of our own have the numbers `0x400` and up, and come from one more place beside the nine dungeons (`doorrando.OWN`), so the lists of
+`logic/doors*.py` work for them too. `RoomEditor` reads and writes them like any other room. The ROM gets a bank for them, and more if they need it.
+In the game Link is in a room that is never used, and `hOwnMap`, `hOwnRoom` say which one it really is.
 
 ## Rules for changes to the game
 

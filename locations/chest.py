@@ -23,15 +23,21 @@ class Chest(ItemInfo):
         self.addr = room + 0x560
 
     def patch(self, rom, option):
-        rom.banks[0x14][self.addr] = CHEST_ITEMS[option]
+        self._put(rom, CHEST_ITEMS[option])
 
         if self.room == 0x1B6:
             # Patch the code that gives the nightmare key when you throw the pot at the chest in dungeon 6
             # As this is hardcoded for a specific chest type
             rom.patch(3, 0x145D, ASM("ld a, $19"), ASM("ld a, $%02x" % (CHEST_ITEMS[option])))
 
+    def _put(self, rom, value):
+        rom.banks[0x14][self.addr] = value
+
+    def _value(self, rom):
+        return rom.banks[0x14][self.addr]
+
     def read(self, rom):
-        value = rom.banks[0x14][self.addr]
+        value = self._value(rom)
         for k, v in CHEST_ITEMS.items():
             if v == value:
                 return k
@@ -57,3 +63,20 @@ class DungeonChest(Chest):
 
     def __repr__(self):
         return "%s:%03x:%d" % (self.__class__.__name__, self.room, self._location.dungeon)
+
+
+class DrawnChest(DungeonChest):
+    """The chest of a room that somebody drew (ownrooms.py). name: the room's in the plan. Its number can be another with the next plan"""
+    def __init__(self, room, name):
+        self.name = name
+        super().__init__(room)
+
+    @property
+    def nameId(self):
+        return "%s-Chest" % self.name
+
+    def _put(self, rom, value):
+        rom.own_rooms[self.room].chest = value
+
+    def _value(self, rom):
+        return rom.own_rooms[self.room].chest

@@ -263,17 +263,31 @@ function updateSettingsVisibility() {
         var e = ID(s.key);
         if (!e) continue;
         var p = e.parentNode.parentNode;
-        var r = ID(s.visible_if[0]);
-        if (!r) continue;
-        if (s.visible_if.slice(1).includes(r.value) && !r.parentNode.parentNode.classList.contains("hidden"))
-            p.classList.remove("hidden");
-        else
-            p.classList.add("hidden");
+        // [setting, value...], or a list of these: any of them
+        var rules = (Array.isArray(s.visible_if[0]) ? s.visible_if : [s.visible_if]).filter(function (rule) { return ID(rule[0]); });
+        if (!rules.length) continue;
+        var shown = rules.some(function (rule) {
+            var r = ID(rule[0]);
+            return rule.slice(1).includes(r.value) && !r.parentNode.parentNode.classList.contains("hidden");
+        });
+        p.classList.toggle("hidden", !shown);
     }
+}
+
+// The setting Custom rooms, when it does something (it needs Crossed doors)
+function customRoomsOn() {
+    var e = ID("customrooms");
+    return typeof lozrPlan != "undefined" && !!e && !!e.value && !e.parentNode.parentNode.classList.contains("hidden");
 }
 
 // Settings that need the LoZR core (the custom SameBoy) for their full effect (settings.py needs_core): a note under them
 function updateCoreNotes() {
+    if (ID("roomsnote") && typeof lozrPlan != "undefined") {
+        var rooms = lozrPlan.rooms().length;
+        ID("roomsnote").classList.toggle("hidden", !customRoomsOn());
+        ID("roomsnote").style.color = rooms ? "inherit" : "";
+        ID("roomsnote").textContent = rooms ? "You have " + rooms + (rooms == 1 ? " room." : " rooms.") : "You have no rooms yet. Draw some in the plando maker: World, Your rooms.";
+    }
     if (typeof updatePreviews === "function") updatePreviews();
     for (var s of options) {
         if (!s.needs_core || !ID(s.key) || !ID("corenote-" + s.key)) continue;
@@ -387,11 +401,11 @@ function loadShortSettingsString(sss)
             }
         }
     }
-    if (typeof syncSuperWeaponBoxes == 'function') syncSuperWeaponBoxes();
+    if (typeof syncTickBoxes == 'function') syncTickBoxes();
 }
 
-// Super weapons: Choose (settings superweaponitems, a letter per item, see patches/weapons.py)
-var SUPER_WEAPON_ITEMS = [
+// Settings that are a list of boxes to tick, with a letter for each. superweaponitems: see patches/weapons.py
+var TICK_BOXES = {superweaponitems: [
     ["f", "Roc's Feather: jumps higher"],
     ["b", "Pegasus Boots: charge instantly"],
     ["p", "Power Bracelet: instant pickup, faster throws"],
@@ -403,20 +417,33 @@ var SUPER_WEAPON_ITEMS = [
     ["s", "Shovel: every dig finds something"],
     ["d", "Shield: stronger push, less knockback"],
     ["o", "Ocarina: songs play faster"],
-];
+], vanilladungeonlist: [
+    ["1", "D1: Tail Cave"],
+    ["2", "D2: Bottle Grotto"],
+    ["3", "D3: Key Cavern"],
+    ["4", "D4: Angler's Tunnel"],
+    ["5", "D5: Catfish's Maw"],
+    ["6", "D6: Face Shrine"],
+    ["7", "D7: Eagle's Tower"],
+    ["8", "D8: Turtle Rock"],
+    ["0", "D0: Color Dungeon"],
+]};
 
-function syncSuperWeaponBoxes() {
-    var input = ID('superweaponitems');
-    if (!input) return;
-    for (var box of document.querySelectorAll('.superweaponitem')) {
-        box.checked = input.value.indexOf(box.dataset.letter) >= 0;
-        box.onchange = function() {
-            var letters = "";
-            for (var b of document.querySelectorAll('.superweaponitem')) if (b.checked) letters += b.dataset.letter;
-            input.value = letters;
-            updateSettingsString();
-        };
-    }
+function syncTickBoxes() {
+    Object.keys(TICK_BOXES).forEach(function (key) {
+        var input = ID(key);
+        if (!input) return;
+        var boxes = document.querySelectorAll(".tick-" + key);
+        for (var box of boxes) {
+            box.checked = input.value.indexOf(box.dataset.letter) >= 0;
+            box.onchange = function() {
+                var letters = "";
+                for (var b of boxes) if (b.checked) letters += b.dataset.letter;
+                input.value = letters;
+                updateSettingsString();
+            };
+        }
+    });
 }
 
 // Sections can be closed: tap a heading. collapsible: they all start closed.
@@ -444,7 +471,7 @@ function buildUI(filter_function, collapsible) {
             }
             last_cat = s.category;
         }
-        html += `<div class="col-sm-12 col-md-6 col-lg-4 inputcontainerparent${s.needs_core ? " hascorenote" : ""}">`;
+        html += `<div class="col-sm-12 col-md-6 col-lg-4 inputcontainerparent${s.needs_core || s.key == "customrooms" ? " hascorenote" : ""}">`;
         var preview = typeof previewHtml === "function" ? previewHtml(s.key) : "";
         html += `<div class="inputcontainer tooltip ${preview ? "" : "bottom"}" aria-label="${s.description.trim().replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;")}">`;
         html += `<label for='${s.key}'>${s.label}:</label>`;
@@ -465,11 +492,11 @@ function buildUI(filter_function, collapsible) {
                 html += `<option value='custom'>Custom...</option>`;
             }
             html += `</select>`;
-        } else if (s.key == 'superweaponitems') {
+        } else if (TICK_BOXES[s.key]) {
             html += `<input type='hidden' id='${s.key}' name='${s.key}'>`;
             html += `<div style='display:flex;flex-direction:column;align-items:flex-start;flex:1 1 100%'>`;
-            for (var w of SUPER_WEAPON_ITEMS) {
-                html += `<label style='display:flex;align-items:center;gap:6px;font-weight:normal;margin:2px 0;white-space:normal;text-align:left'><input type='checkbox' class='superweaponitem' data-letter='${w[0]}' style='margin:0'>${w[1]}</label>`;
+            for (var w of TICK_BOXES[s.key]) {
+                html += `<label style='display:flex;align-items:center;gap:6px;font-weight:normal;margin:2px 0;white-space:normal;text-align:left'><input type='checkbox' class='tick-${s.key}' data-letter='${w[0]}' style='margin:0'>${w[1]}</label>`;
             }
             html += `</div>`;
         } else {
@@ -478,13 +505,15 @@ function buildUI(filter_function, collapsible) {
         html += `</div>`;
         if (s.needs_core)
             html += `<div class="corenote hidden" id="corenote-${s.key}">Needs the LoZR core for the full effect.</div>`;
+        if (s.key == "customrooms")
+            html += `<div class="corenote hidden" id="roomsnote"></div>`;
         html += preview;
         html += `</div>`;
     }
     html += `</div>`;
     ID("settings").innerHTML += html;
     loadSettingsString();
-    syncSuperWeaponBoxes();
+    syncTickBoxes();
     for(var s of options) {
         if (ID(s.key)) {
             ID(s.key).oninput = function() { updateSettingsString(); updateSettingsVisibility(); updateCoreNotes(); }
@@ -623,13 +652,22 @@ function getRomChecksum(array)
 
 async function startRomGeneration()
 {
+    var planned = activePlan();
+    if (planned && planned.refuse) {
+        alert("Your plan is not ready: it needs an item that you took out. Open it in the plando maker and place the item.");
+        return;
+    }
+    if (customRoomsOn() && !planned && !lozrPlan.rooms().length) {
+        alert("Custom rooms is on, but you have no rooms yet. Draw some in the plando maker: World, Your rooms.");
+        return;
+    }
     ID("generatingdialog").checked = true;
     startProgress();
     randomGenerationString();
     var args = ["--short", updateSettingsString()];
     var data = {"input.gbc": romArray, "args": args, "id": 0};
     var e = ID("spoilerformat");
-    if (e && e.value != 'none') {
+    if (e && e.value != 'none' && !(planned && planned.secret)) {
         args.push("--spoilerformat");
         args.push(e.value);
     }
@@ -646,7 +684,12 @@ async function startRomGeneration()
         if (plan.ok === false) args.push("--planforce");
         data['plan.txt'] = new TextEncoder().encode(lozrPlan.text(plan));
     }
-    if (ID("sharerow")) ID("sharerow").style.display = plan ? "none" : "flex";  // (a link has the settings and the seed, not the plan)
+    var mixed = customRoomsOn() && !plan;
+    if (mixed) {
+        args.push("--rooms", "/rooms.txt");
+        data["rooms.txt"] = new TextEncoder().encode(lozrPlan.rooms().join("\n"));
+    }
+    if (ID("sharerow")) ID("sharerow").style.display = plan || mixed ? "none" : "flex";  // (a link has the settings and the seed, not the plan or the rooms)
     e = ID("gfxmod")
     if (e.value == "custom" && ID('customgfxfile').value) {
         args.push("-s");
@@ -661,7 +704,7 @@ async function startRomGeneration()
 function activePlan()
 {
     var plan = typeof lozrPlan == "undefined" || !ID("planrow") ? null : lozrPlan.load();
-    return plan && plan.seed && lozrPlan.count(plan) ? plan : null;
+    return plan && plan.seed && lozrPlan.size(plan) ? plan : null;
 }
 
 // The settings that decide which places and items a seed has
@@ -685,8 +728,10 @@ function showPlan()
         lozrPlan.save(plan);
     }
     var n = lozrPlan.count(plan), text = document.createElement("span"), edit = document.createElement("a"), off = document.createElement("a");
-    text.textContent = "Your plan: " + n + " placed. " + (plan.made != worldSettings() ? "Your settings changed since, so open it again before you randomize. " :
-        plan.ok === false ? "It can't be won, but you can still make it. " : "");
+    var more = lozrPlan.choices(plan);
+    text.textContent = "Your plan: " + n + " placed" + (more ? ", " + more + " chosen" : "") + ". " + (plan.made != worldSettings() ? "Your settings changed since, so open it again before you randomize. " :
+        plan.refuse ? "It is not ready: it needs an item that you took out. " : plan.ok === false ? "It can't be won, but you can still make it. " : "");
+    if (plan.secret) text.textContent = "A secret plan is loaded. " + (plan.made != worldSettings() ? "It needs the settings it came with: load it again. " : "Randomize to make its seed. ");
     edit.textContent = "Open";
     edit.href = "plando.html";
     edit.onclick = ID("plandolink").onclick;
@@ -695,7 +740,20 @@ function showPlan()
     off.style.marginLeft = "14px";
     off.onclick = function (event) { event.preventDefault(); lozrPlan.save(null); showPlan(); };
     row.className = "col-sm-12 planrow";
-    row.append(text, edit, off);
+    if (plan.secret) row.append(text, off); else row.append(text, edit, off);
+}
+
+// "Load plan" on the main page: a secret one is used here, any other opens in the plando maker
+async function loadPlan(input)
+{
+    if (!input.files[0]) return;
+    var plan = lozrPlan.parse(await input.files[0].text());
+    input.value = "";
+    if (!plan.seed || !lozrPlan.size(plan)) return alert("That file has no plan in it.");
+    lozrPlan.save(plan);
+    if (!plan.secret) { location.href = "plando.html?settings=" + encodeURIComponent(plan.settings !== null ? plan.settings : generateSettingsString()); return; }
+    if (plan.settings !== null) location.hash = "#" + plan.settings.replace(/%/g, "%25");
+    location.reload();
 }
 
 // "Make the seed" on plando.html comes here

@@ -100,6 +100,11 @@ html.dark img.pixelart, html.dark canvas {
     height: auto;
     flex: 1 1 auto;
 }
+.inputcontainer > select {
+    min-width: 0;  /* (a long choice, on a phone) */
+    flex-shrink: 1;
+    text-overflow: ellipsis;
+}
 .corenote {
     font-size: 0.8em;
     padding: 2px 6px;

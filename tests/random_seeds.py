@@ -36,6 +36,7 @@ def settingsFor(number, args):
         "crossdoors": r.choice(["contained", "contained", "stairs"]) if crossed else "",
         "insane": r.choice(["", "rare", "common", "many", "random"]) if crossed else "",
         "dungeonfloors": r.choice(["", "2", "4"]) if crossed else "",
+        "vanilladungeons": r.choice(["", "", "random"]),
         "doorrando": r.random() < .5, "bosssouls": r.random() < .3, "keyrings": r.random() < .2,
         "dungeon_keys": r.choice(["", "", "keysanity", "removed"]), "nightmare_keys": r.choice(["", "", "keysanity", "removed"]),
         "dungeon_maps": r.choice(["", "keysanity"]),
@@ -46,6 +47,7 @@ def settingsFor(number, args):
         "freecamera": r.random() < .3, "bombcaves": r.random() < .3, "lostwoods": r.random() < .5, "rooster": r.random() < .6,
         "hpmode": r.choice(["default", "default", "5hit", "1", "low"]), "traps": r.choice(["", "", "many"]), "checksleft": r.random() < .5,
     }
+    settings["customrooms"] = random.Random("custom %d" % number).choice(["", "rare", "common", "many", "random"]) if crossed else ""
     if chain:
         settings.update(overworld="dungeonchain", entranceshuffle="none", randomstartlocation=False, dungeonshuffle=False,
                         dungeonchainlength=r.choice("345678"), goal=r.choice(["instruments", "bingo"]), potsanity="", enemysanity="", bushsanity="")
@@ -85,6 +87,8 @@ def problems(logic, filename, rom, settings):
 
     log = readBack(rom, settings)
     doors, made, read = patches.doors.readDoors(rom), checksOf(logic), checksOf(log.logic)
+    if settings.overworld == "dungeondive" and log.logic.world_setup.entrance_mapping != logic.world_setup.entrance_mapping:
+        bad.append("the dungeons' doors lead elsewhere in the ROM")
     if picks(doors) != picks(logic.world_setup.doors):
         bad.append("other doors in the ROM")
     if not settings.nothing:
@@ -109,6 +113,8 @@ def problems(logic, filename, rom, settings):
         bad += lockedDoors(rom, doors, settings)
     if doors and doors.links:
         bad += walkingProblems(made, doors, rom, settings)
+    if doors and settings.vanilladungeons == "random" and settings.overworld == "normal" and not 1 <= len(doors.kinds) <= 8:
+        bad.append("%d dungeons change" % len(doors.kinds))
     if settings.freecamera and settings.overworld == "normal" and not (doors and doors.links):
         bad += noCamera(rom)
     return bad
@@ -129,7 +135,8 @@ def lockedDoors(rom, doors, settings):
     from roomEditor import RoomEditor
     there = {(room, obj.type_id - OBJECTS[KEY]) for room in set(doors.rooms) for obj in RoomEditor(rom, room).objects
              if obj.type_id in range(OBJECTS[KEY], OBJECTS[KEY] + 4)}
-    nightmare = {place for place in nightmareSides(doors) if place[0] in doors.rooms}
+    drawn = {room: own.part() for room, own in rom.own_rooms.items() if own.drawing}  # (where a room is only a way in, it has a shutter)
+    nightmare = {(room, side) for room, side in nightmareSides(doors) if room in doors.rooms and not (room in drawn and "NSWE"[side] in drawn[room].only_in)}
     bad = ["the nightmare door in %03X is no door" % room for room, _ in sorted(nightmare - there)]
     if settings.dungeon_keys == "removed":
         bad += ["%03X still has a small key door" % room for room, _ in sorted(there - nightmare)]
@@ -140,8 +147,11 @@ def walkingProblems(checks, doors, rom, settings):
     import tiles
     from places import TOWER_AFTER
     bad, graph = [], tiles.Graph(rom, doors, careful=settings.logic in ("", "casual"))
-    dungeons = tuple(doors.links)
+    dungeons = doors.crossed
     everywhere = graph.roomsOf(graph.flood(dungeons, lambda need: True))
+    whole = {room: (own.id & 0xFF, own.number) for room, own in rom.own_rooms.items() if own.drawing}  # (tiles.py only looks at the exits of a big room)
+    there = {whole[room] for room in everywhere if room in whole}
+    everywhere |= {room for room in whole if whole[room] in there}
     missing = set(graph.rooms.at) - everywhere - tiles.BOSS_VIEWS
     if missing:
         bad.append("no way into %s" % " ".join("%03X" % room for room in sorted(missing)))
