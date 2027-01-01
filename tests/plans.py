@@ -94,7 +94,14 @@ def puzzles(r, tiles, free):
     for _ in range(0 if roomdraw.TWIN in tiles else r.choice((0, 1, 2))):
         tiles[take()] = roomdraw.ICE_BLOCK
     for tile in roomdraw.WARPS[:r.choice((0, 1, 1, 2, 3))]:
-        tiles[take()] = tiles[take()] = tile
+        for _ in range(2):  # (or between two squares)
+            cell, side = take(), r.choice((None, None, 0, 2))
+            other = cell + {None: 0, 0: 1, 2: 10}[side]
+            if side is None or other not in free:
+                tiles[cell] = tile
+            else:
+                free.remove(other)
+                tiles[cell], tiles[other] = roomdraw.WARP_HALVES[tile][side:side + 2]
 
 
 def rails(r, tiles, free):

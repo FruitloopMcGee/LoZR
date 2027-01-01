@@ -28,7 +28,7 @@ COLORS = {
     (BLACK_TILE, 0x1C): ((3, 3, 4), (9, 9, 11), (24, 0, 3)),    # a rupoor
 }
 # What moves in rooms that players drew (patches/roompieces.py Draw): an ice block, the mirror statue. (Last: a core up to v0.29 has colors for 12)
-MOVERS = {(pieceart.pool().sprites["ice block"], 0x1B): pieceart.ICE_SPRITE_COLORS, **{(pieceart.pool().sprites["twin"] + n, 0x18): pieceart.TWIN_COLORS for n in (0, 2)}}
+MOVERS = {(pieceart.pool().sprites["ice block"], 0x1B): pieceart.ICE_SPRITE_COLORS, **{(slot, 0x18): pieceart.TWIN_COLORS for slot in pieceart.STATUE_SLOTS}}
 # the color numbers of a tile's left half, right half and outline
 PARTS = {RUPEE_TILE: (2, 3, 1), BLACK_TILE: (3, 1, 2), GAME_TILE: (1, 2, 3), PALE_TILE: (3, 2, 1)}
 # "+20" over Link's head (patches/pickups.py): brighter than his green

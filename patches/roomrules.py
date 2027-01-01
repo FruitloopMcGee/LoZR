@@ -1825,14 +1825,12 @@ Handles:
 
 ; ---- Switches for the sword
 Switches:
-#IF SOMARIA
-    ld   a, [N_HIT]             ; (or a shot of the cane's block)
+    ld   a, [N_HIT]             ; (or a shot of the cane's block, or the statue: patches/roompieces.py)
     and  a
     jr   z, .sword
     dec  a
     jr   .hit
 .sword:
-#ENDIF
     ld   a, [$C137]             ; wSwordAnimationState
     and  a
     ret  z
@@ -1855,10 +1853,8 @@ Switches:
     ld   a, [hl]
     cp   SWITCH
     ret  nz
-#IF SOMARIA
     xor  a
     ld   [N_HIT], a
-#ENDIF
     ld   d, $0D                 ; X
     call Mark
     ld   a, $0E
@@ -5257,8 +5253,15 @@ def drawnLists(rom):
         info = RoomInfo(rom, ownrooms.SLOTS[2 if map_nr >= 6 else 1][0], map_nr, False)
         start = info.attribute_addr & 0x3FFF
         ours = bytearray(rom.banks[info.attribute_bank][start:start + 0x400])
-        for number, (_, like, solid) in pieceart.EXTRA.items():
+        for number, (look, like, solid) in pieceart.EXTRA.items():
             solids[number] = solid
+            if look == "half":  # (the rest is floor)
+                (color, side), floor = like, roomdraw.FLOOR
+                for n in range(4):
+                    tiles[number * 4 + n], ours[number * 4 + n] = tiles[floor * 4 + n], ours[floor * 4 + n]
+                for n, quarter in pieceart.half(side):
+                    tiles[number * 4 + n], ours[number * 4 + n] = tiles[color * 4 + quarter], ours[color * 4 + quarter]
+                continue
             if number not in pool.objects:  # (as that one)
                 tiles[number * 4:number * 4 + 4] = tiles[like * 4:like * 4 + 4]
                 ours[number * 4:number * 4 + 4] = ours[like * 4:like * 4 + 4]

@@ -35,10 +35,19 @@ ICE_BLOCK_ART = """
 WARP_ART = """
     33333333 32222222 32111111 32110000 32100333 32103322 32103221 32103210
 """
-# The statue is Link's own sprite (also one that the player picked) in stone. Where its two halves are (bank $2C), as he looks down, up, to the left
-LINK_TILES, TWIN_LOOKS = (0x2C, 0x1800), ((0x00, 0x02), (0x04, 0x06), (0x08, 0x0A))
+# The statue is Link's own sprite (also one that the player picked) in stone, with his sword. In bank $2C: his tiles, the sword's. In bank $20: which tiles he has
+# in each state. Then the states: as he stands, its sprites turned or not (for its legs), and three as he strikes: where he is then, and the sprites of the sword:
+# x, y, the tile, how it is turned. To the right it is as to the left, but turned
+LINK_TILES, SWORD_TILES, LINK_STATES = (0x2C, 0x1800), (0x2C, 0x0000), (0x20, 0x1319)
+STAND = {"down": ((0x00, 0), (0x00, 1)), "up": ((0x04, 0), (0x04, 1)), "left": ((0x06, 0), (0x07, 0))}
+STRIKE = {"down": ((0x12, 0, 0, ((-16, 0, 6, 0), (-8, 0, 8, 0))), (0x13, 0, 0, ((-13, 13, 10, FLIP_Y), (-5, 13, 12, FLIP_Y))), (0x0E, 0, 3, ((8, 19, 4, 0),))),
+          "up": ((0x14, 0, 0, ((16, -8, 8, FLIP_X), (24, -8, 6, FLIP_X))), (0x15, 0, 0, ((13, -13, 12, FLIP_X), (21, -13, 10, FLIP_X))), (0x0F, 0, -3, ((0, -19, 4, FLIP_Y),))),
+          "left": ((0x16, 0, 0, ((0, -16, 4, FLIP_Y),)), (0x17, 0, 0, ((-13, -13, 10, 0), (-5, -13, 12, 0))), (0x10, -3, 0, ((-19, 0, 6, 0), (-11, 0, 8, 0))))}
+STATUE_SLOTS = (0xF2, 0xF4, 0xF0, 0xFE)          # its two halves, the sword (nothing else has these while it strikes, but the shot of the Ice Rod)
 # {object: (what it looks like, the object with the same colors, how solid it is)}. These numbers are only free in rooms that players drew (patches/roomrules.py drawnLists)
-EXTRA = {roomdraw.ICE_BLOCK: ("ice", 0xA7, 0x01), **{number: ("warp", (0xAA, 0xA7, 0x0D)[n], 0x00) for n, number in enumerate(roomdraw.WARPS)}, roomdraw.TWIN: ("floor", roomdraw.FLOOR, 0x01)}
+EXTRA = {roomdraw.ICE_BLOCK: ("ice", 0xA7, 0x01), **{number: ("warp", (0xAA, 0xA7, 0x0D)[n], 0x00) for n, number in enumerate(roomdraw.WARPS)}, roomdraw.TWIN: ("floor", roomdraw.FLOOR, 0x00),
+         **{number: ("half", (color, n), 0x00) for color, halves in roomdraw.WARP_HALVES.items() for n, number in enumerate(halves)}}
+
 # Their own colors, with the LoZR core: 0-3 as tiles, 1-3 as sprites
 ICE_BLOCK_COLORS = (31, 31, 31), (21, 28, 31), (12, 21, 30), (4, 8, 20)
 ICE_SPRITE_COLORS = (4, 8, 20), (12, 21, 30), (23, 29, 31)
@@ -179,24 +188,49 @@ def _bytes(rows):
     return b"".join(bytes((sum((int(color) & 1) << 7 - x for x, color in enumerate(row)), sum((int(color) >> 1) << 7 - x for x, color in enumerate(row)))) for row in rows)
 
 
+def half(side):
+    """[(quarter of the square, quarter of the warp tile there)], if that is between this square and the one to the right, left, below, above (0-3)"""
+    return (((1, 0), (3, 2)), ((0, 1), (2, 3)), ((2, 0), (3, 1)), ((0, 2), (1, 3)))[side]
+
+
 def ownPicture(rom, number):
     """For the room builder: 16 rows of 16 colors (None: what is below)"""
     if number == roomdraw.ICE_BLOCK:
         return [[ICE_BLOCK_COLORS[int(color)] for color in row] for row in _halves(ICE_BLOCK_ART.replace(".", "3"))]
+    for color, halves in roomdraw.WARP_HALVES.items():
+        if number in halves:
+            whole, n = ownPicture(rom, color), halves.index(number)
+            dx, dy = ((8, 0), (-8, 0), (0, 8), (0, -8))[n]
+            return [[whole[y - dy][x - dx] if 0 <= y - dy < 16 and 0 <= x - dx < 16 else None for x in range(16)] for y in range(16)]
     if number in roomdraw.WARPS:
         half = _halves(WARP_ART)
         return [[WARP_COLORS[number][int(color)] for color in row] for row in half + half[::-1]]
     if number == roomdraw.TWIN:
-        data = twinTiles(rom, 0)
+        data = statueLook(rom, 3, 0)[1]
         half = lambda at, row: [data[at + row * 2] >> bit & 1 | (data[at + row * 2 + 1] >> bit & 1) << 1 for bit in range(7, -1, -1)]
         return [[TWIN_COLORS[color - 1] if color else None for color in half(0, row) + half(32, row)] for row in range(16)]
     return []
 
 
-def twinTiles(rom, look):
-    """The statue's 4 tiles, as it looks down, up or to the left (0-2)"""
-    bank, at = LINK_TILES
-    return b"".join(bytes(rom.banks[bank][at + tile * 16:at + tile * 16 + 32]) for tile in TWIN_LOOKS[look])
+def statueLook(rom, way, pose):
+    """The statue that looks to the right, left, up, down (0-3). pose: 0, 1: its legs, 2-4: it strikes -> (its 4 sprites: y, x, tile, attributes;
+    the tiles of its body, left and right; those of its sword)"""
+    name, right = ("left", "left", "up", "down")[way], way == 0
+    (bank, at), (sword_bank, sword_at), (state_bank, states) = LINK_TILES, SWORD_TILES, LINK_STATES
+    state, *there = STAND[name][pose] if pose < 2 else STRIKE[name][pose - 2]
+    dx, dy, sword = there if pose >= 2 else (0, 0, ())
+    turned = pose < 2 and there[0]
+    halves = rom.banks[state_bank][states + state * 2:states + state * 2 + 2]
+    body = b"".join(bytes(rom.banks[bank][at + tile * 16:at + tile * 16 + 32]) for tile in halves)
+    sprites = [(dx, dy, STATUE_SLOTS[0], 0), (dx + 8, dy, STATUE_SLOTS[1], 0)]
+    if turned:
+        sprites = [(8 - x, y, slot, FLIP_X) for x, y, slot, _ in sprites]
+    sprites += [(x, y, slot, flip) for (x, y, _, flip), slot in zip(sword, STATUE_SLOTS[2:])]
+    if right:
+        sprites = [(8 - x, y, slot, flip ^ FLIP_X) for x, y, slot, flip in sprites]
+    data = b"".join(bytes((y & 0xFF, x & 0xFF, slot, 0x18 | flip)) for x, y, slot, flip in sprites)
+    tiles = [bytes(rom.banks[sword_bank][sword_at + tile * 16:sword_at + tile * 16 + 32]) for _, _, tile, _ in sword]
+    return data + bytes((0, 0, 0xFF, 0)) * (4 - len(sprites)), body, tiles
 
 
 class Pool:

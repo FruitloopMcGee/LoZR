@@ -5,8 +5,8 @@ Light: every other frame Light goes from each lamp from square to square, and on
 So the light runs through the room. A beam is an object of its own, on the floor or over a pit.
 Carts: Link pushes against one, hops in and rides along the rails to the next station. If they lead nowhere he comes back. While he rides, the
 cart is a picture of patches/roomrules.py's drawer (Gems).
-Ice blocks slide to the next thing in their way, warp tiles take Link and blocks to the other one of their color, and the statue goes a square the other
-way for each that Link goes (Ice, Warps, Twin). What moves is a picture of the same drawer (Draw).
+Ice blocks slide to the next thing in their way, warp tiles take Link and blocks to the other one of their color, and the statue does what Link
+does, the other way round: it walks, strikes and shoots (Ice, Warps, Twin, Fights). What moves is a picture of the same drawer (Draw).
 
 The LoZR core takes the pictures from here (its command 20): the video memory has no space for them. Any other core: LoadArt puts them where the
 trade items' sprites are (patches/bank3f.py), which look wrong then.
@@ -21,9 +21,11 @@ from patches import banks, pieceart
 from patches import ownrooms as ownrooms_
 
 BANK = banks.ROOM_PIECES
-CODE, TILES, KIND, PASS, ENDS, SOLIDS, BALLS, SETS, BALL_LISTS = 0x4000, 0x5C00, 0x6000, 0x6100, 0x6200, 0x6300, 0x6400, 0x6800, 0x5000  # the code, each object's 4 tiles, which kind it is,
+CODE, TILES, KIND, PASS, ENDS, SOLIDS, BALLS, SETS, BALL_LISTS = 0x4000, 0x5C00, 0x6000, 0x6100, 0x6200, 0x6300, 0x6400, 0x6800, 0x5400  # the code, each object's 4 tiles, which kind it is,
 # does light go on there, where rails lead, how solid it is, the balls' lists, all pictures for each dungeon (its floor is behind the light)
 SET_SIZE = 0x300
+LOOKS, STATUE_SETS, WARP_LISTS, WARP_LISTS_TO = 0x6400, 0x4100, 0x5000, 0x8000  # where BALLS has nothing (only drawn rooms have any): the statue's sprites. In bank
+# ROOM_STATUE: its pictures, and for each drawn room the address of its V_WARPS
 STATE = 0xBFD8                                  # save memory, behind patches/roomrules.py STATE
 MORE = 0xB940                                   # ... and more of it: free from $B930 to $B9FF
 SWITCH, SWITCH_STUB, SWITCH_STUB_2 = 0x3905, 0x004B, 0x0166  # bank 0: SwitchToObjectsTilemapBank; free: 5 bytes between the interrupts, 9 that
@@ -67,26 +69,36 @@ V_WAY       := V_ICE + 2        ; (0-3)
 V_X         := V_ICE + 3        ; where its picture is, as hLinkPositionX, Y
 V_Y         := V_ICE + 4
 V_PUSH      := V_ICE + 5        ; how long Link pushes against one
-V_TAKEN     := V_ICE + 6        ; a bit for each warp tile: this block went through there already (or the one on the other end)
+V_TAKEN     := V_ICE + 6        ; a bit for each color of warp tiles: this block went through already
 V_WARPED    := V_ICE + 7        ; the cell of the one that Link came out of, + 1: he has to step off it first
-V_LAST      := V_ICE + 8        ; the cell Link was on, for the statue ($FF: not known)
-V_TWIN      := V_ICE + 9        ; the statue's ($FF: there is none)
-V_STEPS     := V_ICE + 10       ; how many pixels it still has to go, which way, where its picture is
-V_TWAY      := V_ICE + 11
-V_TX        := V_ICE + 12
-V_TY        := V_ICE + 13
-V_MANY      := V_ICE + 14       ; how many steps it still has to make, and these (ways)
-V_QUEUE     := V_ICE + 15
-QUEUE_SIZE  := $08
-V_STAYS     := V_ICE + 23       ; a bit for each warp tile: what is on it came out there, and stays
-V_WARPS     := V_ICE + 24       ; the cells of the warp tiles, always two that belong together ($FF: none)
+V_TWIN      := V_ICE + 8        ; the cell of the statue's middle ($FF: there is none)
+V_TWAY      := V_ICE + 9        ; which way it looks (0-3)
+V_TX        := V_ICE + 10       ; where its picture is
+V_TY        := V_ICE + 11
+V_LX        := V_ICE + 12       ; where Link was
+V_LY        := V_ICE + 13
+V_AWAKE     := V_ICE + 14       ; a bit for across, one for up and down: it copies him this way (once he was in the middle of a cell, so both are in theirs)
+V_STEP      := V_ICE + 15       ; how far it went (for its legs)
+V_REST      := V_ICE + 16       ; (two) how long Link has not moved this way
+V_HIT       := V_ICE + 18       ; a cell + 1 that the statue hit in the last frame
+V_SWUNG     := V_ICE + 19       ; not 0: this blow of its sword hit something already
+V_ARROW     := V_ICE + 20       ; the slot of its arrow + 1, 0: none
+P_AT        := V_ICE + 21       ; (two) only within Draw
 V_UNDER     := V_ICE + 32       ; 8 times: the cell of an ice block or the statue ($FF: none), and what is under it
+V_WARPS     := V_ICE + 48       ; up to 12 cells with warp tiles. WARP_SIZE bytes each: the cell ($FF: no more), where that leads, its object, its color (bit 0-2; 4, 5: it goes on across, up or down),
+                                ; the other cell if this one is between two (else the same), the middle as hLinkPositionX, Y, not 0: what is on it stays
+WARP_SIZE   := $08
+LOOKS       := $%(looks)04X     ; for each way the statue can look (0-3) 5 times 4 sprites: two with its legs, three with its sword. Then where the pictures for each are
+LOOKS_AT    := LOOKS + 336
+STATUE_BANK := $%(statue_bank)02X
+SWITCH      := $%(ball_hit)02X
+R_ON        := $BF00            ; patches/roomrules.py
+R_FLAGS     := $BF01
 ICE_BLOCK   := $%(ice_block)02X
-WARP        := $%(warp)02X      ; (3 of them)
 TWIN        := $%(twin)02X
 SETS        := $%(sets)04X     ; the pictures
 SET_SIZE    := $%(set_size)04X
-BALLS       := $%(balls)04X     ; for each room of our own the address of its warp tiles (6 bytes), then its balls: the cell, how many turn, these. $FF: no more
+BALLS       := $%(balls)04X     ; for each room of our own the address of its balls: the cell, how many turn, these. $FF: no more
 BALL        := $%(ball)02X
 BALL_HIT    := $%(ball_hit)02X
 LIT         := $CC80            ; only within Light: for each cell 1: light across, 2: up and down, 4: a stone in the light
@@ -972,40 +984,33 @@ Cart:
 ; ---- Ice blocks, warp tiles, the statue
 LoadMore:
     ld   hl, V_ICE
-    ld   b, $18
+    ld   b, $20
     xor  a
 .clear:
     ld   [hl+], a
     dec  b
     jr   nz, .clear
-    ld   b, $18
+    ld   b, $10
     dec  a
 .none:
     ld   [hl+], a
     dec  b
     jr   nz, .none
-    ld   [V_LAST], a
     ld   [V_TWIN], a
-    ld   [V_STAYS], a           ; (what is on one already stays there)
-    ld   a, [B_LIST + 1]        ; its warp tiles come before its balls
-    and  a
-    jr   z, .noWarps
-    ld   h, a
-    ld   a, [B_LIST]
-    ld   l, a
-    ld   de, V_WARPS
-    ld   b, $06
-.warp:
-    ld   a, [hl+]
-    ld   [de], a
-    inc  e
-    dec  b
-    jr   nz, .warp
-    ld   a, l
-    ld   [B_LIST], a
-    ld   a, h
-    ld   [B_LIST + 1], a
-.noWarps:
+    ld   [V_WARPS], a
+    ld   a, [$DE04]             ; its warp tiles are in another bank, with the code that gets them
+    push af
+    ld   hl, $DE01              ; Farcall
+    ld   a, STATUE_BANK
+    ld   [hl+], a
+    ld   a, $40
+    ld   [hl+], a
+    xor  a
+    ld   [hl+], a
+    ld   [hl], BANK_SELF
+    call $0BD7
+    pop  af
+    ld   [$DE04], a
     ld   hl, OBJECTS
 .cell:
     ld   a, [hl]
@@ -1027,6 +1032,10 @@ LoadMore:
     ld   [V_TX], a
     ld   a, c
     ld   [V_TY], a
+    ldh  a, [$FF98]
+    ld   [V_LX], a
+    ldh  a, [$FF99]
+    ld   [V_LY], a
     ret
 
 ; a: a cell -> b, c: where Link is if he stands there
@@ -1057,6 +1066,19 @@ Next:
 
 ; e: may be a cell -> carry: a block can go there, and Link is not there. a: what is there. Keeps e
 Free:
+    call Open
+    ret  nc
+    ld   c, a
+    call Here
+    cp   e
+    ld   a, c
+    scf
+    ret  nz
+    and  a
+    ret
+
+; The same, wherever Link is. Keeps b, d, e
+Open:
     call There
     ret  nc
     ld   c, a
@@ -1067,15 +1089,10 @@ Free:
     ret  z
     cp   c
     jr   nz, .other
-    call Here
-    cp   e
-    ld   a, c
     scf
-    ret  nz
-    and  a
     ret
 .free:
-    db   %(free)s, $%(pressed)02X, BEAM, BEAM + 1, BEAM + 2, WARP, WARP + 1, WARP + 2, 0
+    db   %(free)s, $%(pressed)02X, BEAM, BEAM + 1, BEAM + 2, %(warps)s, 0
 
 ; e: a cell -> a: what was under the block or the statue there, which goes now. Keeps e
 Lift:
@@ -1222,15 +1239,15 @@ Ice:
     ; it is in the middle of a cell: a warp tile?
     ld   a, [V_CELL]
     ld   e, a
-    call Other
+    call Leads
     jr   nc, .over
-    ld   hl, V_TAKEN
-    ld   a, [hl]
+    ld   a, [V_TAKEN]
     and  d
     jr   nz, .over
     call Here                   ; (not if he is in its way there)
     cp   e
     jr   z, .over
+    ld   hl, V_TAKEN
     ld   a, [hl]
     or   d
     ld   [hl], a
@@ -1290,166 +1307,239 @@ Sound:
     ldh  [$FFF3], a
     ret
 
-; e: a cell -> carry: a warp tile is there, and the one it leads to is free: e: that one, d: the bits of both. Else e stays
-Other:
+; ---- Warp tiles
+; e: a cell -> carry: a warp tile is there. hl: what V_WARPS says about it. Keeps b, c, d, e
+Warp:
     ld   hl, V_WARPS
-    ld   d, $03
-.one:
-    ld   a, [hl+]
+.next:
+    ld   a, [hl]
+    cp   $FF
+    ret  z
     cp   e
-    jr   z, .second
-    ld   a, [hl+]
-    cp   e
-    jr   z, .first
-    sla  d
-    sla  d
+    scf
+    ret  z
     ld   a, l
-    cp   LOW(V_WARPS) + 6
-    jr   nz, .one
-.no:
+    add  a, WARP_SIZE
+    ld   l, a
+    jr   .next
+
+; hl: one of V_WARPS -> carry: nothing is on it. e: its cell
+Bare:
+    ld   a, [hl+]
+    ld   e, a
+    inc  hl
+    ld   b, [hl]
+    call There
+    ret  nc
+    cp   b
+    scf
+    ret  z
     and  a
     ret
-.first:
-    dec  l
-    dec  l
-.second:                        ; hl: the cell of the other one
-    ld   b, e
-    ld   e, [hl]
-    push hl
-    call There
-    pop  hl
-    ld   c, a
-    ld   a, e
-    cp   $FF
-    jr   z, .back
-    ld   a, c
-    sub  WARP
-    cp   $03
-    ret  c
-.back:
-    ld   e, b
-    jr   .no
 
-; ---- Warp tiles
+; e: a cell -> carry: a warp tile is there, and nothing is on the one it leads to: e: that one, d: its color. Else e stays
+Leads:
+    call Warp
+    ret  nc
+    push de
+    inc  l
+    ld   a, [hl+]
+    ld   e, a
+    inc  l
+    ld   a, [hl]
+    and  $07
+    ld   d, a
+    call Warp
+    call c, Bare
+    pop  bc
+    ret  c
+    ld   e, c
+    ret
+
 Warps:
     ld   hl, V_WARPS
-    ld   bc, $0100              ; b: its bit, c: which one
 .tile:
     ld   a, [hl]
     cp   $FF
-    jr   z, .next
-    ld   e, a
+    jp   z, .link
     push hl
-    push bc
+    call Bare
+    pop  hl
+    jr   nc, .full
+    ld   a, l
+    add  a, $07
+    ld   e, a
+    ld   d, h
+    xor  a
+    ld   [de], a
+.next:
+    ld   a, l
+    add  a, WARP_SIZE
+    ld   l, a
+    jr   .tile
+.full:                          ; a: what is on it
+    push hl
     call There
-    pop  bc
-    cp   FLOOR
+    cp   FLOOR                  ; a block was pushed off it: the game leaves floor
     jr   z, .bare
     cp   PUSH_BLOCK
     jr   z, .block
     cp   BLOCK
     jr   z, .block
-    sub  WARP
-    cp   $03
-    jr   nc, .same
-    ld   hl, V_STAYS            ; nothing is on it
-    ld   a, b
-    cpl
-    and  [hl]
-    ld   [hl], a
 .same:
     pop  hl
-.next:
-    inc  hl
-    sla  b
-    inc  c
-    ld   a, c
-    cp   $06
-    jr   nz, .tile
-    jp   .link
-.bare:                          ; a block was pushed off it: the game leaves floor
+    jr   .next
+.bare:
     pop  hl
-    ld   a, c
-    srl  a
-    add  a, WARP
-    jp   Put
-.block:
-    ld   a, [V_STAYS]
-    and  b
-    jr   nz, .same
-    push bc
-    call IsDie
-    pop  bc
-    jr   c, .same
-    ld   hl, V_STAYS
+    inc  l
+    inc  l
     ld   a, [hl]
-    or   b
-    ld   [hl], a
-    push bc
-    call Other                  ; e: where it gets to, d: the bits of both
-    jr   nc, .stays
+    jp   Put
+.block:                         ; it goes through as it gets there, or stays
+    pop  hl
+    push hl
+    ld   a, l
+    add  a, $07
+    ld   l, a
+    ld   a, [hl]
+    and  a
+    jr   nz, .same
+    ld   [hl], $01
+    push de
+    call IsDie
+    pop  de
+    jr   c, .same
+    call Leads
+    jr   nc, .same
     call Here
     cp   e
-    jr   z, .stays
-    ld   hl, V_STAYS
-    ld   a, [hl]
-    or   d
-    ld   [hl], a
+    jr   z, .same
+    call Warp
+    ld   a, l
+    add  a, $07
+    ld   l, a
+    ld   [hl], $01
     ld   a, PUSH_BLOCK
     call Put
     call Sound
-    pop  bc
     pop  hl
-    ld   e, [hl]
-    ld   a, c
-    srl  a
-    add  a, WARP
+    ld   a, [hl+]
+    ld   e, a
+    inc  l
+    ld   a, [hl]
     jp   Put
-.stays:
-    pop  bc
-    jr   .same
 .link:
     call Stands
     ret  nc
     call Here
     ld   e, a
-    ld   hl, V_WARPED
-    inc  a
-    cp   [hl]
-    ret  z                      ; (he came out here)
-    ld   [hl], $00
-    ldh  a, [$FF98]             ; well on it?
-    sub  $04
-    and  $0F
-    cp   $09
-    ret  nc
-    ldh  a, [$FF99]
+    call Warp
+    jr   c, .on
+    xor  a
+    ld   [V_WARPED], a
+    ret
+.on:
+    push hl
+    ld   a, l
     add  a, $04
-    and  $0F
-    cp   $09
-    ret  nc
-    call Other
-    ret  nc
-    ld   a, e
+    ld   l, a
+    ld   a, [V_WARPED]          ; did he come out here?
+    dec  a
+    cp   e
+    jr   z, .stays
+    cp   [hl]
+    jr   z, .stays
+    xor  a
+    ld   [V_WARPED], a
+    dec  l                      ; well on it? Between two squares it counts from the middle of each
+    ld   a, [hl]
+    ld   d, a
+    inc  l
+    inc  l
+    ldh  a, [$FF98]
+    sub  [hl]
+    inc  l
+    bit  4, d
+    call .on2
+    jr   nc, .stays
+    ldh  a, [$FF99]
+    sub  [hl]
+    bit  5, d
+    call .on2
+    jr   nc, .stays
+    pop  hl
+    push de
+    call Whole                  ; nothing on either of them
+    jr   nc, .not
+    inc  l
+    ld   e, [hl]
+    call Warp
+    jr   nc, .not
+    push hl
+    call Whole
+    pop  hl
+.not:
+    pop  de
+    jr   c, .through
+    ld   a, e                   ; (then he has to step off this one first, too)
     inc  a
     ld   [V_WARPED], a
-    push de
+    ret
+.through:
+    ld   a, [hl]
+    inc  a
+    ld   [V_WARPED], a
+    push hl
     call Cloud
-    pop  de
-    ld   a, e
-    ld   [V_LAST], a
-    call Place
-    ld   a, b
+    pop  hl
+    ld   a, l
+    add  a, $05
+    ld   l, a
+    ld   a, [hl+]
     ldh  [$FF98], a
     ldh  [$FF9F], a             ; hLinkFinalPositionX, Y: where a wall puts him back to
-    ld   a, c
+    ld   [V_LX], a
+    ld   a, [hl]
     ldh  [$FF99], a
     ldh  [$FFA0], a
+    ld   [V_LY], a
     xor  a
+    ld   [V_AWAKE], a
     ldh  [$FF9A], a
     ldh  [$FF9B], a
     call Cloud
     jp   Sound
+.stays:
+    pop  hl
+    ret
+.on2:                           ; a: how far he is from its middle, nz: that much further is fine, too -> carry: near enough
+    jr   z, .narrow
+    bit  7, a
+    jr   z, .right
+    add  a, $04
+    jr   .narrow
+.right:
+    sub  $04
+.narrow:
+    add  a, $05
+    cp   $0B
+    ret
+
+; hl: one of V_WARPS -> carry: nothing is on it, nor on its other half. Keeps hl
+Whole:
+    push hl
+    call Bare
+    pop  hl
+    ret  nc
+    push hl
+    ld   a, l
+    add  a, $04
+    ld   l, a
+    ld   e, [hl]
+    call Warp
+    call c, Bare
+    pop  hl
+    ret
 
 Cloud:
     ldh  a, [$FF98]
@@ -1476,153 +1566,614 @@ IsDie:
     and  a
     ret
 
-; ---- The statue goes the other way than Link, a cell for each that he goes
+; ---- The statue copies Link the other way round, as the game's Mimics do. Where he is in his cell, it is in its own, but mirrored: so he can lead it
+; from cell to cell. What is in its way changes how far apart they are, and then it catches up (V_REST)
 Twin:
     ld   a, [V_TWIN]
     cp   $FF
     ret  z
-    call Here
-    ld   e, a
-    ld   b, a                   ; (not while he is in a door)
+    ldh  a, [$FF9E]             ; hLinkDirection
+    xor  $01
+    ld   [V_TWAY], a
+    call Fights
+    call Here                   ; (not while he is in a door)
+    ld   b, a
     and  $0F
-    jr   z, .door
+    jr   z, .far
     cp   $09
-    jr   z, .door
+    jr   nc, .far
     ld   a, b
     and  $F0
-    jr   z, .door
+    jr   z, .far
     cp   $70
-    jr   c, .inside
-.door:
-    ld   e, $FF
-.inside:
-    ld   a, [V_LAST]
-    cp   e
-    jr   z, .walks
+    jr   nc, .far
+    ld   b, $00                 ; he jumped to another place?
+    call Way
+    ld   b, $01
+    call nc, Way
+    jr   nc, .near
+.far:
+    ldh  a, [$FF98]
+    ld   [V_LX], a
+    ldh  a, [$FF99]
+    ld   [V_LY], a
+    ret
+.near:
+    call Bump
+    ld   b, $00                 ; across
+    call .axis
+    ld   b, $01                 ; up and down
+.axis:
+    call Way
+    ld   d, a                   ; how far he went
+    ld   a, LOW(V_LX)
+    add  a, b
+    ld   l, a
+    ld   h, HIGH(V_LX)
+    ld   [hl], e
+    ld   a, b                   ; where he is in his cell: 0 is the middle
+    dec  a
+    ld   a, e
+    jr   z, .y
+    add  a, $08
+.y:
+    and  $0F
+    ld   e, a
+    ld   a, b
+    inc  a                      ; (its bit)
+    ld   c, a
+    ld   hl, V_AWAKE
+    and  [hl]
+    jr   nz, .awake
+    ld   a, e
+    inc  a
+    and  $0F
+    cp   $03
+    ret  nc
+    ld   a, c
+    or   [hl]
+    ld   [hl], a
+    ret
+.awake:
+    ld   a, d
+    and  a
+    jr   z, .rests
+    call .rest
+    ld   [hl], $00
+    ld   c, $FF                 ; he goes right or down: it goes left or up
+    bit  7, d
+    jr   z, .moves
+    ld   c, $01
+    xor  a
+    sub  d
+    ld   d, a
+.moves:
+    push bc
+    push de
+    call Move
+    pop  de
+    pop  bc
+    ret  nc                     ; (something is in its way)
+    dec  d
+    jr   nz, .moves
+    jr   .catches
+.rests:
+    call .rest
+    ld   a, [hl]
+    cp   $08
+    jr   nc, .catches
+    inc  [hl]
+    ret
+.catches:                       ; is it where he is in his?
+    ld   a, [P_COUNT]
+    rra
+    ret  c
+    push de
+    call Mine
+    pop  de
+    add  a, e
+    and  $0F
+    ret  z
+    cp   $08
+    ret  z
+    ld   c, $01
+    jr   nc, .catch
+    ld   c, $FF
+.catch:
+    jp   Move
+.rest:
+    ld   a, LOW(V_REST)
+    add  a, b
+    ld   l, a
+    ld   h, HIGH(V_REST)
+    ret
+
+; It has a sword and a bow. The button of Link's sword swings its sword, too. With the other one it shoots, whatever Link has there
+Fights:
+    ld   hl, V_HIT              ; what it hit in the last frame: all know by now
+    ld   a, [N_HIT]
+    cp   [hl]
+    jr   nz, .others
+    xor  a
+    ld   [N_HIT], a
+.others:
+    ld   [hl], $00
+    call Stops
+    ld   a, [$C137]             ; wSwordAnimationState
+    cp   $03
+    jr   z, .swings
+    xor  a
+    ld   [V_SWUNG], a
+    jr   .bow
+.swings:
+    ld   a, [V_SWUNG]
+    and  a
+    jr   nz, .bow
+    inc  a
+    ld   [V_SWUNG], a
+    ld   a, [V_TX]
+    ld   d, a
+    ld   a, [V_TY]
+    ld   e, a
+    ld   a, [V_TWAY]
+    ld   b, $10
+    call .hits
+.bow:
+    ld   a, [V_ARROW]
+    and  a
+    jp   z, .ready
+    dec  a
+    ld   c, a
+    ld   b, $00
+    ld   hl, $C280              ; wEntitiesStatusTable, and the types, places, directions
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jp   z, .gone
+    ld   hl, $C3A0
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jp   nz, .gone
+    ld   hl, $C380
+    add  hl, bc
+    ld   a, [hl]
+    and  $03
+    ld   e, a
+    ld   hl, $C240              ; does it still go that way? (It bounces off walls: then it hits nothing any more)
+    cp   $02
+    jr   c, .across
+    ld   hl, $C250
+.across:
+    add  hl, bc
+    dec  a                      ; (left and up: below 0)
+    cp   $02
+    ld   a, [hl]
+    jr   c, .back
+    dec  a
+    cpl
+.back:
+    bit  7, a
+    jp   z, .gone
+    ld   hl, $C200
+    add  hl, bc
+    ld   d, [hl]
+    ld   a, e
+    ld   hl, $C210
+    add  hl, bc
+    ld   e, [hl]
+    push af
+    push de
+    ld   b, $00
+    call .hits
+    pop  de
+    pop  af
+    ld   b, $0A
+.hits:                          ; d, e: a place, a: which way, b: how far on: what is there is hit
+    and  a
+    jr   z, .right
+    dec  a
+    jr   z, .left
+    dec  a
+    ld   a, e
+    jr   z, .up
+    add  a, b
+    ld   e, a
+    jr   .there
+.up:
+    sub  b
+    ld   e, a
+    jr   .there
+.right:
+    ld   a, d
+    add  a, b
+    ld   d, a
+    jr   .there
+.left:
+    ld   a, d
+    sub  b
+    ld   d, a
+.there:
+    ld   a, d
+    swap a
+    and  $0F
     ld   d, a
     ld   a, e
-    ld   [V_LAST], a
-    cp   $FF
-    jr   z, .walks
-    ld   a, d
-    cp   $FF
-    jr   z, .walks
-    ; d: where he was, e: where he is: one further, at most, across and up or down
+    sub  $08
+    and  $F0
+    or   d
+    ld   e, a
+    call There
+    ret  nc
+    cp   SWITCH
+    ret  nz
     ld   a, e
-    and  $0F
-    ld   b, a
-    ld   a, d
-    and  $0F
-    sub  b                      ; 1: he went left, the statue goes right
-    ld   b, a
-    ld   a, e
-    swap a
-    and  $0F
-    ld   c, a
-    ld   a, d
-    swap a
-    and  $0F
-    sub  c                      ; 1: he went up, it goes down
-    ld   c, a
-    ld   a, b
     inc  a
-    cp   $03
-    jr   nc, .walks
-    ld   a, c
-    inc  a
-    cp   $03
-    jr   nc, .walks
-    ld   a, b
-    and  a
-    jr   z, .updown
-    dec  a                      ; (1: right, $FF: left)
-    jr   z, .right
-    ld   a, $01
-.right:
-    push bc
-    call .queue
-    pop  bc
-.updown:
-    ld   a, c
-    and  a
-    jr   z, .walks
-    dec  a
-    ld   a, $03
-    jr   z, .down
-    dec  a
-.down:
-    call .queue
-.walks:
-    ld   a, [V_STEPS]
-    and  a
-    jr   z, .stands
-    ld   a, [V_TWAY]
-    ld   hl, V_TX
-    call Glide
-    ld   hl, V_STEPS
-    dec  [hl]
-    dec  [hl]
+    ld   [V_HIT], a
+    ld   [N_HIT], a
     ret
-.stands:
-    ld   hl, V_MANY
-    ld   a, [hl]
+.gone:
+    xor  a
+    ld   [V_ARROW], a
+.ready:
+    call Stands                 ; (not as he jumps, falls, or comes in)
+    ret  nc
+    ld   a, [$C19F]             ; wDialogState, wItemUsageContext and so on: the game only reads the buttons when it goes on
     and  a
-    ret  z
-    dec  [hl]
-    ld   hl, V_QUEUE            ; the first one, and the others move up
-    ld   d, [hl]
-    ld   b, QUEUE_SIZE - 1
-.up:
-    inc  hl
+    ret  nz
+    ldh  a, [$FFCC]             ; hJoypadState: $10: A, $20: B
+    ld   b, a
+    ld   hl, $DB01              ; wInventoryItems: on A, before it that on B
+    bit  4, b
+    jr   z, .notA
     ld   a, [hl]
+    dec  a                      ; (1: the sword)
+    jr   nz, .shoots
+.notA:
+    bit  5, b
+    ret  z
     dec  hl
-    ld   [hl+], a
-    dec  b
-    jr   nz, .up
+    ld   a, [hl]
+    dec  a
+    ret  z
+.shoots:
+    ldh  a, [$FF98]             ; the game puts it where Link is: so he is there for a moment
+    push af
+    ldh  a, [$FF99]
+    push af
+    ldh  a, [$FF9E]
+    push af
+    ld   a, [$C19B]
+    push af
+    ld   a, [$DBAF]             ; wCurrentBank: the game's routines come back to it
+    push af
+    ld   a, BANK_SELF
+    ld   [$DBAF], a
+    ld   a, [V_TX]
+    ldh  [$FF98], a
+    ld   a, [V_TY]
+    ldh  [$FF99], a
+    ld   a, [V_TWAY]
+    ldh  [$FF9E], a
+    xor  a                      ; ENTITY_ARROW
+    call $142F                  ; SpawnPlayerProjectile
+    jr   c, .full
+    ld   a, e
+    inc  a
+    push af
+    ldh  a, [$FF9E]
+    ld   c, a
+    ld   b, $00
+    call $141A                  ; (its speed)
+    call $27D0
+    pop  af
+    ld   [V_ARROW], a
+    ld   a, $0A                 ; NOISE_SFX_WHOOSH
+    ldh  [$FFF4], a
+.full:
+    pop  af
+    ld   [$DBAF], a
+    pop  af
+    ld   [$C19B], a
+    pop  af
+    ldh  [$FF9E], a
+    pop  af
+    ldh  [$FF99], a
+    pop  af
+    ldh  [$FF98], a
+    ret
+
+; What enemies shoot breaks on it
+Stops:
+    ld   bc, $000F
+.entity:
+    ld   hl, $C280
+    add  hl, bc
+    ld   a, [hl]
+    cp   $05
+    jr   nz, .next
+    ld   hl, $C3A0
+    add  hl, bc
+    ld   a, [hl]
+    ld   hl, .shots
+.shot:
+    cp   [hl]
+    jr   z, .is
+    inc  hl
+    bit  7, [hl]
+    jr   z, .shot
+.next:
+    dec  c
+    bit  7, c
+    jr   z, .entity
+    ret
+.is:
+    ld   hl, $C200
+    add  hl, bc
+    ld   d, [hl]
+    ld   hl, $C210
+    add  hl, bc
+    ld   e, [hl]
+    push bc
+    ld   a, [V_TX]
+    ld   b, a
+    ld   a, [V_TY]
+    ld   c, a
+    call Touch
+    pop  bc
+    jr   nc, .next
+    ld   hl, $C280
+    add  hl, bc
+    ld   [hl], b
+    ld   a, $07                 ; (as on a shield)
+    ldh  [$FFF2], a
+    jr   .next
+.shots:                         ; a rock, an arrow, a Wizrobe's and a Pairodd's shot, a Beamos' beam
+    db   $0A, $0C, $22, $58, $2B, $FF
+
+; -> a: which of LOOKS the statue has now. Keeps d, e
+Looks:
+    ld   a, [$C137]             ; its sword
+    dec  a
+    cp   $03
+    jr   nc, .walks
+    add  a, $02
+    jr   .pose
+.walks:
+    ld   a, [V_STEP]            ; its legs
+    swap a
+    rla
+    and  $01
+.pose:
+    ld   b, a
+    ld   a, [V_TWAY]
+    and  $03
+    ld   c, a
+    add  a, a
+    add  a, a
+    add  a, c
+    add  a, b
+    ret
+
+; b: 0: across, 1: up and down -> a: how far Link went since the last frame, e: where he is now. Carry: too far to walk. Keeps b
+Way:
+    ld   a, b
+    add  a, $98
+    ld   c, a
+    ldh  a, [c]
+    ld   e, a
+    ld   a, LOW(V_LX)
+    add  a, b
+    ld   l, a
+    ld   h, HIGH(V_LX)
+    ld   a, e
+    sub  [hl]
+    ld   d, a
+    add  a, $06
+    cp   $0D
+    ccf
     ld   a, d
-    ld   [V_TWAY], a
+    ret
+
+; b: as above -> a: where the statue is in its cell: 0 is the middle, up to 7, $F8-$FF before it. hl: V_TX or V_TY. Keeps b
+Mine:
+    ld   a, LOW(V_TX)
+    add  a, b
+    ld   l, a
+    ld   h, HIGH(V_TX)
+    ld   a, b
+    dec  a
+    ld   a, [hl]
+    jr   z, .y
+    sub  $08
+.y:
+    add  a, $08
+    and  $0F
+    sub  $08
+    ret
+
+; b: as above, c: 1 or $FF: a pixel that way -> carry: it went. Keeps b
+Move:
+    call Mine
+    ld   d, a
+    and  a
+    jr   z, .check
+    xor  c                      ; back to the middle of its cell: always
+    bit  7, a
+    jr   nz, .room
+.check:
+    push bc
+    ld   a, b                   ; the cell there
+    and  a
+    ld   a, c
+    jr   z, .across
+    swap a                      ; ($10 or $FF)
+    and  $F0
+.across:
+    ld   d, a
     ld   a, [V_TWIN]
+    add  a, d
     ld   e, a
     push de
-    ld   a, d
-    call Next
-    call Free
-    ld   a, e
+    call Open
     pop  de
+    pop  bc
     ret  nc
-    ld   d, a                   ; e: from here, d: to there. (Nothing is drawn: it is a sprite)
-    call There
-    cp   TWIN
+    push bc                     ; it is half in front of the one beside that, too?
     push de
-    call z, .leave
+    ld   a, b
+    xor  $01
+    ld   b, a
+    call Mine
     pop  de
-    ld   e, d
-    push de
-    call Cover
-    pop  de
+    ld   c, a
+    add  a, $04
+    cp   $09
+    jr   c, .straight
+    ld   a, b                   ; (b: the other way now)
+    and  a
+    ld   b, $01
+    jr   z, .side
+    ld   b, $10
+.side:
+    bit  7, c
+    jr   z, .plus
+    xor  a
+    sub  b
+    ld   b, a
+.plus:
     ld   a, e
-    ld   [V_TWIN], a
-    call There
-    ld   [hl], TWIN
-    ld   a, $10
-    ld   [V_STEPS], a
+    add  a, b
+    ld   e, a
+    call Open
+    jr   c, .straight
+    pop  bc
     ret
-.leave:
+.straight:
+    pop  bc
+.room:
+    ld   a, [V_TX]              ; is Link in its way?
+    ld   d, a
+    ld   a, [V_TY]
+    ld   e, a
+    push bc
+    call Touch.link
+    pop  bc
+    jr   c, .goes
+    ld   a, b
+    and  a
+    jr   nz, .down
+    ld   a, d
+    add  a, c
+    ld   d, a
+    jr   .there
+.down:
+    ld   a, e
+    add  a, c
+    ld   e, a
+.there:
+    push bc
+    call Touch.link
+    pop  bc
+    ccf
+    ret  nc
+.goes:
+    push bc
+    call Mine
+    pop  bc
+    ld   a, [hl]
+    add  a, c
+    ld   [hl], a
+    ld   hl, V_STEP
+    inc  [hl]
+    push bc
+    call Cell
+    pop  bc
+    scf
+    ret
+
+; The cell of its middle: that one counts for buttons
+Cell:
+    ld   a, [V_TX]
+    swap a
+    and  $0F
+    ld   d, a
+    ld   a, [V_TY]
+    sub  $08
+    and  $F0
+    or   d
+    ld   d, a
+    ld   a, [V_TWIN]
+    cp   d
+    ret  z
+    ld   e, a
+    push de
+    call There                  ; (nothing is drawn: it is a sprite)
+    cp   TWIN
+    jr   nz, .left
     call Lift
     ld   b, a
     call There
     ld   [hl], b
+.left:
+    pop  de
+    ld   e, d
+    ld   a, e
+    ld   [V_TWIN], a
+    call Cover
+    call There
+    ld   [hl], TWIN
     ret
-.queue:                         ; a: a way
-    ld   d, a
-    ld   hl, V_MANY
-    ld   a, [hl]
-    cp   QUEUE_SIZE
+
+; b, c: a place, d, e: another one -> carry: two bodies there touch. Keeps all but a, h
+Touch:
+    ld   a, b
+    sub  d
+    add  a, $0D
+    cp   $1B
     ret  nc
-    inc  [hl]
-    add  a, LOW(V_QUEUE)
-    ld   l, a
-    ld   [hl], d
+    ld   a, c
+    sub  e
+    add  a, $0D
+    cp   $1B
+    ret
+.link:                          ; (with Link's)
+    ldh  a, [$FF98]
+    ld   b, a
+    ldh  a, [$FF99]
+    ld   c, a
+    jr   Touch
+
+; Link can't walk through it
+Bump:
+    ld   a, [V_TX]
+    ld   d, a
+    ld   a, [V_TY]
+    ld   e, a
+    call Touch.link
+    ret  nc
+    ld   a, [V_LX]
+    ld   b, a
+    call Touch
+    jr   nc, .across
+    ldh  a, [$FF98]
+    ld   b, a
+    ld   a, [V_LY]
+    ld   c, a
+    call Touch
+    jr   nc, .down
+    ld   a, [V_LX]
+    ld   b, a
+    call Touch
+    ret  c                      ; (he was in it: he can get out)
+.across:
+    ld   a, b
+    ldh  [$FF98], a
+    ldh  [$FF9F], a
+.down:
+    ld   a, c
+    ldh  [$FF99], a
+    ldh  [$FFA0], a
     ret
 
 ; ---- Their pictures. An entity in the room's corner calls this (it moves as the room comes in)
@@ -1633,8 +2184,10 @@ Draw:
     ld   [$DBAF], a
     call $27D0
     ldh  a, [$FFEE]             ; hActiveEntityPosX, hActiveEntityVisualPosY
+    ld   [P_AT], a
     push af
     ldh  a, [$FFEC]
+    ld   [P_AT + 1], a
     push af
     push bc
     xor  a
@@ -1650,14 +2203,27 @@ Draw:
     ld   a, [V_TWIN]
     inc  a
     jr   z, .noTwin
+    call Looks
+    ld   b, a
+    call HasPictures
+    jr   z, .itsOwn
+    ld   b, $14                 ; (another core: as Link looks now)
+.itsOwn:
+    ld   a, b
+    swap a                      ; 16 bytes each
+    ld   c, a
+    and  $0F
+    add  a, HIGH(LOOKS)
+    ld   d, a
+    ld   a, c
+    and  $F0
+    ld   e, a
+    push de
     ld   hl, V_TX
-    ld   de, .twin
-    ld   a, [V_TWAY]
-    and  a
-    jr   nz, .looksLeft
-    ld   de, .right
-.looksLeft:
-    call .show
+    call .place
+    pop  hl
+    ld   c, $04
+    call $3CE6                  ; RenderActiveEntitySpritesRect
 .noTwin:
     pop  bc
     pop  af
@@ -1668,22 +2234,7 @@ Draw:
     ld   [$DBAF], a
     ret
 .show:                          ; hl: where, de: its two halves, for LoZR's core and for others
-    push hl
-    db   $F8, $06               ; ld hl, sp+6 (behind two return addresses and bc: the corner)
-    ld   a, [hl+]
-    ld   a, [hl+]
-    ld   c, a
-    inc  hl
-    ld   b, [hl]
-    pop  hl
-    ld   a, [hl+]
-    sub  $08
-    add  a, b
-    ldh  [$FFEE], a
-    ld   a, [hl]
-    sub  $10
-    add  a, c
-    ldh  [$FFEC], a
+    call .place
     call HasPictures
     jr   z, .draw
     ld   hl, $0004
@@ -1695,12 +2246,22 @@ Draw:
     ld   a, [$C123]             ; wActiveEntityIndex
     ld   c, a
     jp   $3BC0                  ; RenderActiveEntitySpritesPair
+.place:                         ; the entity is there then. (P_AT: where it was: the corner)
+    ld   a, [P_AT]
+    ld   b, a
+    ld   a, [hl+]
+    sub  $08
+    add  a, b
+    ldh  [$FFEE], a
+    ld   a, [P_AT + 1]
+    ld   b, a
+    ld   a, [hl]
+    sub  $10
+    add  a, b
+    ldh  [$FFEC], a
+    ret
 .ice:
     db   $%(ice_sprite)02X, $1B, $%(ice_sprite)02X, $3B, $36, $03, $36, $23
-.twin:
-    db   $%(twin_sprite)02X, $18, $%(twin_sprite)02X + 2, $18, $36, $00, $36, $20
-.right:
-    db   $%(twin_sprite)02X + 2, $38, $%(twin_sprite)02X, $38, $36, $00, $36, $20
 
 ; a: an object, e: a cell -> it is there, on the screen, too (as patches/roomrules.py Put)
 Put:
@@ -1806,17 +2367,29 @@ Pictures:
     cp   $02
     ld   a, HIGH($%(sprites)04X)
     jr   z, .inside
-    ld   a, [V_TWIN]            ; the statue: one set for each way it can look (the last time there was one, in rooms that are not ours)
+    ldh  a, [$%(own_map)04X]    ; the statue has its own, each with what it looks like now
+    cp   $%(drawn_map)02X
+    jr   c, .noTwin
+    ld   a, [R_ON]
+    cp   $5A
+    jr   nz, .noTwin
+    ld   a, [R_FLAGS]
+    bit  4, a
+    jr   z, .noTwin
+    ld   a, [V_TWIN]
     inc  a
     jr   z, .noTwin
-    ld   a, [V_TWAY]            ; (0-3: right, left, up, down)
-    xor  $03
-    cp   $02
-    jr   c, .looks
-    ld   a, $02
-.looks:
-    add  a, HIGH($%(sprites)04X) + 6
-    jr   .inside
+    push hl
+    call Looks
+    ld   c, a
+    ld   b, $00
+    ld   hl, LOOKS_AT
+    add  hl, bc
+    ld   a, [hl]
+    pop  hl
+    ld   [hl+], a
+    ld   [hl], STATUE_BANK
+    jr   .send
 .noTwin:
 #ENDIF
     ld   a, HIGH($%(sprites)04X) + 5
@@ -1844,6 +2417,7 @@ Pictures:
 .inside:
     ld   [hl+], a
     ld   [hl], $%(sprite_bank)02X
+.send:
     ld   a, 20
     ldh  [$FF7F], a
     ret
@@ -1909,10 +2483,29 @@ def addArt(rom, pieces=True):
         bank[at:at + len(data)] = data
     inside, outside, other = pool.spriteData()
     data = inside + b"".join(raft + outside[0x60:] for raft in pool.raft(rom)) + other
-    at = (pool.sprites["twin"] - pieceart.SPRITE_TILE) * 16
-    data += b"".join(other[:at] + pieceart.twinTiles(rom, look) + other[at + 0x40:] for look in range(3))  # (no platform where the statue is)
-    assert SPRITES + len(data) <= 0x7E00
     rom.banks[banks.NEW_ITEMS][SPRITES - 0x4000:SPRITES - 0x4000 + len(data)] = data
+    if pieces:
+        _addStatue(rom, other)
+
+
+def _addStatue(rom, others):
+    """Its pictures (with the others, where these are not in its place), and its sprites for each way it can look"""
+    here, statue, sets = rom.banks[BANK], rom.banks[banks.ROOM_STATUE], []
+    for way in range(4):  # right, left, up, down
+        for pose in range(5):
+            sprites, body, sword = pieceart.statueLook(rom, way, pose)
+            data = bytearray(others)
+            for slot, tiles in zip(pieceart.STATUE_SLOTS, (body[:32], body[32:], *sword)):
+                data[(slot - pieceart.SPRITE_TILE) * 16:(slot - pieceart.SPRITE_TILE) * 16 + 32] = tiles
+            if data not in sets:
+                sets.append(data)
+            n = way * 5 + pose
+            here[LOOKS - 0x4000 + n * 16:LOOKS - 0x4000 + n * 16 + 16] = sprites
+            here[LOOKS - 0x4000 + 336 + n] = (STATUE_SETS >> 8) + sets.index(data)
+    here[LOOKS - 0x4000 + 320:LOOKS - 0x4000 + 336] = bytes((0, 0, 0, 4, 0, 8, 2, 4, 0, 0, 0xFF, 0, 0, 0, 0xFF, 0))
+    at = STATUE_SETS - 0x4000
+    assert STATUE_SETS + len(sets) * 0x100 <= WARP_LISTS
+    statue[at:at + len(sets) * 0x100] = b"".join(sets)
 
 
 def tileAt(number, map_nr):
@@ -1921,7 +2514,7 @@ def tileAt(number, map_nr):
 
 
 def isPiece(number):
-    return number in SOLID or number in pieceart.EXTRA and number != roomdraw.TWIN
+    return number in SOLID or number in pieceart.EXTRA and pieceart.EXTRA[number][0] in ("ice", "warp")
 
 
 def addColors(rom):
@@ -1966,7 +2559,7 @@ def addCode(rom):
     from patches import ownrooms
     from patches.roomrules import PHYSICS
     from patches import newitems
-    names = {"bank": BANK, "pressed": roomdraw.PRESSED, "more": MORE, "ice_block": roomdraw.ICE_BLOCK, "warp": roomdraw.WARPS[0], "twin": roomdraw.TWIN, "free": ", ".join(map(str, roomdraw.FREE)), "ice_sprite": pieceart.pool().sprites["ice block"], "twin_sprite": pieceart.pool().sprites["twin"], "platform": newitems.PLATFORM, "hit": newitems.HIT, "ride": newitems.STATE, "sprite_bank": banks.NEW_ITEMS, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
+    names = {"bank": BANK, "looks": LOOKS, "statue_bank": banks.ROOM_STATUE, "drawn_map": DRAWN_MAP, "pressed": roomdraw.PRESSED, "more": MORE, "ice_block": roomdraw.ICE_BLOCK, "warps": ", ".join(map(str, sorted(roomdraw.WARP_TILES))), "twin": roomdraw.TWIN, "free": ", ".join(map(str, roomdraw.FREE)), "ice_sprite": pieceart.pool().sprites["ice block"], "platform": newitems.PLATFORM, "hit": newitems.HIT, "ride": newitems.STATE, "sprite_bank": banks.NEW_ITEMS, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
              "turn_slash": roomdraw.TURN_SLASH, "turn_back": roomdraw.TURN_BACK, "sun": roomdraw.SUN, "sun_lit": roomdraw.SUN_LIT, "beam": roomdraw.BEAMS[0], "pit_beam": roomdraw.PIT_BEAMS[0],
              "light_down": roomdraw.LIGHT_DOWN, "light_up": roomdraw.LIGHT_UP, "light_left": roomdraw.LIGHT_LEFT, "light_right": roomdraw.LIGHT_RIGHT,
              "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "sets": SETS, "set_size": SET_SIZE, "vram": VRAM, "sprites": SPRITES, "first": pieceart.FIRST_TILE, "count": len(pieceart.pool().tiles)}
@@ -1998,20 +2591,73 @@ def addPieces(rom):
         bank[ENDS - 0x4000 + number] = sum(sides[side] for side in ends)
     bank[ENDS - 0x4000 + roomdraw.STATION] = 0x8F
     addArt(rom)
+    _addWarps(rom)
     at, lists = BALL_LISTS, {}
     for room, here in rom.own_rooms.items():
         part = here.part()
         balls = [(ball, cells) for ball, cells in part.drawing.balls.items() if part.has(ball)] if part else ()
-        warps = {part.drawing.tiles[one]: bytes((cellOf(part.local(one)), cellOf(part.local(other)))) for one, other in part.drawing.warp_pairs if part.has(one)} if part else {}
-        if balls or warps:  # (its warp tiles, two of each color, then the balls)
-            data = b"".join(warps.get(number, b"\xFF\xFF") for number in roomdraw.WARPS) + b"".join(bytes((cellOf(part.local(ball)), len(cells), *(cellOf(part.local(cell)) for cell in cells))) for ball, cells in balls) + b"\xFF"
+        if balls:
+            data = b"".join(bytes((cellOf(part.local(ball)), len(cells), *(cellOf(part.local(cell)) for cell in cells))) for ball, cells in balls) + b"\xFF"
             if data not in lists:
-                assert at + len(data) <= TILES, "too many crystal balls and warp tiles"
+                assert at + len(data) <= TILES, "too many crystal balls"
                 bank[at - 0x4000:at - 0x4000 + len(data)] = data
                 lists[data] = at
                 at += len(data)
             place = BALLS - 0x4000 + (room - ownrooms.FIRST) * 2
             bank[place:place + 2] = lists[data].to_bytes(2, "little")
+
+
+def _addWarps(rom):
+    """Where each drawn room has its warp tiles, and the code that gets them (LoadMore)"""
+    bank, at, lists = rom.banks[banks.ROOM_STATUE], WARP_LISTS + 0x200, {}
+    code = binascii.unhexlify(ASM("""
+        ldh  a, [$%04X]
+        ld   l, a
+        ld   h, $00
+        add  hl, hl
+        ld   de, $%04X
+        add  hl, de
+        ld   a, [hl+]
+        ld   h, [hl]
+        ld   l, a
+        or   h
+        ret  z
+        ld   de, $%04X
+    next:
+        ld   a, [hl]
+        ld   [de], a
+        inc  a
+        ret  z
+        ld   b, $08
+    byte:
+        ld   a, [hl+]
+        ld   [de], a
+        inc  de
+        dec  b
+        jr   nz, byte
+        jr   next
+    """ % (ownrooms_.HRAM + 1, WARP_LISTS, MORE + 48), 0x4000))
+    bank[:len(code)] = code
+    for room, here in rom.own_rooms.items():
+        part = here.part()
+        data = b"".join(_warp(part, cell) for cell in part.drawing.warps if part.has(cell)) if part else b""
+        if data:
+            data += b"\xFF"
+            if data not in lists:
+                assert at + len(data) <= WARP_LISTS_TO, "too many warp tiles"
+                bank[at - 0x4000:at - 0x4000 + len(data)] = data
+                lists[data] = at
+                at += len(data)
+            bank[WARP_LISTS - 0x4000 + (room & 0xFF) * 2:WARP_LISTS - 0x4000 + (room & 0xFF) * 2 + 2] = lists[data].to_bytes(2, "little")
+
+
+def _warp(part, cell):
+    """What V_WARPS has for this cell"""
+    drawing = part.drawing
+    end = drawing.warp_ends[cell]
+    places = [divmod(part.local(one), 10) for one in end]
+    return bytes((cellOf(part.local(cell)), cellOf(part.local(drawing.warps[cell])), drawing.tiles[cell], 1 << drawing.warp_color[cell] | (0 if len(end) == 1 else 0x10 if end[1] == end[0] + 1 else 0x20), cellOf(part.local(end[-1] if cell == end[0] else end[0])),
+                  sum(x for _, x in places) * 16 // len(end) + 8, sum(y for y, _ in places) * 16 // len(end) + 16, 1))
 
 
 def cellOf(cell):

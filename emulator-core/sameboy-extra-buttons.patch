@@ -2118,7 +2118,7 @@ index e6d6c12..e5620a5 100644
      /* TODO: AGS-101 is inverted in comparison to AGS-001 and AGB */
      gb->is_odd_frame = gb->model > GB_MODEL_CGB_E;
 diff --git a/Core/gb.h b/Core/gb.h
-index 8773702..25ca53c 100644
+index 8773702..ddf53ba 100644
 --- a/Core/gb.h
 +++ b/Core/gb.h
 @@ -257,6 +257,12 @@ typedef enum {
@@ -2126,7 +2126,7 @@ index 8773702..25ca53c 100644
  
  #ifdef GB_INTERNAL
 +#define LOZR_TINT_SET 9 /* LoZR command 14: the colour sets of LoZR's own sprites */
-+#define LOZR_TINTS 16
++#define LOZR_TINTS 20
 +#define LOZR_GEAR_SETS 4 /* and after them: Link's sword, a sword and a shield to find, Link's shield (lozr_gear_look) */
 +#define LOZR_MARKS 48 /* LoZR command 15: BG tiles with colours of their own */
 +#define LOZR_FADES 3 /* LoZR command 16: 4 x 4 BG tiles whose own colours (command 15) go away slowly */
