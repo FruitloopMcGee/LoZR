@@ -42,6 +42,7 @@ class Core:
         self.options = {"sameboy_model": "Auto", "sameboy_extra_buttons": "enabled"}
         self.options.update(options or {})
         self._opt_bytes = {k.encode(): v.encode() for k, v in self.options.items()}
+        self.sticks, self.sticks_polled = [[0, 0], [0, 0]], False  # left, right: x, y (-0x7FFF: left, up)
         self.held = 0
         self.frame = None
         self.frame_count = 0
@@ -93,11 +94,20 @@ class Core:
             self.frame = (C.string_at(data, pitch * height), width, height, pitch)
 
     def _state(self, port, device, index, ident):
-        if port != 0 or device != 1:
+        if port != 0:
             return 0
+        if device == 5 and index < 2:  # RETRO_DEVICE_ANALOG
+            self.sticks_polled = True
+            return self.sticks[index][ident]
+        if device != 1:
+            return 0
+        held = self.held
+        if not self.sticks_polled:  # (RetroArch's "Left Analog" as the D-pad: until the core polls a stick)
+            x, y = self.sticks[0]
+            held |= (x < -0x4000) << 6 | (x > 0x4000) << 7 | (y < -0x4000) << 4 | (y > 0x4000) << 5
         if ident == RETRO_DEVICE_ID_JOYPAD_MASK:
-            return C.c_int16(self.held & 0xFFFF).value
-        return (self.held >> ident) & 1
+            return C.c_int16(held & 0xFFFF).value
+        return (held >> ident) & 1
 
     # --- input ---
     def hold(self, *buttons):

@@ -21,6 +21,9 @@ Normally only Super Game Boy mode supports that; this core also accepts `MLT_REQ
 Game Boy and Game Boy Color mode, so games keep their full colors (and LADX its Color
 Dungeon). Games that never send `MLT_REQ` behave exactly as on stock SameBoy.
 
+The analog sticks bend the notes while Link plays the ocarina (LoZR ROMs, which read `FF79` then). Otherwise the left stick
+is the D-pad, as RetroArch has it by default.
+
 The X/Y/L/R → A/B/Left/Right mapping matches Super Awakening, so its ROM works too.
 
 The extra buttons can be switched off in RetroArch: Quick Menu → Core Options → Input →

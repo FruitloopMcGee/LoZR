@@ -454,8 +454,8 @@ function ballCard(b, n) {
 }
 const RULE_HINTS = {L: "On all of them at the same time.", N: "Link needs the Power Bracelet, and pulls down.", J: "Link takes them by walking or sliding over them.", P: "They flash in this order until Link starts. The wrong one: from the start.", W: "Stepping on one twice: all turn back.", I: "Stepping on a lamp switches it and those beside it.",
     V: "Put a Floor filler (Enemies) beside the pits. Link pushes it, then steers it with the arrows.", Q: "A rolling block has to show the square's symbol on top.", C: "Tap them in their order. Write or draw it in another room. After a wrong one all go out.", M: "Two that don't match turn back.", F: "Tap the square for its upper left part.", E: "Blocks leave it 4 squares or less.", R: "With the directions, and with whichever of A and B the ocarina is not on. 3 to 8 notes.", H: "With blocks on them, or Link on one.", A: "He can read it again and again.", Z: "As Link comes in."};
-// The five notes, from the highest: as the game has them on the ocarina (patches/roomsongs.py)
-const NOTES = [["U", "\u2191", 1311], ["L", "\u2190", 1248], ["R", "\u2192", 1111], ["D", "\u2193", 971], ["B", "A/B", 830]];
+// The five notes, from the highest: as in patches/roomsongs.py
+const NOTES = [["U", "\u2191", 1175], ["L", "\u2190", 988], ["R", "\u2192", 880], ["D", "\u2193", 698], ["B", "A/B", 587]];
 function songCard(rule, n) {
     const notes = [...(rule.notes || "")].map((id) => { const k = NOTES.findIndex((note) => note[0] === id); return `<i class="${id === "B" ? "b" : ""}" style="top:${k * 4}px">${NOTES[k][1]}</i>`; }).join("");
     return `<div class="song8">${notes || "<small>No notes yet</small>"}</div><div class="line8 keys8">${NOTES.map(([id, sign]) => `<button data-note8="${n},${id}" class="${id === "B" ? "b" : ""}" aria-label="${{U: "up", D: "down", L: "left", R: "right", B: "A or B"}[id]}">${sign}</button>`).join("")}</div>

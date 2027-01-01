@@ -2118,7 +2118,7 @@ index e6d6c12..e5620a5 100644
      /* TODO: AGS-101 is inverted in comparison to AGS-001 and AGB */
      gb->is_odd_frame = gb->model > GB_MODEL_CGB_E;
 diff --git a/Core/gb.h b/Core/gb.h
-index 8773702..6158243 100644
+index 8773702..30c4e79 100644
 --- a/Core/gb.h
 +++ b/Core/gb.h
 @@ -257,6 +257,12 @@ typedef enum {
@@ -2229,7 +2229,7 @@ index 8773702..6158243 100644
          const GB_palette_t *dmg_palette;
          GB_color_correction_mode_t color_correction_mode;
          double light_temperature;
-@@ -696,9 +781,32 @@ struct GB_gameboy_internal_s {
+@@ -696,9 +781,34 @@ struct GB_gameboy_internal_s {
          bool background_disabled;
          bool joyp_accessed;
          bool illegal_inputs_allowed;
@@ -2257,12 +2257,14 @@ index 8773702..6158243 100644
 +           wMusicTrackToPlay), and while a pack track plays, the music engine's (banks $1B and $1E) writes to the
 +           APU are dropped: the sound effects (bank $1F) keep it */
 +        bool lozr_music_mute;
++        uint8_t lozr_bend;           /* FF79: where the sticks are (up and down), 0 (down) to 32 (up), 16: in the middle */
++        uint8_t lozr_bend_asked;     /* frames since the game read it: the sticks are only polled then (libretro.c) */
 +        uint8_t lozr_music_req_n;
 +        uint8_t lozr_music_req[8];
  
          /* Timing */
          uint64_t last_sync;
-@@ -910,6 +1018,11 @@ bool GB_is_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2
+@@ -910,6 +1020,11 @@ bool GB_is_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2
  bool GB_is_hle_sgb(GB_gameboy_t *gb); // Returns true if the model is SGB or SGB2 and the SFC/SNES side is HLE'd
  GB_model_t GB_get_model(GB_gameboy_t *gb);
  void GB_reset(GB_gameboy_t *gb);
@@ -2335,10 +2337,10 @@ index 160f5f8..a6a56be 100644
  void GB_set_update_input_hint_callback(GB_gameboy_t *gb, GB_update_input_hint_callback_t callback);
  void GB_set_use_faux_analog_inputs(GB_gameboy_t *gb, unsigned player, bool use);
 diff --git a/Core/memory.c b/Core/memory.c
-index 876a717..c508cc5 100644
+index 876a717..7fec5dd 100644
 --- a/Core/memory.c
 +++ b/Core/memory.c
-@@ -537,6 +537,16 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
+@@ -537,6 +537,17 @@ internal uint8_t GB_read_oam(GB_gameboy_t *gb, uint8_t addr)
      unreachable();
  }
  
@@ -2349,13 +2351,14 @@ index 876a717..c508cc5 100644
 +#define LOZR_MORE_MARKS 1 /* FF7C: command 15 takes 48 tiles, command 16 (older cores: 16 tiles, $FF here) */
 +#define LOZR_MORE_SPRITES 1 /* FF7B: command 17 (older cores: $FF here) */
 +#define LOZR_PICTURES 1   /* FF7A: command 20 (older cores: $FF here) */
++                          /* FF79: the analog sticks, up and down (older cores: $FF here) */
 +#define LOZR_HAS_MARKS 0x0F /* FF7F: this core has command 15 (older ones: $FF; not a level at FF7D: ROMs there are ask
 +                               for exactly 1) */
 +
  static uint8_t read_high_memory(GB_gameboy_t *gb, uint16_t addr)
  {
      if (addr < 0xFE00) {
-@@ -741,6 +751,24 @@ static uint8_t read_high_memory(GB_gameboy_t *gb, uint16_t addr)
+@@ -741,6 +752,29 @@ static uint8_t read_high_memory(GB_gameboy_t *gb, uint16_t addr)
                  if ((addr & 0xFF) >= GB_IO_NR10 && (addr & 0xFF) <= GB_IO_WAV_END) {
                      return GB_apu_read(gb, addr & 0xFF);
                  }
@@ -2377,10 +2380,15 @@ index 876a717..c508cc5 100644
 +                if ((addr & 0xFF) == 0x7A) {
 +                    return LOZR_PICTURES;
 +                }
++                if ((addr & 0xFF) == 0x79) {
++                    uint8_t bend = gb->lozr_bend_asked? gb->lozr_bend : 16;
++                    gb->lozr_bend_asked = 8; /* (a game can take more than a frame until it reads again) */
++                    return bend;
++                }
                  return 0xFF;
          }
          unreachable();
-@@ -1325,6 +1353,13 @@ static void write_ram(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1325,6 +1359,13 @@ static void write_ram(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  static void write_banked_ram(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  {
      gb->ram[(addr & 0x0FFF) + gb->cgb_ram_bank * 0x1000] = value;
@@ -2394,7 +2402,7 @@ index 876a717..c508cc5 100644
  }
  
  static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
-@@ -1362,6 +1397,445 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
+@@ -1362,6 +1403,445 @@ static void write_oam(GB_gameboy_t *gb, uint8_t addr, uint8_t value)
      }
  }
  
@@ -2840,7 +2848,7 @@ index 876a717..c508cc5 100644
  static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  {
      if (addr < 0xFE00) {
-@@ -1444,6 +1918,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1444,6 +1924,7 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
              case GB_IO_PSW:
              case GB_IO_PGB:
                  gb->io_registers[addr & 0xFF] = value;
@@ -2848,7 +2856,7 @@ index 876a717..c508cc5 100644
                  return;
              case GB_IO_OPRI:
                  if ((!gb->boot_rom_finished || (gb->io_registers[GB_IO_KEY0] & 8)) && GB_is_cgb(gb)) {
-@@ -1638,6 +2113,19 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1638,6 +2119,19 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
                  return;
  
              case GB_IO_DMA:
@@ -2868,7 +2876,7 @@ index 876a717..c508cc5 100644
                  gb->dma_restarting = (gb->dma_current_dest != 0xA1 && gb->dma_current_dest != 0xA0);
                  gb->dma_cycles = 0;
                  gb->dma_cycles_modulo = 2;
-@@ -1778,10 +2266,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
+@@ -1778,10 +2272,18 @@ static void write_high_memory(GB_gameboy_t *gb, uint16_t addr, uint8_t value)
  
              default:
                  if ((addr & 0xFF) >= GB_IO_NR10 && (addr & 0xFF) <= GB_IO_WAV_END) {
@@ -3006,7 +3014,7 @@ index 752311c..83bc3b9 100644
          if (gb->speed_switch_countdown == cycles) {
              gb->cgb_double_speed ^= true;
 diff --git a/libretro/libretro.c b/libretro/libretro.c
-index 2cb699e..7a691ef 100644
+index 2cb699e..337cc8b 100644
 --- a/libretro/libretro.c
 +++ b/libretro/libretro.c
 @@ -92,6 +92,9 @@ static retro_input_state_t input_state_cb;
@@ -3019,7 +3027,60 @@ index 2cb699e..7a691ef 100644
  static bool initialized = false;
  static unsigned screen_layout = 0;
  static unsigned audio_out = 0;
-@@ -196,6 +199,30 @@ static void GB_update_keys_status(GB_gameboy_t *gb, unsigned port)
+@@ -158,6 +161,41 @@ static void gb_log_callback(GB_gameboy_t *gb, const char *string, GB_log_attribu
+ 
+ static struct retro_rumble_interface rumble;
+ 
++/* LoZR: the analog sticks bend the notes of the ocarina (the game reads FF79 while Link plays). RetroArch's "Analog to
++   Digital Type" ends for good as soon as a core polls a stick, so that happens only once the game asks for them. From then
++   on the left stick is the D-pad here, but for the time that the game reads the sticks */
++static bool lozr_sticks_polled = false;
++
++static int lozr_stick(unsigned stick, unsigned axis)
++{
++    return input_state_cb(0, RETRO_DEVICE_ANALOG, stick, axis);
++}
++
++static uint16_t lozr_update_sticks(GB_gameboy_t *gb)
++{
++    uint16_t dpad = 0;
++    if (gb->lozr_bend_asked) lozr_sticks_polled = true;
++    if (!lozr_sticks_polled) return 0;
++    int x = lozr_stick(RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_X);
++    int y = lozr_stick(RETRO_DEVICE_INDEX_ANALOG_LEFT, RETRO_DEVICE_ID_ANALOG_Y);
++    if (gb->lozr_bend_asked) {
++        gb->lozr_bend_asked--;
++        int other = lozr_stick(RETRO_DEVICE_INDEX_ANALOG_RIGHT, RETRO_DEVICE_ID_ANALOG_Y);
++        if (abs(other) > abs(y)) y = other;
++        /* nothing in the first fifth, all of it a bit before the end (not every stick gets there) */
++        int size = (abs(y) - 0x1999) * 16 / (0x7333 - 0x1999);
++        if (abs(y) <= 0x1999) size = 0;
++        if (size > 16) size = 16;
++        gb->lozr_bend = y < 0? 16 + size : 16 - size;
++        return 0;
++    }
++    if (x < -0x4000) dpad |= 1 << RETRO_DEVICE_ID_JOYPAD_LEFT;
++    if (x > 0x4000) dpad |= 1 << RETRO_DEVICE_ID_JOYPAD_RIGHT;
++    if (y < -0x4000) dpad |= 1 << RETRO_DEVICE_ID_JOYPAD_UP;
++    if (y > 0x4000) dpad |= 1 << RETRO_DEVICE_ID_JOYPAD_DOWN;
++    return dpad;
++}
++
+ static void GB_update_keys_status(GB_gameboy_t *gb, unsigned port)
+ {
+     uint16_t joypad_bits = 0;
+@@ -177,6 +215,10 @@ static void GB_update_keys_status(GB_gameboy_t *gb, unsigned port)
+         }
+     }
+ 
++    if (emulated_devices == 1 && port == 0) {
++        joypad_bits |= lozr_update_sticks(gb);
++    }
++
+     GB_set_key_state_for_player(gb, GB_KEY_RIGHT,  emulated_devices == 1 ? port : 0,
+         joypad_bits & (1 << RETRO_DEVICE_ID_JOYPAD_RIGHT));
+     GB_set_key_state_for_player(gb, GB_KEY_LEFT,   emulated_devices == 1 ? port : 0,
+@@ -196,6 +238,30 @@ static void GB_update_keys_status(GB_gameboy_t *gb, unsigned port)
  
  }
  
@@ -3050,7 +3111,7 @@ index 2cb699e..7a691ef 100644
  static void rumble_callback(GB_gameboy_t *gb, double amplitude)
  {
      if (!rumble.set_rumble_state) return;
-@@ -259,8 +286,619 @@ static void upload_output_audio_buffer()
+@@ -259,8 +325,619 @@ static void upload_output_audio_buffer()
      }
  }
  
@@ -3670,7 +3731,7 @@ index 2cb699e..7a691ef 100644
      unsigned index = 0;
      if (gb == &gameboy[1]) {
          index = 1;
-@@ -412,7 +1050,11 @@ static void set_variable_visibility(void)
+@@ -412,7 +1089,11 @@ static void set_variable_visibility(void)
              (strcmp(key, "sameboy_border")                  == 0) ||
              (strcmp(key, "sameboy_high_pass_filter_mode")   == 0) ||
              (strcmp(key, "sameboy_audio_interference")      == 0) ||
@@ -3683,7 +3744,7 @@ index 2cb699e..7a691ef 100644
              option_display_singlecart.key = key;
              environ_cb(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display_singlecart);
          }
-@@ -726,6 +1368,7 @@ static void init_for_current_model(unsigned id)
+@@ -726,6 +1407,7 @@ static void init_for_current_model(unsigned id)
      }
      GB_set_log_callback(&gameboy[i], gb_log_callback);
      geometry_updated = true;
@@ -3691,7 +3752,7 @@ index 2cb699e..7a691ef 100644
  
      GB_set_boot_rom_load_callback(&gameboy[i], boot_rom_load);
  
-@@ -748,6 +1391,7 @@ static void init_for_current_model(unsigned id)
+@@ -748,6 +1430,7 @@ static void init_for_current_model(unsigned id)
  #endif
      }
      GB_apu_set_sample_callback(&gameboy[i], audio_callback);
@@ -3699,7 +3760,7 @@ index 2cb699e..7a691ef 100644
      GB_set_rumble_callback(&gameboy[i], rumble_callback);
  
      /* todo: attempt to make these more generic */
-@@ -959,6 +1603,32 @@ static void check_variables()
+@@ -959,6 +1642,32 @@ static void check_variables()
              GB_set_interference_volume(&gameboy[0], atoi(var.value) / 100.0);
          }
  
@@ -3732,7 +3793,15 @@ index 2cb699e..7a691ef 100644
          var.key = "sameboy_rumble";
          var.value = NULL;
          if (environ_cb(RETRO_ENVIRONMENT_GET_VARIABLE, &var) && var.value) {
-@@ -1346,7 +2016,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
+@@ -1323,6 +2032,7 @@ void retro_init(void)
+ 
+ void retro_deinit(void)
+ {
++    lozr_sticks_polled = false;
+     free(frame_buf);
+     free(frame_buf_copy);
+     frame_buf = NULL;
+@@ -1346,7 +2056,7 @@ void retro_set_controller_port_device(unsigned port, unsigned device)
  void retro_get_system_info(struct retro_system_info *info)
  {
      memset(info, 0, sizeof(*info));
@@ -3741,7 +3810,7 @@ index 2cb699e..7a691ef 100644
  #ifdef GIT_VERSION
      info->library_version  = GB_VERSION GIT_VERSION;
  #else
-@@ -1471,6 +2141,10 @@ void retro_run(void)
+@@ -1471,6 +2181,10 @@ void retro_run(void)
          GB_update_keys_status(&gameboy[0], 0);
          GB_update_keys_status(&gameboy[1], 1);
      }
@@ -3752,7 +3821,7 @@ index 2cb699e..7a691ef 100644
      else if (emulated_devices == 1 && (model[0] == GB_MODEL_SGB_PAL || model[0] == GB_MODEL_SGB_NTSC || model[0] == GB_MODEL_SGB2)) {
          for (unsigned i = 0; i < 4; i++) {
              GB_update_keys_status(&gameboy[0], i);
-@@ -1494,6 +2168,7 @@ void retro_run(void)
+@@ -1494,6 +2208,7 @@ void retro_run(void)
      }
      else {
          GB_run_frame(&gameboy[0]);
@@ -3760,7 +3829,7 @@ index 2cb699e..7a691ef 100644
      }
  
      if (emulated_devices == 2) {
-@@ -1599,6 +2274,7 @@ bool retro_load_game(const struct retro_game_info *info)
+@@ -1599,6 +2314,7 @@ bool retro_load_game(const struct retro_game_info *info)
          init_for_current_model(i);
          GB_load_rom_from_buffer(&gameboy[i], content_data, content_size);
      }
@@ -3768,7 +3837,7 @@ index 2cb699e..7a691ef 100644
  
      bool achievements = true;
      environ_cb(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS, &achievements);
-@@ -1619,6 +2295,7 @@ bool retro_load_game(const struct retro_game_info *info)
+@@ -1619,6 +2335,7 @@ bool retro_load_game(const struct retro_game_info *info)
  
  void retro_unload_game(void)
  {
@@ -3776,7 +3845,7 @@ index 2cb699e..7a691ef 100644
      for (int i = 0; i < emulated_devices; i++) {
          log_cb(RETRO_LOG_INFO, "Unloading GB: %d\n", emulated_devices);
          GB_free(&gameboy[i]);
-@@ -1718,6 +2395,17 @@ size_t retro_serialize_size(void)
+@@ -1718,6 +2435,17 @@ size_t retro_serialize_size(void)
      return maximum_save_size * 2;
  }
  
@@ -3794,7 +3863,7 @@ index 2cb699e..7a691ef 100644
  bool retro_serialize(void *data, size_t size)
  {
  
-@@ -1738,6 +2426,16 @@ bool retro_serialize(void *data, size_t size)
+@@ -1738,6 +2466,16 @@ bool retro_serialize(void *data, size_t size)
          size -= state_size;
      }
  
@@ -3811,7 +3880,7 @@ index 2cb699e..7a691ef 100644
      return true;
  }
  
-@@ -1756,6 +2454,12 @@ bool retro_unserialize(const void *data, size_t size)
+@@ -1756,6 +2494,12 @@ bool retro_unserialize(const void *data, size_t size)
          size -= state_size;
          data = ((uint8_t *)data) + state_size;
      }

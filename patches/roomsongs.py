@@ -1,4 +1,4 @@
-"""Songs that Link plays himself: with the directions, and with whichever of A and B the ocarina is not on. Five notes, those of the game's Ballad of the Wind Fish.
+"""Songs that Link plays himself: with the directions, and with whichever of A and B the ocarina is not on. Five notes: D5, F5, A5, B5, D6.
 
 In a room of the room builder a tile (roomdraw.py SONG) wants one: he brings up the ocarina there (rule R, roomrules.py). Anywhere else he does so with the fourth choice in
 the ocarina's menu, or as long as he knows no song. The world waits, and so does the music. The code is in the bank of patches/roompieces.py and goes on with its names. What each bank's own code calls: addHooks"""
@@ -9,7 +9,7 @@ from assembler import ASM
 NOTES = "BDRLU"                                  # from the lowest: the button, down, right, left, up
 MOST = 4                                         # songs in a room
 STATE = 0xB580                                   # save memory, free: 32 bytes, then the songs of this screen, 10 bytes each (and $FF)
-WAVE, FREQUENCIES = (0x1F, 0x171C), (0x62, 0x79, 0x8A, 0x97, 0x9C)  # the sound of the game's ocarina (16 bytes), and how high each is (+ $700): bank $1F, WaveSfx 9
+WAVE, FREQUENCIES = (0x1F, 0x171C), (0x21, 0x44, 0x6B, 0x7B, 0x90)  # the sound of the game's ocarina (16 bytes. Bank $1F, WaveSfx 9), and how high each is (+ $700): 131072 / (2048 - that) Hz
 ARROW_UP, ARROW_RIGHT, NOTE = pickups.NUMBER_TILE, pickups.NUMBER_TILE + 2, 0x0E  # sprites: two of ours, in the place of the number over his head (Arrows), the game's note
 START, FRAME, MENU, HELPER_CODE = 0x4012, 0x4015, 0x4018, 0x401B  # where the bank's code begins
 HELPER = 0x4C                                    # an entity that the game does not have: it draws the notes (each one has space for 24 sprites)
@@ -40,6 +40,8 @@ S_OUT       := S_MODE + 20      ; the music fades out: so many frames more
 S_AT        := S_MODE + 22      ; (two) where the helper is on the screen
 HELPER      := $%(helper)02X
 S_MUSIC     := S_MODE + 21      ; wActiveMusicIndex: which music waits
+S_NOTE      := S_MODE + 24      ; the last note, and how far a stick bends it: 0 (half a step lower) to $20 (higher), $10: not
+S_BEND      := S_MODE + 25
 S_BIG       := S_MODE + 19      ; not 0: the notes are drawn big (the helper did so just now)
 SONGS       := S_MODE + $20     ; each: its tile's cell, how many notes (+ $80: the tile plays it first), 8 notes
 SONG        := $%(song)02X
@@ -157,6 +159,7 @@ Starts:
     ld   [S_OUT], a
     xor  a                      ; (the save memory can have anything there)
     ld   [S_BIG], a
+    ld   [S_NOTE], a
     ld   a, [$DBAF]             ; wCurrentBank: the game's routine comes back to it
     push af
     ld   a, $%(bank)02X
@@ -380,13 +383,9 @@ Loud:
 
 ; a: a note (0-4)
 SongSound:
-    ld   hl, .high
-    add  a, l
-    ld   l, a
-    jr   nc, .page
-    inc  h
-.page:
-    ld   d, [hl]
+    ld   [S_NOTE], a
+    call Stick
+    call High
     ld   a, $80
     ldh  [$FF1A], a
     xor  a
@@ -408,8 +407,56 @@ SongSound:
     xor  a
     ld   [S_FADE], a
     ret
+
+; Where the analog sticks are, if he plays (LoZR core: FF79. It polls them only as long as this asks) -> [S_BEND]
+Stick:
+    ld   a, [S_MODE]
+    cp   $51
+    jr   nz, .middle
+    ldh  a, [$FF79]
+    cp   $21
+    jr   c, .set
+.middle:
+    ld   a, $10
+.set:
+    ld   [S_BEND], a
+    ret
+
+; -> d: how high the note is now
+High:
+    ld   a, [S_NOTE]
+    ld   hl, .high
+    ld   de, 33
+.note:
+    and  a
+    jr   z, .bend
+    add  hl, de
+    dec  a
+    jr   .note
+.bend:
+    ld   a, [S_BEND]
+    ld   e, a
+    add  hl, de
+    ld   d, [hl]
+    ret
 .high:
     db   %(high)s
+
+; In each frame as he plays: the note that sounds goes with the stick
+Bends:
+    ld   a, [S_MODE]
+    cp   $51
+    ret  nz
+    ld   a, [S_BEND]
+    ld   b, a
+    call Stick
+    cp   b
+    ret  z
+    call High
+    ld   a, d
+    ldh  [$FF1D], a
+    ldh  [$FF18], a
+    ret
 
 ; The sound fades out
 Fades:
@@ -455,6 +502,7 @@ SongFrame:
     call $178E                  ; ClearLinkPositionIncrement
     call $0CAF                  ; ResetSpinAttack
     call Fades
+    call Bends
     ld   a, [S_BACK]            ; he holds it: two pictures, another one with each note
     and  a
     jr   z, .stands
@@ -1126,9 +1174,14 @@ def _small():
     return b"".join(bytes(sum((int(c) >> plane & 1) << 7 - x for x, c in enumerate(row)) for plane in (0, 1)) for row in rows)
 
 
+def _bent():
+    """Each note, half a step lower to half a step higher, in 32 parts"""
+    return [2048 - round((0x100 - low) * 2 ** -((bend - 16) / 16 / 12)) & 0xFF for low in FREQUENCIES for bend in range(33)]
+
+
 def names(rom):
     bank, at = WAVE
-    return {"songs": STATE, "song": roomdraw.SONG, "helper": HELPER, "number_in": pickups.NUMBER_IN, "small_at": 0x8000 + ARROW_UP * 16, "small": ", ".join(map(str, _small())), "bank": banks.ROOM_PIECES, "wave": ", ".join(map(str, rom.banks[bank][at:at + 16])), "high": ", ".join(map(str, FREQUENCIES)), "note": NOTE,
+    return {"songs": STATE, "song": roomdraw.SONG, "helper": HELPER, "number_in": pickups.NUMBER_IN, "small_at": 0x8000 + ARROW_UP * 16, "small": ", ".join(map(str, _small())), "bank": banks.ROOM_PIECES, "wave": ", ".join(map(str, rom.banks[bank][at:at + 16])), "high": ", ".join(map(str, _bent())), "note": NOTE,
             "up": ARROW_UP, "right": ARROW_RIGHT, "switch": 0x40}
 
 
