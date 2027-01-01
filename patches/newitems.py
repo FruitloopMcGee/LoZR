@@ -1561,7 +1561,7 @@ Raft:
     ret
 #ENDIF
 """
-FAST, SLANT = 0x28, 0x1E        # (as swimming: 8, with the boost 16. Walking: 16, with the Pegasus Boots 32)
+FAST, SLANT = 0x14, 0x0F        # (as swimming: 8, with the boost 16. Walking: 16, with the Pegasus Boots 32)
 
 
 
