@@ -13,7 +13,7 @@ Look works out what is on the screens around him now, for the camera's records o
 import roomdraw
 import roomrules
 from assembler import ASM, Assembler
-from patches import banks, custombanks, ownrooms, pieceart, roompieces
+from patches import banks, custombanks, ownrooms, pieceart, puzzleart, roompieces
 
 BANK = banks.ROOM_RULES
 # In it: the code, the 4 tiles of each object, how solid each is, which bank each room's rules are in (0: none), where there, the rules, the pictures.
@@ -86,8 +86,8 @@ OBJECTS = {
     roomdraw.PAD: ((0x08,) * 4, QUARTER, 0x0D, 0x00),
     roomdraw.PAD_LIT: ((0x09,) * 4, QUARTER, 0xAA, 0x00),
     roomdraw.ICE: (ICE_TILES, (0,) * 4, 0xA7, 0x00),
-    roomdraw.SWITCH: ((0x0B,) * 4, QUARTER, 0xA7, 0x01),
-    roomdraw.SWITCHED: ((0x0B,) * 4, QUARTER, 0xAA, 0x01),
+    roomdraw.SWITCH: ((0x10, 0x11, 0x12, 0x13), (0,) * 4, 0x0D, 0x01),  # (the crystals on them: patches/roompieces.py Draw)
+    roomdraw.SWITCHED: ((0x10, 0x11, 0x12, 0x13), (0,) * 4, 0x0D, 0x01),
     roomdraw.STONE: ((0x0C, 0x0C, 0x0D, 0x0D), (0, FLIP_X, 0, FLIP_X), 0xA7, 0x01),
     roomdraw.GEM: ((0x10, 0x11, 0x12, 0x13), (0,) * 4, 0x0D, 0x00),
     roomdraw.ICE_GEM: (ICE_TILES, (0,) * 4, 0xA7, 0x00),
@@ -201,7 +201,10 @@ PIECES_BANK := $%02X            ; patches/roompieces.py
 N_PLATFORM  := $C5FD            ; patches/newitems.py
 N_HIT       := $C5FE
 ICE_BLOCK   := $8A            ; roomdraw.py
-V_ICE       := $B940            ; patches/roompieces.py (MORE)
+V_MEET      := $B9A1            ; patches/roompuzzles.py: what is done there, for the rules from THERE on
+THERE       := $13
+V_DROPS     := $B9C0            ; what fell to another floor: how many bytes of these there are
+PICTURE     := $C7
 TWIN        := $50
 CART_ON     := $%04X
 CART_TILE   := $%02X
@@ -319,10 +322,10 @@ Run:
     call Dice
     call Raft
     call Stone
+    call Blocks
     ld   a, [R_SOLVED]
     and  a
     ret  nz
-    call Blocks
     ld   a, [R_FLAGS]
     bit  2, a
     jr   z, .noArrow
@@ -380,6 +383,24 @@ Pieces:
     ld   [hl+], a
     ld   [hl], BANK_SELF
     jp   OUT
+#ENDIF
+#IF ROOM_PIECES
+; As Pieces, in code that runs in the first of these banks (an entity's, or as he leaves): there it is as anywhere else
+PiecesPlain:
+    ld   a, [$DE04]
+    push af
+    ld   hl, $DE01              ; Farcall
+    ld   a, PIECES_BANK
+    ld   [hl+], a
+    ld   a, $40
+    ld   [hl+], a
+    ld   a, c
+    ld   [hl+], a
+    ld   [hl], BANK_SELF
+    call $0BD7
+    pop  af
+    ld   [$DE04], a
+    ret
 #ENDIF
 ; a: an object -> carry: it can be pushed, with a picture, a: which one (R_DICE). Keeps all else
 DieOf:
@@ -582,6 +603,10 @@ LoadHere:
     ei
     pop  bc
     pop  hl
+#IF ROOM_PIECES
+    xor  a
+    ld   [V_DROPS], a
+#ENDIF
     ld   a, b
     ld   [R_GROUP], a
     ldh  a, [$FFF8]
@@ -839,7 +864,7 @@ Looked:                         ; what all rules did, at once
     inc  b
     jp   .rule
 .looks:
-    db   0, 0, PRESSED, PRESSED, 0, 0, 0, 0, 0, PAD_LIT, STEPPED, LAMP_LIT, FLOOR, SWITCHED, 0, 0, $FF, 0, SUN_LIT
+    db   0, 0, PRESSED, PRESSED, 0, 0, 0, 0, 0, PAD_LIT, STEPPED, LAMP_LIT, FLOOR, SWITCHED, 0, 0, $FF, 0, SUN_LIT, 0, 0, 0, 0
 
 ; hl: what a rule does -> its squares, chest and moving floor here, at once (before the room is drawn). Carry: there are enemies, too
 Does:
@@ -1239,13 +1264,10 @@ Save:
     jr   nz, .die
 .noDie:
 #IF ROOM_PIECES
-    ld   a, [V_ICE]             ; an ice block slides: it stays where it is
-    and  a
-    jr   z, SaveBoard
-    ld   a, [V_ICE + 1]
-    ld   e, a
-    call Object
-    ld   [hl], ICE_BLOCK
+    ld   a, [R_FLAGS]
+    bit  4, a
+    ld   c, $0F                 ; LeavePuzzles
+    call nz, PiecesPlain
 #ENDIF
 SaveBoard:
     call Board.where
@@ -1653,19 +1675,8 @@ Gems:
     bit  4, a
     jr   z, .gems
     push bc
-    ld   a, [$DE04]
-    push af
-    ld   hl, $DE01              ; Farcall: patches/roompieces.py Draw (this runs in the bank of the entities, so as any other code)
-    ld   a, PIECES_BANK
-    ld   [hl+], a
-    ld   a, $40
-    ld   [hl+], a
-    ld   a, $0C
-    ld   [hl+], a
-    ld   [hl], BANK_SELF
-    call $0BD7
-    pop  af
-    ld   [$DE04], a
+    ld   c, $0C                 ; Draw
+    call PiecesPlain
     pop  bc
 .gems:
 #ENDIF
@@ -2846,6 +2857,14 @@ IsWeight:
     cp   ICE_BLOCK
     ret  z
     cp   TWIN
+    ret  z
+    cp   PICTURE
+    ret  z
+    cp   PICTURE + 1
+    ret  z
+    cp   PICTURE + 2
+    ret  z
+    cp   PICTURE + 3
 #ENDIF
     ret
 
@@ -3044,10 +3063,34 @@ Everywhere:
     scf
     ret
 WIDE:                           ; K, B, T, G, H, W, I, V, Q, J, L
-    db   1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 1, 1, 0, 1
+    db   1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1
 
 ; d: WHEN, b: the rule, c: how many cells, hl: these -> carry: so it is
 Test:
+#IF ROOM_PIECES
+    ld   a, d
+    sub  THERE
+    jr   c, .ours
+    push bc
+    ld   b, a
+    inc  b
+    ld   a, [V_MEET]
+.bit:
+    rra
+    dec  b
+    jr   nz, .bit
+    pop  bc
+    ret  c
+    ld   a, d                   ; C, F: none of these squares here: nothing is missing here
+    rra
+    ret  nc
+    ld   a, c
+    and  a
+    ret  nz
+    scf
+    ret
+.ours:
+#ENDIF
     ld   a, c                   ; none here: nothing is missing here, or there is nothing that could happen
     and  a
     jr   nz, .some
@@ -5133,6 +5176,8 @@ def _waits(drawing, rule, screen):
     """Is there something on this screen that has to be done for it? (Only for those that look at what is there: WIDE)"""
     if rule.when == "K":
         return any(roomdraw.ENEMIES[enemy][1] for enemy, _ in drawing.enemiesOn(screen, drawing.allEnemies()))
+    if rule.when == "M":
+        return any(tile in roomdraw.CARDS and drawing.screen[cell] == screen for cell, tile in enumerate(drawing.tiles))
     return any(drawing.screen[cell] == screen for cell in rule.cells)
 
 
@@ -5150,7 +5195,7 @@ def _screen(drawing, part, starts):
     data += bytes((len(later), *(number for cell, tile in later for number in (cellOf(cell), tile))))
     first = len(data)
     for rule in rules:
-        cells = [cell for cell in rule.cells if part.has(cell)] if rule.when not in "KZ" else []
+        cells = [cell for cell in rule.cells if part.has(cell)] if rule.when not in roomrules.PLAIN else []
         head = bytes((roomrules.WHEN.index(rule.when), 1 << rule.after if rule.after is not None else 0))
         body = bytes((rule.seconds, (1 << min(8, len(rule.cells))) - 1, len(cells), *where(cells)))
         if rule.when in MASKED:
@@ -5270,6 +5315,9 @@ def drawnLists(rom):
 def _setDrawer(rom):
     """What draws the gems: nobody touches it, and it does not count as an enemy"""
     rom.banks[0x20][roomdraw.GEM_DRAWER * 3:roomdraw.GEM_DRAWER * 3 + 3] = bytes((0x06, 0x40, BANK))
+    from patches import rupees
+    (bank, at), tile = puzzleart.CRYSTAL_FROM, puzzleart.CRYSTAL_TILE
+    rupees._tile(rom, tile, rom.banks[bank][at:at + 0x20])
     rom.banks[3][roomdraw.GEM_DRAWER] = 0x82          # physics: harmless, 2 sprites
     rom.banks[3][0x02F1 + roomdraw.GEM_DRAWER] = 0x02  # not one of "all enemies"
 
@@ -5322,7 +5370,7 @@ def _setEngine(rom, number):
     assert not any(bank[:TILES - 0x4000]) and CODE + len(code) <= TILES, len(code)
     bank[0:len(code)] = code
     bank[SOLID - 0x4000:SOLID - 0x4000 + 0x100] = rom.banks[8][PHYSICS:PHYSICS + 0x100]
-    for number, solid in roompieces.SOLID.items():
+    for number, solid in (*roompieces.SOLID.items(), *((number, solid) for number, (_, _, solid) in pieceart.EXTRA.items())):
         bank[SOLID - 0x4000 + number] = solid
 
 

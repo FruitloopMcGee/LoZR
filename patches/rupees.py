@@ -3,7 +3,7 @@
 # elsewhere they take the game's own sprite palettes, as near as those come.
 import assembler
 from assembler import ASM
-from patches import bank3e, pieceart
+from patches import bank3e, pieceart, puzzleart
 from patches.pickups import NUMBER_TILE
 
 # Sprite tiles in VRAM bank 1 (patches/bank3f.py loads $3F:6800 there at boot), free in every build. The game's rupee
@@ -28,7 +28,9 @@ COLORS = {
     (BLACK_TILE, 0x1C): ((3, 3, 4), (9, 9, 11), (24, 0, 3)),    # a rupoor
 }
 # What moves in rooms that players drew (patches/roompieces.py Draw): an ice block, the mirror statue. (Last: a core up to v0.29 has colors for 12)
-MOVERS = {(pieceart.pool().sprites["ice block"], 0x1B): pieceart.ICE_SPRITE_COLORS, **{(slot, 0x18): pieceart.TWIN_COLORS for slot in pieceart.STATUE_SLOTS}}
+MOVERS = {(pieceart.pool().sprites["ice block"], 0x1B): pieceart.ICE_SPRITE_COLORS, **{(slot, 0x18): pieceart.TWIN_COLORS for slot in pieceart.STATUE_SLOTS},
+          **{(slot, 0x1C): ((27, 18, 2), (4, 6, 18), (31, 30, 25)) for slot in (pieceart.pool().sprites["ice block"], 0xFE)},
+          **{(slot, 0x1A): puzzleart.THIEF_COLORS for slot in pieceart.STATUE_SLOTS[:2]}}
 # the color numbers of a tile's left half, right half and outline
 PARTS = {RUPEE_TILE: (2, 3, 1), BLACK_TILE: (3, 1, 2), GAME_TILE: (1, 2, 3), PALE_TILE: (3, 2, 1)}
 # "+20" over Link's head (patches/pickups.py): brighter than his green

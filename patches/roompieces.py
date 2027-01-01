@@ -17,14 +17,14 @@ import binascii
 
 import roomdraw
 from assembler import ASM, Assembler
-from patches import banks, pieceart
+from patches import banks, pieceart, puzzleart, roompuzzles
 from patches import ownrooms as ownrooms_
 
 BANK = banks.ROOM_PIECES
-CODE, TILES, KIND, PASS, ENDS, SOLIDS, BALLS, SETS, BALL_LISTS = 0x4000, 0x5C00, 0x6000, 0x6100, 0x6200, 0x6300, 0x6400, 0x6800, 0x5400  # the code, each object's 4 tiles, which kind it is,
-# does light go on there, where rails lead, how solid it is, the balls' lists, all pictures for each dungeon (its floor is behind the light)
-SET_SIZE = 0x300
-LOOKS, STATUE_SETS, WARP_LISTS, WARP_LISTS_TO = 0x6400, 0x4100, 0x5000, 0x8000  # where BALLS has nothing (only drawn rooms have any): the statue's sprites. In bank
+CODE, BALL_LISTS, TILES, KIND, PASS, ENDS, SOLIDS, BALLS = 0x4000, 0x6C00, 0x7400, 0x7800, 0x7900, 0x7A00, 0x7B00, 0x7C00  # the code, the balls' lists, each object's 4
+# tiles, which kind it is, does light go on there, where rails lead, how solid it is, for each room where its balls are
+SETS_BANK, SETS, SET_SIZE = banks.ROOM_PICTURES, 0x4100, 0x700  # all pictures for each dungeon (its floor is behind the light). Before them the code that loads them for other cores
+LOOKS, STATUE_SETS, PART_SETS, WARP_LISTS, WARP_LISTS_TO = 0x7C00, 0x4100, 0x4F00, 0x5A00, 0x8000  # where BALLS has nothing (only drawn rooms have any): the statue's sprites. In bank
 # ROOM_STATUE: its pictures, and for each drawn room the address of its V_WARPS
 STATE = 0xBFD8                                  # save memory, behind patches/roomrules.py STATE
 MORE = 0xB940                                   # ... and more of it: free from $B930 to $B9FF
@@ -91,12 +91,14 @@ WARP_SIZE   := $05
 LOOKS       := $%(looks)04X     ; for each way the statue can look (0-3) 5 times 4 sprites: two with its legs, three with its sword. Then where the pictures for each are
 LOOKS_AT    := LOOKS + 336
 STATUE_BANK := $%(statue_bank)02X
+PART_SETS   := $%(part_sets)04X
 SWITCH      := $%(ball_hit)02X
 R_ON        := $BF00            ; patches/roomrules.py
 R_FLAGS     := $BF01
 ICE_BLOCK   := $%(ice_block)02X
 TWIN        := $%(twin)02X
-SETS        := $%(sets)04X     ; the pictures
+SETS        := $%(sets)04X     ; the pictures, in their bank
+SETS_BANK   := $%(sets_bank)02X
 SET_SIZE    := $%(set_size)04X
 BALLS       := $%(balls)04X     ; for each room of our own the address of its balls: the cell, how many turn, these. $FF: no more
 BALL        := $%(ball)02X
@@ -127,14 +129,21 @@ N_HIT       := $%(hit)04X       ; a shot of its block hit this cell (+ 1), 0: no
     jp   LoadArt                ; +6
     jp   Pictures               ; +9: in each frame, in all rooms (patches/bank3e.asm/multiworld.asm)
     jp   Draw                   ; +12: what moves, from patches/roomrules.py's drawer
+    jp   LeavePuzzles           ; +15: as he leaves a screen of a big room
 
 Frame:
+    call Arrows
+    call Guard
     call Cart
     call Turn
     call Ball
     call Ice
     call Warps
     call Twin
+    call Tread
+    call GoOut
+    call Fires
+    call Thief
     ld   hl, P_COUNT
     inc  [hl]
     bit  0, [hl]
@@ -201,6 +210,7 @@ Load:
     ld   a, $FF
     ld   [de], a
     call LoadMore
+    call LoadPuzzles
     ld   a, [R_EYE]             ; (with the free camera he sees it already: then Frame draws it)
     and  a
     call z, Light
@@ -414,6 +424,14 @@ Turn:
     call Ahead
     ret  nc
 .hit:
+    ld   d, a                   ; a switch with a symbol (patches/roompuzzles.py)
+    sub  SYMBOLS
+    cp   $04
+    ld   a, d
+    jr   nc, .noSymbol
+    call Combination
+    jr   .turns
+.noSymbol:
     cp   BALL
     jr   z, .ball
     call Turned
@@ -465,8 +483,51 @@ Turn:
     ld   a, BALL_HIT
     jr   .turns
 
+; e: a cell -> carry: a block that is down is there, and Link is on it. Keeps e
+Under:
+    call There
+    cp   RED + 1
+    jr   z, .down
+    cp   BLUE + 1
+    jr   z, .down
+.no:
+    and  a
+    ret
+.down:
+    ldh  a, [$FF98]             ; (also if he is only partly on it)
+    ld   b, a
+    ld   a, e
+    and  $0F
+    swap a
+    add  a, $08
+    sub  b
+    add  a, $0C
+    cp   $19
+    jr   nc, .no
+    ldh  a, [$FF99]
+    ld   b, a
+    ld   a, e
+    and  $F0
+    add  a, $10
+    sub  b
+    add  a, $0C
+    cp   $19
+    ret
+
 ; a: an object -> carry: it can turn, a: what it is then. Keeps de
 Turned:
+    ld   b, RED + 1             ; (the blocks that go up and down)
+    cp   RED
+    jr   z, .is
+    dec  b
+    cp   RED + 1
+    jr   z, .is
+    ld   b, BLUE + 1
+    cp   BLUE
+    jr   z, .is
+    dec  b
+    cp   BLUE + 1
+    jr   z, .is
     ld   b, TURN_BACK
     cp   TURN_SLASH
     jr   z, .is
@@ -493,14 +554,20 @@ Ball:
     ld   a, [B_LEFT]
     and  a
     jr   z, .rests
-    dec  a
-    ld   [B_LEFT], a
     ld   a, [B_NEXT]
     ld   l, a
     ld   a, [B_NEXT + 1]
     ld   h, a
     ld   a, [hl+]
     ld   e, a
+    push hl
+    call Under                  ; (not under Link: then it waits)
+    pop  hl
+    ret  c
+    push hl
+    ld   hl, B_LEFT
+    dec  [hl]
+    pop  hl
     ld   a, l
     ld   [B_NEXT], a
     ld   a, h
@@ -998,19 +1065,9 @@ LoadMore:
     jr   nz, .none
     ld   [V_TWIN], a
     ld   [V_WARPS], a
-    ld   a, [$DE04]             ; its warp tiles are in another bank, with the code that gets them
-    push af
-    ld   hl, $DE01              ; Farcall
-    ld   a, STATUE_BANK
-    ld   [hl+], a
-    ld   a, $40
-    ld   [hl+], a
-    xor  a
-    ld   [hl+], a
-    ld   [hl], BANK_SELF
-    call $0BD7
-    pop  af
-    ld   [$DE04], a
+    ld   [V_ORDER], a
+    ld   bc, $%(statue_bank)02X00     ; its warp tiles are in another bank, with the code that gets them
+    call Far
     ld   hl, OBJECTS
 .cell:
     ld   a, [hl]
@@ -1180,6 +1237,9 @@ Ice:
     cp   LOW(V_UNDER) + 16
     jr   nz, .melted
     ; does he push one?
+    ld   a, [V_FALL]
+    and  a
+    jr   nz, .no
     call Stands
     jr   nc, .no
     ld   a, [$C133]             ; wCollisionType
@@ -1194,8 +1254,25 @@ Ice:
     jr   nz, .no
     call Ahead
     jr   nc, .no
+    ld   [V_KIND], a
     cp   ICE_BLOCK
-    jr   nz, .no
+    jr   z, .pushes
+    cp   PUSH_BLOCK             ; (the game pushes those, but not into a hole)
+    jr   nz, .noStone
+    push de
+    ldh  a, [$FF9E]
+    call Next
+    call There
+    pop  de
+    jr   nc, .no
+    cp   HOLE
+    jr   z, .pushes
+    jr   .no
+.noStone:
+    sub  PICTURE
+    cp   $04
+    jr   nc, .no
+.pushes:
     ld   hl, V_PUSH
     inc  [hl]
     ld   a, [hl]
@@ -1229,6 +1306,13 @@ Ice:
     ld   [V_PUSH], a
     ret
 .slides:
+    ld   a, [V_KIND]            ; (half as fast)
+    cp   ICE_BLOCK
+    jr   z, .moves
+    ld   a, [P_COUNT]
+    rra
+    ret  c
+.moves:
     ld   a, [V_WAY]
     ld   hl, V_X
     call Glide
@@ -1236,7 +1320,15 @@ Ice:
     dec  [hl]
     dec  [hl]
     ret  nz
-    ; it is in the middle of a cell: a warp tile?
+    ; it is in the middle of a cell: a hole, a warp tile?
+    ld   a, [V_CELL]
+    ld   e, a
+    call There
+    cp   HOLE
+    jp   z, Falls
+    ld   a, [V_KIND]
+    cp   ICE_BLOCK
+    jr   nz, .rests
     ld   a, [V_CELL]
     ld   e, a
     call Leads
@@ -1263,12 +1355,13 @@ Ice:
     call .goes
     ld   a, $10
     jr   c, .on
+    ld   a, $09                 ; JINGLE_BUMP
+    ldh  [$FFF2], a
+.rests:
     ld   a, [V_CELL]            ; it stays here
     ld   e, a
     call Cover
-    ld   a, $09                 ; JINGLE_BUMP
-    ldh  [$FFF2], a
-    ld   a, ICE_BLOCK
+    ld   a, [V_KIND]
     jp   Put
 .on:
     ld   [V_ICE], a
@@ -1278,8 +1371,18 @@ Ice:
     ld   e, a
     ld   a, [V_WAY]
     call Next
+    call There
+    jr   nc, .full
+    cp   HOLE
+    jr   nz, .full
+    ld   a, [V_KIND]            ; (no part of a picture falls)
+    sub  PICTURE
+    cp   $04
+    jr   nc, .room
+.full:
     call Free
     ret  nc
+.room:
     ld   a, e
     ld   [V_CELL], a
     scf
@@ -2133,11 +2236,27 @@ Draw:
     xor  a
     ldh  [$FFF1], a
     ldh  [$FFED], a
+    call .crystals
     ld   a, [V_ICE]
-    and  a
+    ld   hl, V_FALL
+    or   [hl]
     jr   z, .noIce
     ld   hl, V_X
     ld   de, .ice
+    ld   a, [V_KIND]
+    cp   ICE_BLOCK
+    jr   z, .isIce
+    ld   de, .stone
+    cp   PUSH_BLOCK
+    jr   nz, .noStone
+    ld   a, [V_FALL]
+    and  a
+    jr   z, .isIce
+    ld   de, .falls
+    jr   .isIce
+.noStone:
+    ld   de, .part
+.isIce:
     call .show
 .noIce:
     ld   a, [V_TWIN]
@@ -2165,6 +2284,13 @@ Draw:
     ld   c, $04
     call $3CE6                  ; RenderActiveEntitySpritesRect
 .noTwin:
+    ld   a, [V_THIEF]
+    cp   $01
+    jr   nz, .noThief
+    ld   hl, V_TPX
+    ld   de, .thief
+    call .show
+.noThief:
     pop  bc
     pop  af
     ldh  [$FFEC], a
@@ -2173,6 +2299,59 @@ Draw:
     pop  af
     ld   [$DBAF], a
     ret
+; Each crystal: a blue one, and red as it was hit (or still has to be). With many: every other one in each frame
+.crystals:
+    ld   hl, OBJECTS
+    ld   b, $00
+.crystal:
+    ld   a, [hl]
+    ld   de, .blue
+    cp   BALL
+    jr   z, .one
+    ld   de, .red
+    cp   SWITCH
+    jr   nz, .next
+.one:
+    inc  b
+    push hl
+    push bc
+    ld   a, [V_MANY]
+    cp   $07
+    jr   c, .all
+    ld   a, [P_COUNT]
+    xor  b
+    rra
+    jr   c, .not
+.all:
+    ld   a, l
+    sub  LOW(OBJECTS)
+    call Place
+    ld   h, b
+    ld   l, c
+    ld   a, [P_AT]
+    add  a, h
+    sub  $08
+    ldh  [$FFEE], a
+    ld   a, [P_AT + 1]
+    add  a, l
+    sub  $10
+    ldh  [$FFEC], a
+    call .draw
+.not:
+    pop  bc
+    pop  hl
+.next:
+    inc  l
+    ld   a, l
+    cp   LOW(OBJECTS) + $7A
+    jr   nz, .crystal
+    ld   a, b
+    ld   [V_MANY], a
+    ret
+.blue:
+    db   $%(crystal)02X, $0B, $%(crystal)02X, $2B
+.red:
+    db   $%(crystal)02X, $0A, $%(crystal)02X, $2A
 .show:                          ; hl: where, de: its two halves, for LoZR's core and for others
     call .place
     call HasPictures
@@ -2200,6 +2379,14 @@ Draw:
     add  a, b
     ldh  [$FFEC], a
     ret
+.thief:
+    db   $F2, $1A, $F4, $1A, $36, $02, $36, $22
+.stone:                         ; (the game's own)
+    db   $F8, $17, $FA, $17, $F8, $17, $FA, $17
+.falls:
+    db   $F2, $0F, $F2, $2F, $36, $03, $36, $23
+.part:
+    db   $%(ice_sprite)02X, $1C, $FE, $1C, $36, $03, $36, $23
 .ice:
     db   $%(ice_sprite)02X, $1B, $%(ice_sprite)02X, $3B, $36, $03, $36, $23
 
@@ -2290,7 +2477,7 @@ Pictures:
     ld   [hl+], a
     ld   a, d
     ld   [hl+], a
-    ld   a, BANK_SELF
+    ld   a, SETS_BANK
     ld   [hl+], a
     ld   a, $%(first)02X
     ld   [hl+], a
@@ -2300,13 +2487,13 @@ Pictures:
     ld   [hl+], a
     ld   a, [$DBA5]             ; wIsIndoor
     and  a
-    jr   z, .outside
+    jp   z, .outside
 #IF ROOM_PIECES
     call $27D0                  ; EnableSRAM
     ld   a, [C_ON]
     cp   $02
     ld   a, HIGH($%(sprites)04X)
-    jr   z, .inside
+    jp   z, .inside
     ldh  a, [$%(own_map)04X]    ; the statue has its own, each with what it looks like now
     cp   $%(drawn_map)02X
     jr   c, .noTwin
@@ -2316,6 +2503,51 @@ Pictures:
     ld   a, [R_FLAGS]
     bit  4, a
     jr   z, .noTwin
+    ld   a, [V_FALL]            ; (a block that falls gets smaller)
+    and  a
+    jr   z, .noFall
+    dec  a
+    rra
+    rra
+    rra
+    and  $03
+    add  a, HIGH(PART_SETS) + 7
+    ld   [hl+], a
+    ld   [hl], STATUE_BANK
+    jr   .send
+.noFall:
+    ld   a, [V_ICE]             ; (a part of the picture that moves)
+    and  a
+    jr   z, .noPart
+    ld   a, [V_KIND]
+    sub  PICTURE
+    cp   $04
+    jr   nc, .noPart
+    add  a, HIGH(PART_SETS)
+    ld   [hl+], a
+    ld   [hl], STATUE_BANK
+    jr   .send
+.noPart:
+    ld   a, [V_THIEF]
+    dec  a
+    jr   nz, .noThief
+    ld   a, [V_STUCK]
+    and  a
+    ld   b, $02
+    jr   nz, .thief
+    ld   a, [V_TLEFT]           ; (its feet)
+    rra
+    rra
+    rra
+    and  $01
+    ld   b, a
+.thief:
+    ld   a, b
+    add  a, HIGH(PART_SETS) + 4
+    ld   [hl+], a
+    ld   [hl], STATUE_BANK
+    jr   .send
+.noThief:
     ld   a, [V_TWIN]
     inc  a
     jr   z, .noTwin
@@ -2333,7 +2565,7 @@ Pictures:
 .noTwin:
 #ENDIF
     ld   a, HIGH($%(sprites)04X) + 5
-    jr   .inside
+    jp   .inside
 .outside:
     ld   a, HIGH($%(sprites)04X)
     inc  a
@@ -2342,7 +2574,7 @@ Pictures:
     ld   a, [N_RIDE]            ; on the raft: it bobs, and lies as he looks
     dec  a
     ld   a, b
-    jr   nz, .inside
+    jp   nz, .inside
     ldh  a, [$FFE7]             ; hFrameCounter
     swap a
     and  $01
@@ -2351,7 +2583,7 @@ Pictures:
     ldh  a, [$FF9E]             ; hLinkDirection: right, left, up, down
     bit  1, a
     ld   a, b
-    jr   nz, .inside
+    jp   nz, .inside
     add  a, $02
 #ENDIF
 .inside:
@@ -2366,23 +2598,22 @@ Pictures:
 LoadArt:
     call HasPictures
     ret  z
-    ld   a, $01
-    ldh  [$FF4F], a             ; rVBK
-    ldh  a, [$FFF7]             ; hMapId
-    and  $07
-    ld   hl, SETS
-    ld   bc, SET_SIZE
-    inc  a
-    jr   .map2
-.map:
-    add  hl, bc
-.map2:
-    dec  a
-    jr   nz, .map
-    ld   de, $%(vram)04X
-    call $2914                  ; CopyData
-    xor  a
-    ldh  [$FF4F], a
+    ld   bc, $%(sets_bank)02X00
+; b: a bank, c: the low byte of an address at its start: what is there runs. Changes all
+Far:
+    ld   a, [$DE04]
+    push af
+    ld   hl, $DE01              ; Farcall
+    ld   a, b
+    ld   [hl+], a
+    ld   a, $40
+    ld   [hl+], a
+    ld   a, c
+    ld   [hl+], a
+    ld   [hl], BANK_SELF
+    call $0BD7
+    pop  af
+    ld   [$DE04], a
     ret
 """
 
@@ -2416,9 +2647,31 @@ def _floorOf(rom, map_nr):
 
 def addArt(rom, pieces=True):
     """pieces: False: only for the new items"""
-    bank, pool = rom.banks[BANK], pieceart.pool()
+    bank, pool = rom.banks[SETS_BANK], pieceart.pool()
+    code = binascii.unhexlify(ASM("""
+        ld   a, $01
+        ldh  [$FF4F], a             ; rVBK
+        ldh  a, [$FFF7]             ; hMapId
+        and  $07
+        ld   hl, $%04X
+        ld   bc, $%04X
+        inc  a
+        jr   map2
+    map:
+        add  hl, bc
+    map2:
+        dec  a
+        jr   nz, map
+        ld   de, $%04X
+        ld   bc, $%04X
+        call $2914                  ; CopyData
+        xor  a
+        ldh  [$FF4F], a
+        ret
+    """ % (SETS + (pieceart.FIRST_TILE - pieceart.MORE_TILES) * 16, SET_SIZE, VRAM, min(pieceart.LOADED * 16, len(pool.tiles) * 16)), 0x4000))
+    bank[:len(code)] = code
     for map_nr in range(8):
-        data, at = (pool.beams(_floorOf(rom, map_nr)) if pieces else bytes(0xC0)) + pool.data(), SETS - 0x4000 + map_nr * SET_SIZE
+        data, at = pool.data(pool.overFloor(_floorOf(rom, map_nr)) if pieces else bytes(len(pool.OVER_FLOOR) * 0x40)), SETS - 0x4000 + map_nr * SET_SIZE
         assert len(data) <= SET_SIZE and at + SET_SIZE <= 0x4000
         bank[at:at + len(data)] = data
     inside, outside, other = pool.spriteData()
@@ -2430,7 +2683,7 @@ def addArt(rom, pieces=True):
 
 def _addStatue(rom, others):
     """Its pictures (with the others, where these are not in its place), and its sprites for each way it can look"""
-    here, statue, sets = rom.banks[BANK], rom.banks[banks.ROOM_STATUE], []
+    here, statue, sets, pool = rom.banks[BANK], rom.banks[banks.ROOM_STATUE], [], pieceart.pool()
     for way in range(4):  # right, left, up, down
         for pose in range(5):
             sprites, body, sword = pieceart.statueLook(rom, way, pose)
@@ -2444,17 +2697,37 @@ def _addStatue(rom, others):
             here[LOOKS - 0x4000 + 336 + n] = (STATUE_SETS >> 8) + sets.index(data)
     here[LOOKS - 0x4000 + 320:LOOKS - 0x4000 + 336] = bytes((0, 0, 0, 4, 0, 8, 2, 4, 0, 0, 0xFF, 0, 0, 0, 0xFF, 0))
     at = STATUE_SETS - 0x4000
-    assert STATUE_SETS + len(sets) * 0x100 <= WARP_LISTS
+    assert STATUE_SETS + len(sets) * 0x100 <= PART_SETS
     statue[at:at + len(sets) * 0x100] = b"".join(sets)
+    for n, number in enumerate(roomdraw.PICTURE):  # the parts of the sliding picture, as they move
+        rows, data = [row.translate({ord("0"): "3", ord("1"): "3", ord("3"): "1"}) for row in puzzleart.LOOKS[number][0]], bytearray(others)
+        for slot, left in ((pool.sprites["ice block"], 0), (0xFE, 8)):
+            at = (slot - pieceart.SPRITE_TILE) * 16
+            data[at:at + 32] = pieceart.tileBytes([row[left:left + 8] for row in rows])
+        statue[PART_SETS - 0x4000 + n * 0x100:PART_SETS - 0x4000 + n * 0x100 + 0x100] = data
+    wide = lambda art: [row * 2 for row in art.replace(".", "0").split()]
+    for n, size in enumerate((6, 10, 14), 7):  # blocks that fall: a stone one and an ice block
+        data = bytearray(others)
+        stone = [row[:8] + row[:8][::-1] for row in wide(pieceart.BLOCK_SPRITE.translate({ord("1"): "3", ord("3"): "1"}))]
+        for slot, rows in ((0xF2, stone), (pool.sprites["ice block"], pieceart.iceSprite())):
+            at = (slot - pieceart.SPRITE_TILE) * 16
+            data[at:at + 32] = pieceart.tileBytes(puzzleart.shrunk(rows, size))
+        statue[PART_SETS - 0x4000 + n * 0x100:PART_SETS - 0x4000 + n * 0x100 + 0x100] = data
+    for n, rows in enumerate(puzzleart.THIEF, 4):
+        data = bytearray(others)
+        for slot, left in zip(pieceart.STATUE_SLOTS, (0, 8)):
+            at = (slot - pieceart.SPRITE_TILE) * 16
+            data[at:at + 32] = pieceart.tileBytes([row[left:left + 8] for row in rows])
+        statue[PART_SETS - 0x4000 + n * 0x100:PART_SETS - 0x4000 + n * 0x100 + 0x100] = data
 
 
 def tileAt(number, map_nr):
     """(bank, where in it) of this tile: one of the video memory's bank 1"""
-    return BANK, SETS - 0x4000 + map_nr * SET_SIZE + (number - pieceart.FIRST_TILE) * 16
+    return SETS_BANK, SETS - 0x4000 + map_nr * SET_SIZE + (number - pieceart.MORE_TILES) * 16
 
 
 def isPiece(number):
-    return number in SOLID or number in pieceart.EXTRA and pieceart.EXTRA[number][0] in ("ice", "warp")
+    return number in SOLID or number in pieceart.EXTRA and pieceart.EXTRA[number][0] != "floor"
 
 
 def addColors(rom):
@@ -2486,6 +2759,9 @@ def tileColors():
     for number, colors in {roomdraw.ICE_BLOCK: pieceart.ICE_BLOCK_COLORS, **pieceart.WARP_COLORS}.items():
         for tile, _ in pieceart.pool().objects[number]:
             found[tile, 0x80 | bossdoors.VRAM1] = tuple(r | g << 5 | b << 10 for r, g, b in colors)
+    for some, colors in puzzleart.OWN_COLORS:
+        for tile in {tile for number in some for tile, _ in pieceart.pool().objects[number]}:
+            found[tile, 0x80 | bossdoors.VRAM1] = tuple(OWN if color is None else color[0] | color[1] << 5 | color[2] << 10 for color in colors)
     return {number: found for number in range(8)}
 
 
@@ -2499,12 +2775,12 @@ def addCode(rom):
     from patches import ownrooms
     from patches.roomrules import PHYSICS
     from patches import newitems
-    names = {"bank": BANK, "looks": LOOKS, "statue_bank": banks.ROOM_STATUE, "drawn_map": DRAWN_MAP, "pressed": roomdraw.PRESSED, "more": MORE, "ice_block": roomdraw.ICE_BLOCK, "warps": ", ".join(map(str, roomdraw.WARPS)), "twin": roomdraw.TWIN, "free": ", ".join(map(str, roomdraw.FREE)), "ice_sprite": pieceart.pool().sprites["ice block"], "platform": newitems.PLATFORM, "hit": newitems.HIT, "ride": newitems.STATE, "sprite_bank": banks.NEW_ITEMS, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
+    names = {"bank": BANK, "crystal": puzzleart.CRYSTAL_TILE, "looks": LOOKS, "statue_bank": banks.ROOM_STATUE, "part_sets": PART_SETS, "drawn_map": DRAWN_MAP, "pressed": roomdraw.PRESSED, "more": MORE, "ice_block": roomdraw.ICE_BLOCK, "warps": ", ".join(map(str, roomdraw.WARPS)), "twin": roomdraw.TWIN, "free": ", ".join(map(str, roomdraw.FREE)), "ice_sprite": pieceart.pool().sprites["ice block"], "platform": newitems.PLATFORM, "hit": newitems.HIT, "ride": newitems.STATE, "sprite_bank": banks.NEW_ITEMS, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
              "turn_slash": roomdraw.TURN_SLASH, "turn_back": roomdraw.TURN_BACK, "sun": roomdraw.SUN, "sun_lit": roomdraw.SUN_LIT, "beam": roomdraw.BEAMS[0], "pit_beam": roomdraw.PIT_BEAMS[0],
              "light_down": roomdraw.LIGHT_DOWN, "light_up": roomdraw.LIGHT_UP, "light_left": roomdraw.LIGHT_LEFT, "light_right": roomdraw.LIGHT_RIGHT,
-             "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "sets": SETS, "set_size": SET_SIZE, "vram": VRAM, "sprites": SPRITES, "first": pieceart.FIRST_TILE, "count": len(pieceart.pool().tiles)}
+             "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "sets": SETS, "sets_bank": SETS_BANK, "set_size": SET_SIZE, "vram": VRAM, "sprites": SPRITES, "first": pieceart.MORE_TILES, "count": 0x100 - pieceart.MORE_TILES}
     asm = Assembler()
-    asm.process(CODE_ASM % names, base_address=CODE, bank=BANK)
+    asm.process((CODE_ASM.replace("\n    jp   Frame ", roompuzzles.CONSTANTS + "\n    jp   Frame ", 1) + roompuzzles.CODE_ASM) % {**names, **roompuzzles.names()}, base_address=CODE, bank=BANK)
     asm.link()
     code, bank = list(asm.getSections())[0].data, rom.banks[BANK]
     assert not any(bank) and CODE + len(code) <= BALL_LISTS, len(code)
@@ -2513,6 +2789,9 @@ def addCode(rom):
 
 def addPieces(rom):
     """Its bank"""
+    for room, here in rom.own_rooms.items():  # (Link falls to the room with the next number)
+        part = here.part()
+        assert not part or roomdraw.HOLE not in part.tiles or rom.own_rooms[room + 1].part().drawing is part.drawing and rom.own_rooms[room + 1].part().n == part.n + 1
     from patches import ownrooms
     from patches.roomrules import PHYSICS
     addCode(rom)
@@ -2567,7 +2846,7 @@ def _addWarps(rom):
         ld   a, [hl]
         ld   [de], a
         inc  a
-        ret  z
+        jr   z, order
         ld   b, $05
     byte:
         ld   a, [hl+]
@@ -2576,13 +2855,33 @@ def _addWarps(rom):
         dec  b
         jr   nz, byte
         jr   next
-    """ % (ownrooms_.HRAM + 1, WARP_LISTS, MORE + 48), 0x4000))
+    order:
+        inc  hl
+        ld   de, $%04X
+    cell:
+        ld   a, [hl+]
+        ld   [de], a
+        inc  de
+        inc  a
+        jr   nz, cell
+        ld   de, $%04X
+        ld   b, $04
+    part:
+        ld   a, [hl+]
+        ld   [de], a
+        inc  de
+        dec  b
+        jr   nz, part
+        ret
+    """ % (ownrooms_.HRAM + 1, WARP_LISTS, MORE + 48, MORE + roompuzzles.MORE + 9, MORE + roompuzzles.MORE + 19), 0x4000))
     bank[:len(code)] = code
     for room, here in rom.own_rooms.items():
         part = here.part()
         data = b"".join(_warp(part, cell) for cell in part.drawing.warps if part.has(cell)) if part else b""
-        if data:
-            data += b"\xFF"
+        picture = [cell for rule in part.drawing.rules if rule.when == "F" for cell in rule.cells if part.has(cell)] if part else []
+        order = [cell for rule in part.drawing.rules if rule.when == "C" for cell in rule.cells if part.has(cell)] if part else []
+        if data or order or picture:
+            data += b"\xFF" + bytes(cellOf(part.local(cell)) for cell in order) + b"\xFF" + (bytes(cellOf(part.local(cell)) for cell in picture) or b"\xFF" * 4)
             if data not in lists:
                 assert at + len(data) <= WARP_LISTS_TO, "too many warp tiles"
                 bank[at - 0x4000:at - 0x4000 + len(data)] = data

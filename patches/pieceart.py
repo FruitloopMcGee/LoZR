@@ -6,9 +6,12 @@ import functools
 import math
 
 import roomdraw
+from patches import puzzleart
 
 FLIP_X, FLIP_Y = 0x20, 0x40
 FIRST_TILE = 0xA0                               # in the video memory's bank 1, but only without the LoZR core (that takes them from the ROM): the trade items' place
+MORE_TILES = 0x90                                # (those that it has no space for. Only the core shows these)
+LOADED = 0x38                                    # how many of them others get, there is no place for more
 SPRITE_TILE = 0xF0                              # the same for the sprites. Without that core there are none
 BEAM_COLORS = (31, 31, 17), (31, 27, 6)          # its middle and its edge, with the LoZR core
 
@@ -45,7 +48,8 @@ STRIKE = {"down": ((0x12, 0, 0, ((-16, 0, 6, 0), (-8, 0, 8, 0))), (0x13, 0, 0, (
           "left": ((0x16, 0, 0, ((0, -16, 4, FLIP_Y),)), (0x17, 0, 0, ((-13, -13, 10, 0), (-5, -13, 12, 0))), (0x10, -3, 0, ((-19, 0, 6, 0), (-11, 0, 8, 0))))}
 STATUE_SLOTS = (0xF2, 0xF4, 0xF0, 0xFE)          # its two halves, the sword (nothing else has these while it strikes, but the shot of the Ice Rod)
 # {object: (what it looks like, the object with the same colors, how solid it is)}. These numbers are only free in rooms that players drew (patches/roomrules.py drawnLists)
-EXTRA = {roomdraw.ICE_BLOCK: ("ice", 0xA7, 0x01), **{number: ("warp", (0xAA, 0xA7, 0x0D)[n], 0x00) for n, number in enumerate(roomdraw.WARPS)}, roomdraw.TWIN: ("floor", roomdraw.FLOOR, 0x00)}
+EXTRA = {roomdraw.ICE_BLOCK: ("ice", 0xA7, 0x01), **{number: ("warp", (0xAA, 0xA7, 0x0D)[n], 0x00) for n, number in enumerate(roomdraw.WARPS)}, roomdraw.TWIN: ("floor", roomdraw.FLOOR, 0x00), roomdraw.THIEF: ("floor", roomdraw.FLOOR, 0x00),
+         **{number: ("drawn", like, solid) for number, (_, like, solid) in puzzleart.LOOKS.items()}}
 # Their own colors, with the LoZR core: 0-3 as tiles, 1-3 as sprites
 ICE_BLOCK_COLORS = (31, 31, 31), (21, 28, 31), (12, 21, 30), (4, 8, 20)
 ICE_SPRITE_COLORS = (4, 8, 20), (12, 21, 30), (23, 29, 31)
@@ -193,6 +197,15 @@ def ownPicture(rom, number):
     if number in roomdraw.WARPS:
         half = _halves(WARP_ART)
         return [[WARP_COLORS[number][int(color)] for color in row] for row in half + half[::-1]]
+    if number in puzzleart.CRYSTAL_COLORS:
+        (bank, at), colors = puzzleart.CRYSTAL_FROM, puzzleart.CRYSTAL_COLORS[number]
+        half = [[rom.banks[bank][at + row * 2] >> bit & 1 | (rom.banks[bank][at + row * 2 + 1] >> bit & 1) << 1 for bit in range(7, -1, -1)] for row in range(16)]
+        return [[colors[color - 1] if color else None for color in row + row[::-1]] for row in half]
+    if number == roomdraw.THIEF:
+        return [[puzzleart.THIEF_COLORS[int(color) - 1] if color != "0" else None for color in row] for row in puzzleart.THIEF[0]]
+    for some, colors in puzzleart.OWN_COLORS:
+        if number in some:
+            return [[colors[int(color)] for color in row] for row in puzzleart.LOOKS[number][0]]
     if number == roomdraw.TWIN:
         data = statueLook(rom, 3, 0)[1]
         half = lambda at, row: [data[at + row * 2] >> bit & 1 | (data[at + row * 2 + 1] >> bit & 1) << 1 for bit in range(7, -1, -1)]
@@ -221,29 +234,48 @@ def statueLook(rom, way, pose):
     return data + bytes((0, 0, 0xFF, 0)) * (4 - len(sprites)), body, tiles
 
 
+def iceSprite():
+    return _halves(ICE_BLOCK_ART.translate({ord("0"): "3", ord("3"): "1", ord("1"): "3", ord("."): "0"}))
+
+
+def tileNumber(n):
+    """Of the nth of our tiles"""
+    return FIRST_TILE + n if FIRST_TILE + n < 0x100 else MORE_TILES + n + FIRST_TILE - 0x100
+
+
 class Pool:
-    """The 8x8 tiles. Those of the beams on the floor come first: they are others in each dungeon"""
+    """The 8x8 tiles. Those that are drawn over the floor come first: they are others in each dungeon"""
+    OVER_FLOOR = (*roomdraw.BEAMS, roomdraw.GRID, roomdraw.TRAIL)
+
     def __init__(self):
         self.tiles, self.objects = [], {}
-        for number in roomdraw.BEAMS:
+        for number in self.OVER_FLOOR:
             self.objects[number] = [(FIRST_TILE + len(self.tiles) + n, 0) for n in range(4)]
             self.tiles += [None] * 4
+        self.objects[roomdraw.THIEF] = self.objects[roomdraw.GRID]
         for number, rows in pictures().items():
-            if number not in roomdraw.BEAMS:
+            if number not in self.OVER_FLOOR:
                 self.objects[number] = [self._add([row[x:x + 8] for row in rows[y:y + 8]]) for y in (0, 8) for x in (0, 8)]
         for number, (look, _, _) in EXTRA.items():  # (each warp has its own tile: patches/tilecolors.py gives it its own colors)
             if look == "ice":
                 rows = _halves(ICE_BLOCK_ART.replace(".", "3"))
                 self.objects[number] = [self._add([row[x:x + 8] for row in rows[y:y + 8]]) for y in (0, 8) for x in (0, 8)]
             elif look == "warp":
-                self.objects[number] = [(FIRST_TILE + len(self.tiles), flip) for flip in (0, FLIP_X, FLIP_Y, FLIP_X | FLIP_Y)]
+                self.objects[number] = [(tileNumber(len(self.tiles)), flip) for flip in (0, FLIP_X, FLIP_Y, FLIP_X | FLIP_Y)]
                 self.tiles.append(WARP_ART.split())
         # The new items in the inventory (8x16: the upper, then the lower half), with that screen's colors
         self.icons = {}
         for name, art in (("somaria", SOMARIA_SPRITE), ("icerod", ICE_ROD_SPRITE)):
             rows = art.replace(".", "0").translate({ord("1"): "3", ord("2"): "1", ord("3"): "0"}).split()
-            self.icons[name] = FIRST_TILE + len(self.tiles)
+            self.icons[name] = tileNumber(len(self.tiles))
             self.tiles += [rows[:8], rows[8:]]
+        alone = [some for some, _ in puzzleart.OWN_COLORS]
+        for some in (tuple(number for number in puzzleart.LOOKS if number not in puzzleart.FLOORED and not any(number in other for other in alone)), *alone):
+            first = len(self.tiles) if some in alone else 0
+            for number in some:
+                picture = puzzleart.LOOKS[number][0]
+                self.objects[number] = [self._add([row[x:x + 8] for row in picture[y:y + 8]], first) for y in (0, 8) for x in (0, 8)]
+        assert len(self.tiles) <= 0x100 - MORE_TILES, len(self.tiles)
         # As sprites (8x16, of the wide ones the left half), one set for inside and one for outside: those of both have the same numbers
         self.sprites = {}
         cart, nothing = _halves(CART_ART.replace(".", "0")), ["0" * 16] * 16
@@ -252,24 +284,27 @@ class Pool:
         self.sets = [[], [], []]  # (the third: inside, while nobody rides a cart)
         for inside, outside in ((("cart", cart), ("raft 1", nothing)), (("front", front), ("raft 2", nothing)), (("platform", wide(PLATFORM_SPRITE)), ("raft 3", nothing)),  # (the game's own: raft)
                                 *((one, one) for one in (("block", wide(BLOCK_SPRITE)), ("somaria", wide(SOMARIA_SPRITE)), ("icerod", wide(ICE_ROD_SPRITE)), ("raft", wide(RAFT_ITEM)), ("ice", wide(ICE_SPRITE))))):
-            other = {"cart": ("ice block", _halves(ICE_BLOCK_ART.translate({ord("0"): "3", ord("3"): "1", ord("1"): "3", ord("."): "0"}))), "front": ("twin", nothing)}.get(inside[0], inside)
+            other = {"cart": ("ice block", iceSprite()), "front": ("twin", nothing)}.get(inside[0], inside)
             for (name, rows), tiles in zip((inside, outside, other), self.sets):
                 self.sprites[name] = SPRITE_TILE + len(tiles)
                 tiles += [[row[:8] for row in rows[y:y + 8]] for y in (0, 8)]
         assert all(len(tiles) <= 16 for tiles in self.sets)
 
-    def _add(self, tile):
+    def _add(self, tile, first=0):
+        """first: it may only be one of those from here on"""
         for flip in (0, FLIP_X, FLIP_Y, FLIP_X | FLIP_Y):
             other = [row[::-1] for row in tile] if flip & FLIP_X else tile
             other = other[::-1] if flip & FLIP_Y else other
-            if other in self.tiles:
-                return FIRST_TILE + self.tiles.index(other), flip
+            if other in self.tiles[first:]:
+                return tileNumber(self.tiles.index(other, first)), flip
         self.tiles.append(tile)
-        return FIRST_TILE + len(self.tiles) - 1, 0
+        return tileNumber(len(self.tiles) - 1), 0
 
-    def data(self):
-        """Without the beams on the floor"""
-        return b"".join(_bytes(tile) for tile in self.tiles[12:])
+    def data(self, over_floor):
+        """From MORE_TILES on. over_floor: what overFloor gives for this dungeon"""
+        here = over_floor + b"".join(_bytes(tile) for tile in self.tiles[len(self.OVER_FLOOR) * 4:])
+        split = (0x100 - FIRST_TILE) * 16
+        return here[split:].ljust((FIRST_TILE - MORE_TILES) * 16, b"\0") + here[:split]
 
     def spriteData(self):
         """Inside, outside, and inside while nobody rides a cart"""
@@ -289,12 +324,18 @@ class Pool:
         whole = [[row + row[::-1] for row in half] for half in pictures]
         return ahead + [b"".join(_bytes(["".join(rows[x][y] for x in range(at, at + 8)) for y in range(16)]) for at in (0, 8, 16)) for rows in whole]
 
-    @staticmethod
-    def beams(floor):
+    @classmethod
+    def overFloor(cls, floor):
         """Those, in a dungeon with this floor"""
-        return b"".join(_bytes([row[x:x + 8] for row in overFloor(pictures()[number], floor)[y:y + 8]]) for number in roomdraw.BEAMS for y in (0, 8) for x in (0, 8))
+        picture = lambda number: puzzleart.LOOKS[number][0] if number in puzzleart.LOOKS else pictures()[number]
+        return b"".join(_bytes([row[x:x + 8] for row in overFloor(picture(number), floor)[y:y + 8]]) for number in cls.OVER_FLOOR for y in (0, 8) for x in (0, 8))
 
 
 @functools.lru_cache(None)
 def pool():
     return Pool()
+
+
+def tileBytes(rows):
+    """Rows of 8 as the game has them"""
+    return _bytes(rows)

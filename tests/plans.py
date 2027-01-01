@@ -47,7 +47,9 @@ def drawRoom(r):
             enemies = ",".join(some)
         if r.random() < .4:
             puzzles(r, tiles, [n for n in inside if tiles[n] == roomdraw.FLOOR])
-        turning, balls = [n for n in range(80) if tiles[n] in roomdraw.TURNS], []
+        if event == "R" and rules and r.random() < .4:
+            rules = morePuzzles(r, tiles, [n for n in inside if tiles[n] == roomdraw.FLOOR], rules, enemies)
+        turning, balls = [n for n in range(80) if tiles[n] in roomdraw.TURNS and tiles[n] not in roomdraw.COLORED], []
         for ball in r.sample([n for n in inside if tiles[n] == roomdraw.FLOOR], r.randint(1, 3)) if turning and tiles.count(roomdraw.FLOOR) > 9 and r.random() < .6 else ():
             tiles[ball] = roomdraw.BALL
             balls.append("%d:%s" % (ball, ".".join(map(str, r.sample(turning, r.randint(1, len(turning)))[:16]))))
@@ -95,6 +97,44 @@ def puzzles(r, tiles, free):
         tiles[take()] = roomdraw.ICE_BLOCK
     for tile in roomdraw.WARPS[:r.choice((0, 1, 1, 2, 3))]:
         tiles[take()] = tiles[take()] = tile
+
+
+def morePuzzles(r, tiles, free, rules, enemies):
+    """Those that have a rule of their own, which comes last. And some that go anywhere"""
+    import roomdraw
+    free, take = r.sample(free, len(free)), lambda: free.pop()
+    if len(free) < 14:
+        return rules
+    kind, more = r.choice("CMF-----" if enemies else "CMFEE----"), ""
+    if kind == "C":
+        cells = [take() for _ in range(r.randint(2, 4))]
+        for cell in cells:
+            tiles[cell] = r.choice(roomdraw.SYMBOLS)
+        more = "C" + ".".join("%02d" % cell for cell in cells)
+    elif kind == "M":
+        for card in r.sample(roomdraw.CARDS, r.randint(1, 3)):
+            tiles[take()] = tiles[take()] = card
+        more = "M"
+    elif kind == "F":
+        corner = r.choice([n for n in free if n + 11 in free and n + 1 in free and n + 10 in free] or [None])
+        if corner:
+            free = [n for n in free if n not in (corner, corner + 1, corner + 10, corner + 11)]
+            for part in roomdraw.PICTURE:
+                tiles[take()] = part
+            more = "F%02d" % corner
+    elif kind == "E":
+        for cell in [free.pop() for _ in range(len(free) * 3 // 4)]:
+            tiles[cell] = roomdraw.GRID
+        tiles[cell] = roomdraw.THIEF
+        more = "E"
+    else:
+        some = r.choice(((roomdraw.FIELD, roomdraw.FIELD_PIT), roomdraw.ARROWS, (roomdraw.TRAIL, roomdraw.TRAIL, roomdraw.KEG), roomdraw.COLORED))
+        for _ in range(r.randint(2, 9)):
+            tiles[take()] = r.choice(some)
+        if some is roomdraw.COLORED:
+            tiles[take()] = roomdraw.BALL
+    done, slash, texts = rules.partition("/")
+    return done + ("," + more + ">" + r.choice(("N", "D")) if more and done.count(",") < 7 else "") + slash + texts
 
 
 def rails(r, tiles, free):

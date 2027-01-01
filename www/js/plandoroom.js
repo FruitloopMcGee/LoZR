@@ -8,18 +8,24 @@ const R = {kit: null, asked: false, sheet: null, pictures: null, col: {}, enemy:
 const GEM = 0xD5, ICE_GEM = 0xD6, ICE = 0xF1, VEIL = 0x66, TRAPDOOR = 0xD8, HANDLE = "69";  // (roomdraw.py. VEIL: floor that looks like a pit, TRAPDOOR: the other way round)
 const WIDE = 10, HIGH = 8, WALL = 0x03, PIT = 0x01, FLOOR = 0x0D, CHEST = 0xA0, LEVER = 0xC3, LEDGE = {0x21: [0, 1], 0x22: [0, -1], 0x23: [1, 0], 0x24: [-1, 0]};
 // The big pieces. Those that turn when they are tapped again (after the last one: gone), rails by the sides they lead to, and what rails can end at
-const TURNING = [[0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB], [0xC5, 0x99, 0xC6, 0x90], [0x86, 0x87], [0xCE, 0x5F], [0xE6, 0xE7, 0xE8, 0xE9]];
+const TURNING = [[0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB], [0xC5, 0x99, 0xC6, 0x90], [0x86, 0x87], [0xCE, 0x5F], [0xE6, 0xE7, 0xE8, 0xE9],
+    [0x93, 0x96, 0x94, 0x95], [0x62, 0x63, 0x64, 0x65], [0x80, 0x81, 0x82, 0x83, 0x84, 0x85], [0x72, 0x73, 0x78, 0x79]];
 const RAILS = {EW: 0x7D, NS: 0x7F, ES: 0x05, SW: 0x4E, NW: 0xCD, EN: 0xD3}, RAIL = RAILS.EW, SUN = 0x52, CART = 0xEA, STATION = 0x7C, BALL = 0xF3, ICE_BLOCK = 0x8A, WARPS = [0x75, 0x76, 0x77], TWIN = 0x50;
+// Covered tiles (the second over a pit), arrows, switches with symbols, these symbols on the floor, cards with them that lie face down
+const FIELD = 0x70, FIELD_PIT = 0x71, WAY_TILES = TURNING[5], SYMBOLS = TURNING[6], PLATES = TURNING[7], CARDS = [0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F];
+// Blocks that go up and down (red, blue: each up, down), the four parts of a picture, a trail of powder, a keg, the thief and its grid, a hole to the next screen
+const COLORED = TURNING[8], PICTURE = [0xC7, 0xC8, 0xC9, 0xCA], TRAIL = 0x8D, KEG = 0x8B, THIEF = 0x59, GRID = 0x97, HOLE = 0xDA;
 const LEADS = {...Object.fromEntries(Object.entries(RAILS).map(([ends, tile]) => [tile, ends])), 0xE6: "ES", 0xE7: "SW", 0xE8: "NW", 0xE9: "EN"}, STOPS = [STATION, CART];
 const TURNS = new Set([...TURNING[3], ...TURNING[4]]), CURVES = {0x05: 0xE6, 0x4E: 0xE7, 0xCD: 0xE8, 0xD3: 0xE9};  // what a crystal ball can turn. Fixed curves, and the same as one of these
-const PIECES = new Set([BALL, ...TURNING.slice(1).flat(), ...Object.values(RAILS), SUN, CART, STATION, ICE_BLOCK, ...WARPS, TWIN]);
-const SOLID = new Set([WALL, 0x21, 0x22, 0x23, 0x24, CHEST, LEVER, SUN, CART, BALL, ICE_BLOCK, TWIN, ...TURNING.slice(0, 4).flat()]);  // no enemy there
+const PIECES = new Set([BALL, ...TURNING.slice(1).flat(), ...Object.values(RAILS), SUN, CART, STATION, ICE_BLOCK, ...WARPS, TWIN, FIELD, FIELD_PIT, ...CARDS, ...PICTURE, TRAIL, KEG, THIEF, GRID, HOLE]);
+const SOLID = new Set([WALL, 0x21, 0x22, 0x23, 0x24, CHEST, LEVER, SUN, CART, BALL, ICE_BLOCK, TWIN, KEG, THIEF, 0x72, 0x78, ...PICTURE, ...SYMBOLS, ...TURNING.slice(0, 4).flat()]);  // no enemy there
 const TOOLS = {
     floor: [["0D", "Floor"], ["0F", "Other floor"], ["DF", "Crumbling floor"], ["01", "Pit"], ["0E", "Deep water"], ["1B", "Shallow water"], ["06", "Lava"], ["D4", "Spikes"], ["CF", "Belt down"], ["D0", "Belt up"], ["D1", "Belt right"], ["D2", "Belt left"], ["55", "Button"], ["02", "Target square"], ["F1", "Ice"], ["EB", "Step-once tile"], ["ED", "Lamp"], ["EF", "Flashing pad"], ["66", "Hidden floor"], ["D8", "Hidden pit"]],
     walls: [["03", "Wall"], ["21", "Ledge down"], ["22", "Ledge up"], ["23", "Ledge right"], ["24", "Ledge left"], ["C3", "Reset lever"], ["e69", "Pull handle"]],
     things: [["A0", "Chest"], ["20", "Pot"], ["A6", "Block"], ["A7", "Block to push"], ["A9", "Cracked block"], ["4F", "Crystal"], ["AC", "Torch"], ["AB", "Unlit torch"], ["C0", "Statue"], ["F2", "Sword switch"], ["F4", "Stone to read"], ["D5", "Gem"], ["F6", "Rolling block"], ["FC", "Symbol 1"], ["FD", "Symbol 2"], ["FE", "Symbol 3"]],
     big: [["C5", "Lamp"], ["86", "Mirror to push"], ["CE", "Turning mirror"], ["52", "Sun stone"], ["7D", "Rails"], ["E6", "Turning curve"], ["7C", "Station"], ["EA", "Cart"], ["F3", "Crystal ball"]],
-    puzzles: [["8A", "Ice block"], ["75", "Warp tile"], ["50", "Mirror statue"]]};
+    puzzles: [["8A", "Ice block"], ["75", "Warp tile"], ["50", "Mirror statue"], ["70", "Covered tile"], ["71", "Covered pit"], ["93", "Arrow"], ["62", "Symbol switch"], ["80", "Symbol"], ["6A", "Cards"],
+        ["72", "Color block"], ["C7", "Picture"], ["8D", "Powder trail"], ["8B", "Powder keg"], ["97", "Grid"], ["59", "Key thief"], ["DA", "Hole"]]};
 const GROUPS = [["floor", "Floor"], ["walls", "Walls"], ["things", "Things"], ["big", "Light, rails"], ["puzzles", "Puzzles"], ["enemies", "Enemies"]];
 const TOOL_HINTS = {"03": "Walls get their corners by themselves.", "21": "Link can jump down a ledge, but not back up.", "22": "Link can jump down a ledge, but not back up.", "23": "Link can jump down a ledge, but not back up.",
     "24": "Link can jump down a ledge, but not back up.", "A0": "One chest a room. Link opens it from below.", "20": "The Power Bracelet lifts pots.", "A9": "A bomb breaks it.", "4F": "Only the Pegasus Boots break it.",
@@ -31,18 +37,24 @@ const TOOL_HINTS = {"03": "Walls get their corners by themselves.", "21": "Link 
     "7D": "Draw a line with your finger. Rails lie over a pit: only a cart gets across.", "E6": "A hit with the sword turns it. Tap it again to turn it here.", "7C": "Where a cart stops. It needs floor beside it.", "EA": "Link pushes against it, gets in and rides to the next station.",
     "8A": "Link pushes it, and it slides on until something stops it. The Magic Rod melts it.", "75": "Two of a color belong together: Link and blocks go in at one and come out at the other. Three pairs a screen.",
     "50": "It mirrors Link: he steps left, it steps right. It strikes when he does, and with the other button it shoots an arrow. One a room, and only in a room of one screen.",
+    "72": "Each hit on a crystal ball (Light, rails) sends all of its screen up or down. Tap it again for the other color, and up or down.", "C7": "Four parts that Link pushes. For the rule: the picture is whole.",
+    "8D": "Draw a line. Fire from magic powder or the Magic Rod runs along it, lights torches and sets off kegs.", "8B": "Fire sets it off. It breaks the cracked blocks beside it.",
+    "97": "The thief runs only here. Link goes one square at a time on it, then the thief does.", "59": "Draw a grid first. For each square Link goes, the thief goes one farther away. A dead end catches it. For the rule: the thief is caught. Only in a room of one screen, without enemies.", "DA": "For big rooms: Link and blocks fall to the same place on the next screen.",
+    "70": "Stepping on it shows how many pits are around it. Without any, those beside it open, too.", "71": "Looks like a covered tile, but Link falls. Marked here only.",
+    "93": "Link can only leave it the way it points. Tap it again to turn it.", "62": "For the rule: switches in a secret order. Tap it again for another symbol.",
+    "80": "Shows a symbol, for instance the order of a combination in another room. Tap it again for another one.", "6A": "Two with the same symbol each time. They turn over as Link steps on them. For the rule: all pairs are found.",
     "F3": "A hit with the sword turns the curves and mirrors that you choose below.",
     "e69": "In the upper wall, with two squares of floor below it. Link pulls it with the Power Bracelet.", "F2": "One hit with the sword.", "F4": "Link reads it from below. The rule has the text.", "F6": "It rolls as Link pushes it. Tap it again to turn it.", "FC": "A rolling block has to show this on top here.",
     "FD": "A rolling block has to show this on top here.", "FE": "A rolling block has to show this on top here."};
 const TRIGGERS = [["K", "beats all enemies"], ["P", "pushes a block"], ["T", "lights two torches"], ["S", "shoots a statue's eye"]];
 // Rules (roomrules.py): what they wait for, what they do, and what a rule's square turns into
-const WHENS = [["B", "Blocks are pushed here"], ["U", "Link steps on buttons"], ["O", "Buttons, in their order"], ["T", "Torches burn"], ["G", "Pots or blocks are gone"], ["S", "An arrow hits the eye"], ["K", "All enemies are beaten"],
+const WHENS = [["B", "Blocks are pushed here"], ["U", "Link steps on buttons"], ["O", "Buttons, in their order"], ["T", "Torches burn"], ["G", "Pots, blocks or covers are gone"], ["S", "An arrow hits the eye"], ["K", "All enemies are beaten"],
     ["H", "Buttons are held down together"], ["P", "Flashing pads, in their order"], ["W", "Every tile stepped on once"], ["I", "All lamps are lit"], ["V", "Pits are filled with floor"], ["Q", "Rolling blocks show symbols"],
-    ["X", "The sword hits switches"], ["N", "Link pulls handles"], ["J", "All gems are taken"], ["L", "Light shines on sun stones"], ["A", "Link reads a stone"], ["Z", "Right away"]];
+    ["X", "The sword hits switches"], ["N", "Link pulls handles"], ["J", "All gems are taken"], ["L", "Light shines on sun stones"], ["A", "Link reads a stone"], ["C", "Switches are hit in a secret order"], ["M", "All pairs are found"], ["F", "The picture is whole"], ["E", "The thief is caught"], ["Z", "Right away"]];
 const DOES = [["D", "The doors open"], ["L", "The doors shut"], ["C", "The chest appears"], ["F", "Squares change"], ["E", "Enemies appear"], ["Y", "A floor moves along squares"], ["M", "A text"], ["R", "The room starts over"]];
 const BECOMES = [["0D", "floor"], ["0F", "other floor"], ["DF", "crumbling floor"], ["AE", "a pit"], ["A6", "a block"], ["A7", "a block to push"], ["20", "a pot"], ["F1", "ice"], ["0E", "deep water"], ["1B", "shallow water"], ["06", "lava"], ["D4", "spikes"], ["CF", "a belt down"], ["D0", "a belt up"], ["D1", "a belt right"], ["D2", "a belt left"], ["7D", "rails across"], ["7F", "rails up and down"], ["05", "rails right and down"], ["4E", "rails left and down"], ["CD", "rails left and up"], ["D3", "rails right and up"]];
-const PAINTS = {B: [0x02], U: [0x55], O: [0x55], T: [0xAB], G: [0x20, 0xA9, 0x4F], S: [0xC0], H: [0x55], P: [0xEF], W: [0xEB], I: [0xED], V: [0x01, 0x06], Q: [0xFC, 0xFD, 0xFE], X: [0xF2], A: [0xF4], J: [0xD5, 0xD6], L: [SUN]};
-const LISTED = "FEY", PLAIN = "KZ";  // (what a rule does with squares, what needs none)
+const PAINTS = {B: [0x02], U: [0x55], O: [0x55], T: [0xAB], G: [0x20, 0xA9, 0x4F, FIELD], S: [0xC0], H: [0x55], P: [0xEF], W: [0xEB], I: [0xED], V: [0x01, 0x06], Q: [0xFC, 0xFD, 0xFE], X: [0xF2], A: [0xF4], J: [0xD5, 0xD6], L: [SUN], C: SYMBOLS, F: [0x02]};
+const LISTED = "FEY", PLAIN = "KZME";  // (what a rule does with squares, what needs none)
 const DOORS = {N: [["43", 0, 0], ["44", 1, 0]], S: [["8C", 0, 0], ["08", 1, 0]], W: [["09", 0, 0], ["0A", 0, 1]], E: [["0B", 0, 0], ["0C", 0, 1]]};
 const SHUTTERS = {N: [["35", 0, 0], ["36", 1, 0]], S: [["37", 0, 0], ["38", 1, 0]], W: [["39", 0, 0], ["3A", 0, 1]], E: [["3B", 0, 0], ["3C", 0, 1]]};
 const USUAL = {N: 4, S: 4, W: 3, E: 3};  // where most of the game's rooms have their exits
@@ -228,7 +240,12 @@ function drawBoard() {  // (after each draw: js/plando.js)
     const small = $("#whole");
     if (small) paintRoom(small, R.room);
     R.room.cells.forEach((tile, cell) => {  // (only here: what the game does not show)
-        if (on(cell) !== R.at || tile !== VEIL && tile !== TRAPDOOR) return;
+        if (on(cell) === R.at && CARDS.includes(tile)) {  // (what is on the other side)
+            g.globalAlpha = .6;
+            g.drawImage(R.sheet, R.col["8" + CARDS.indexOf(tile)] * 16, (R.room.look - 1) * 16, 16, 16, xOf(cell) * 16, yOf(cell) * 16, 16, 16);
+            g.globalAlpha = 1;
+        }
+        if (on(cell) !== R.at || ![VEIL, TRAPDOOR, FIELD_PIT].includes(tile)) return;
         g.strokeStyle = tile === VEIL ? "#81c784" : "#ff7043"; g.lineWidth = 1; g.setLineDash([2, 2]);
         g.strokeRect(xOf(cell) * 16 + 2.5, yOf(cell) * 16 + 2.5, 11, 11);
         g.setLineDash([]);
@@ -240,7 +257,7 @@ function drawBoard() {  // (after each draw: js/plando.js)
     });
     const picked = R.pick && partOf(R.pick);
     if (R.pick && R.pick[0] === "ball" && picked) frame(R.pick[1], "#ffb74d");
-    if (picked) { picked.cells.forEach((cell, n) => frame(cell, "#4fc3f7", picked.kind === "Y" || R.pick[1] === "when" && "OP".includes(R.room.rules[R.pick[0]].when) ? String(n + 1) : "")); return; }
+    if (picked) { picked.cells.forEach((cell, n) => frame(cell, "#4fc3f7", picked.kind === "Y" || R.pick[1] === "when" && "OPC".includes(R.room.rules[R.pick[0]].when) ? String(n + 1) : "")); return; }
     for (const cell of bad) frame(cell, "#ff7043");
 }
 
@@ -358,7 +375,7 @@ const partOf = ([n, part]) => { if (n === "ball") return R.room.balls.find((b) =
 function pickText() {
     if (R.pick[0] === "ball") return "Tap the curves and mirrors that it turns";
     const [n, part] = R.pick, rule = R.room.rules[n];
-    return part !== "when" ? (rule.does[part].kind === "Y" ? "Tap the way it goes, square by square" : "Tap the squares") : {B: "Tap where blocks have to go", U: "Tap where the buttons are", O: "Tap the buttons in their order", T: "Tap where the torches are", L: "Tap where the sun stones are", G: "Tap pots, cracked blocks or crystals", S: "Tap where the statue is", H: "Tap where the buttons are", P: "Tap the pads in their order", W: "Tap all the tiles", I: "Tap all the lamps", V: "Tap the pits to fill", Q: "Tap the squares with symbols", X: "Tap where the switches are", N: "Tap the upper wall where the handles are", J: "Tap where the gems are", A: "Tap where the stone is"}[rule.when];
+    return part !== "when" ? (rule.does[part].kind === "Y" ? "Tap the way it goes, square by square" : "Tap the squares") : {B: "Tap where blocks have to go", U: "Tap where the buttons are", O: "Tap the buttons in their order", T: "Tap where the torches are", L: "Tap where the sun stones are", G: "Tap pots, cracked blocks, crystals or covered tiles", S: "Tap where the statue is", H: "Tap where the buttons are", P: "Tap the pads in their order", W: "Tap all the tiles", I: "Tap all the lamps", V: "Tap the pits to fill", Q: "Tap the squares with symbols", X: "Tap where the switches are", N: "Tap the upper wall where the handles are", J: "Tap where the gems are", A: "Tap where the stone is", C: "Tap the switches in their order", F: "Tap where the picture goes: its upper left square"}[rule.when];
 }
 // What each crystal ball turns
 function ballCard(b, n) {
@@ -366,7 +383,7 @@ function ballCard(b, n) {
     return `<div class="line8"><span>Crystal ball${R.room.balls.length > 1 ? " " + (n + 1) : ""}${many} turns</span><button data-ball8="${b.ball}" class="${chosen ? "on" : ""}${b.cells.length ? "" : " todo8"}">${b.cells.length ? `${b.cells.length} square${b.cells.length === 1 ? "" : "s"}` : "Choose"}</button></div>`;
 }
 const RULE_HINTS = {L: "On all of them at the same time.", N: "Link needs the Power Bracelet, and pulls down.", J: "Link takes them by walking or sliding over them.", P: "They flash in this order until Link starts. The wrong one: from the start.", W: "Stepping on one twice: all turn back.", I: "Stepping on a lamp switches it and those beside it.",
-    V: "Put a Floor filler (Enemies) beside the pits. Link pushes it, then steers it with the arrows.", Q: "A rolling block has to show the square's symbol on top.", H: "With blocks on them, or Link on one.", A: "He can read it again and again.", Z: "As Link comes in."};
+    V: "Put a Floor filler (Enemies) beside the pits. Link pushes it, then steers it with the arrows.", Q: "A rolling block has to show the square's symbol on top.", C: "Tap them in their order. Write or draw it in another room. After a wrong one all go out.", M: "Two that don't match turn back.", F: "Tap the square for its upper left part.", E: "Link has to get to its square.", H: "With blocks on them, or Link on one.", A: "He can read it again and again.", Z: "As Link comes in."};
 function ruleCard(rule, n) {
     const choose = (what, list, now) => `<select data-choose="${what}">${list.map(([id, text]) => `<option value="${id}"${String(id) === String(now) ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>`;
     const pick = (part, cells) => { const on = R.pick && R.pick[0] === n && String(R.pick[1]) === String(part); return `<button data-pick8="${n},${part}" class="${on ? "on" : ""}${cells.length ? "" : " todo8"}">${cells.length ? cells.length + (cells.length === 1 ? " square" : " squares") + where(cells) : "Pick squares"}</button>`; };
@@ -422,19 +439,20 @@ function pickSquare(x, y) {
     }
     if (n >= 0) {
         part.cells.splice(n, 1);
-        if (when && !"GVQJ".includes(rule.when) && PAINTS[rule.when].includes(r.cells[cell]) && !r.rules.some((other) => other.cells.includes(cell))) r.cells[cell] = FLOOR;
+        if (when && !"GVQJCF".includes(rule.when) && PAINTS[rule.when].includes(r.cells[cell]) && !r.rules.some((other) => other.cells.includes(cell))) r.cells[cell] = FLOOR;
         return;
     }
-    if (when && "SA".includes(rule.when)) { for (const old of part.cells) if (r.cells[old] === PAINTS[rule.when][0]) r.cells[old] = FLOOR; part.cells = []; }
+    if (when && "SAF".includes(rule.when)) { for (const old of part.cells) if (r.cells[old] === PAINTS[rule.when][0]) r.cells[old] = FLOOR; part.cells = []; }
     if (part.kind === "Y" && ![0x01, 0x06].includes(r.cells[cell])) r.cells[cell] = PIT;
     const most = when ? R.kit.many[rule.when] || R.kit.cells : R.kit.cells * 2;
     if (part.cells.length >= most) { W.refused = `That's the most squares: ${most}`; return; }
     part.cells.push(cell);
     if (when && !PAINTS[rule.when].includes(r.cells[cell]) && !(rule.when === "B" && [0x0D, 0x0F, 0x55].includes(r.cells[cell]))) {
-        r.cells[cell] = rule.when === "J" && r.cells[cell] === ICE ? ICE_GEM : PAINTS[rule.when][0];
+        r.cells[cell] = rule.when === "C" ? SYMBOLS[(part.cells.length - 1) % 4] : rule.when === "J" && r.cells[cell] === ICE ? ICE_GEM : PAINTS[rule.when][0];
         r.enemies = r.enemies.filter((e) => e[1] !== cell);
     }
-    else if (when && rule.when === "B" && [0x0D, 0x0F].includes(r.cells[cell])) r.cells[cell] = PAINTS.B[0];
+    if (when && rule.when === "F") for (const other of [cell + 1, cell + WIDE, cell + WIDE + 1]) if ([0x0D, 0x0F].includes(r.cells[other])) r.cells[other] = PAINTS.F[0];
+    if (when && rule.when === "B" && [0x0D, 0x0F].includes(r.cells[cell])) r.cells[cell] = PAINTS.B[0];
 }
 // What was simple becomes a first rule
 function toRules() {
@@ -532,8 +550,14 @@ function paint(x, y, first) {
     if (tile === RAIL) { paintRails(cell, first); return; }
     if (first && tile === GEM && r.cells[cell] === ICE_GEM) { r.cells[cell] = s.tile = ICE; return; }
     if (first) s.tile = tile !== FLOOR && r.cells[cell] === tile ? FLOOR : tile;  // (the same once more: off)
-    if (s.tile === CHEST || s.tile === TWIN) { if (!first) return; r.cells = r.cells.map((t) => t === s.tile ? FLOOR : t); }
-    if (tile === WARPS[0]) { if (first) paintWarp(cell); return; }
+    if (s.tile === CHEST || s.tile === TWIN || s.tile === THIEF) { if (!first) return; r.cells = r.cells.map((t) => t === s.tile ? FLOOR : t); }
+    if (tile === PICTURE[0]) {  // (the next part that is not there yet)
+        if (!first) return;
+        const part = PICTURE.includes(r.cells[cell]) ? FLOOR : PICTURE.find((t) => !r.cells.includes(t));
+        if (part) r.cells[cell] = part; else W.refused = "A room can have one picture, of four parts";
+        return;
+    }
+    if (tile === WARPS[0] || tile === CARDS[0]) { if (first) paintPair(cell, tile === CARDS[0] ? CARDS : WARPS); return; }
     if (tile === LEVER) {  // (one, on a wall)
         if (!first) return;
         const was = r.cells[cell] === LEVER, wall = was || r.cells[cell] === WALL;
@@ -545,11 +569,11 @@ function paint(x, y, first) {
     r.cells[cell] = s.tile === GEM && r.cells[cell] === ICE ? ICE_GEM : s.tile;
     if (SOLID.has(s.tile)) r.enemies = r.enemies.filter((e) => e[1] !== cell);
 }
-// One more of the color that has only one, or of the next. One that is there: gone
-function paintWarp(cell) {
-    const r = R.room, here = (color) => r.cells.filter((t, n) => t === color && on(n) === R.at).length;
-    const color = WARPS.includes(r.cells[cell]) ? FLOOR : WARPS.find((c) => here(c) === 1) || WARPS.find((c) => !here(c));
-    if (color) r.cells[cell] = color; else W.refused = "A screen can have three pairs of warp tiles";
+// Warp tiles and cards, always two of a kind: one more of the kind that has only one, or of the next. One that is there: gone
+function paintPair(cell, kinds) {
+    const r = R.room, here = (kind) => r.cells.filter((t, n) => t === kind && on(n) === R.at).length;
+    const kind = kinds.includes(r.cells[cell]) ? FLOOR : kinds.find((c) => here(c) === 1) || kinds.find((c) => !here(c));
+    if (kind) r.cells[cell] = kind; else W.refused = kinds === CARDS ? "A screen can have six pairs of cards" : "A screen can have three pairs of warp tiles";
 }
 // Rails along the finger's way. Each leads to the one before and the next. The first and the last: to what is beside them already
 function paintRails(cell, first) {
