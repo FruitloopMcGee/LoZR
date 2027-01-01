@@ -23,6 +23,7 @@ from patches import ownrooms as ownrooms_
 BANK = banks.ROOM_PIECES
 CODE, BALL_LISTS, TILES, KIND, PASS, ENDS, SOLIDS, BALLS = 0x4000, 0x6C00, 0x7400, 0x7800, 0x7900, 0x7A00, 0x7B00, 0x7C00  # the code, the balls' lists, each object's 4
 # tiles, which kind it is, does light go on there, where rails lead, how solid it is, for each room where its balls are
+FLAGS = 0x6B00                                  # for each object: where Link can walk, the thief, and what Link can be on top of (patches/roompuzzles.py)
 SETS_BANK, SETS, SET_SIZE = banks.ROOM_PICTURES, 0x4100, 0x700  # all pictures for each dungeon (its floor is behind the light). Before them the code that loads them for other cores
 LOOKS, STATUE_SETS, PART_SETS, WARP_LISTS, WARP_LISTS_TO = 0x7C00, 0x4100, 0x4F00, 0x5A00, 0x8000  # where BALLS has nothing (only drawn rooms have any): the statue's sprites. In bank
 # ROOM_STATUE: its pictures, and for each drawn room the address of its V_WARPS
@@ -132,7 +133,7 @@ N_HIT       := $%(hit)04X       ; a shot of its block hit this cell (+ 1), 0: no
     jp   LeavePuzzles           ; +15: as he leaves a screen of a big room
 
 Frame:
-    call Beside
+    call Top
     call Arrows
     call Guard
     call Cart
@@ -1127,11 +1128,14 @@ Free:
     call Open
     ret  nc
     ld   c, a
+    call Occupied
+    jr   z, .no
     call Here
     cp   e
     ld   a, c
     scf
     ret  nz
+.no:
     and  a
     ret
 
@@ -1239,7 +1243,8 @@ Ice:
     jr   nz, .melted
     ; does he push one?
     ld   a, [V_FALL]
-    and  a
+    ld   hl, V_TOP
+    or   [hl]
     jr   nz, .no
     call Stands
     jr   nc, .no
@@ -2779,12 +2784,12 @@ def addCode(rom):
     names = {"bank": BANK, "crystal": puzzleart.CRYSTAL_TILE, "looks": LOOKS, "statue_bank": banks.ROOM_STATUE, "part_sets": PART_SETS, "drawn_map": DRAWN_MAP, "pressed": roomdraw.PRESSED, "more": MORE, "ice_block": roomdraw.ICE_BLOCK, "warps": ", ".join(map(str, roomdraw.WARPS)), "twin": roomdraw.TWIN, "free": ", ".join(map(str, roomdraw.FREE)), "ice_sprite": pieceart.pool().sprites["ice block"], "platform": newitems.PLATFORM, "hit": newitems.HIT, "ride": newitems.STATE, "sprite_bank": banks.NEW_ITEMS, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
              "turn_slash": roomdraw.TURN_SLASH, "turn_back": roomdraw.TURN_BACK, "sun": roomdraw.SUN, "sun_lit": roomdraw.SUN_LIT, "beam": roomdraw.BEAMS[0], "pit_beam": roomdraw.PIT_BEAMS[0],
              "light_down": roomdraw.LIGHT_DOWN, "light_up": roomdraw.LIGHT_UP, "light_left": roomdraw.LIGHT_LEFT, "light_right": roomdraw.LIGHT_RIGHT,
-             "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "sets": SETS, "sets_bank": SETS_BANK, "set_size": SET_SIZE, "vram": VRAM, "sprites": SPRITES, "first": pieceart.MORE_TILES, "count": 0x100 - pieceart.MORE_TILES}
+             "flags": FLAGS >> 8, "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "sets": SETS, "sets_bank": SETS_BANK, "set_size": SET_SIZE, "vram": VRAM, "sprites": SPRITES, "first": pieceart.MORE_TILES, "count": 0x100 - pieceart.MORE_TILES}
     asm = Assembler()
     asm.process((CODE_ASM.replace("\n    jp   Frame ", roompuzzles.CONSTANTS + "\n    jp   Frame ", 1) + roompuzzles.CODE_ASM) % {**names, **roompuzzles.names()}, base_address=CODE, bank=BANK)
     asm.link()
     code, bank = list(asm.getSections())[0].data, rom.banks[BANK]
-    assert not any(bank) and CODE + len(code) <= BALL_LISTS, len(code)
+    assert not any(bank) and CODE + len(code) <= FLAGS, len(code)
     bank[0:len(code)] = code
 
 
@@ -2914,6 +2919,7 @@ def addLists(rom, tiles, colors, solids):
     if wanted():
         rom.banks[BANK][TILES - 0x4000:TILES - 0x4000 + 0x400] = tiles
         rom.banks[BANK][SOLIDS - 0x4000:SOLIDS - 0x4000 + 0x100] = solids
+        rom.banks[BANK][FLAGS - 0x4000:FLAGS - 0x4000 + 0x100] = bytes((solids[n] == 0) | (n in roomdraw.THIEF_GOES) << 1 | (n in roomdraw.TOPS) << 2 for n in range(0x100))
     assert banks.DRAWN_TILES == banks.OBJECT_TILES + 1 and DRAWN_MAP == ownrooms_.mapOf(0x501)
     # hOwnMap says it
     _stub(rom, 0x00, SWITCH_STUB, "ldh a, [$%04X]\njp $%04X" % (ownrooms_.HRAM, SWITCH_STUB_2 + 2))

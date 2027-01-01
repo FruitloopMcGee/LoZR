@@ -48,7 +48,7 @@ def drawRoom(r):
         if r.random() < .4:
             puzzles(r, tiles, [n for n in inside if tiles[n] == roomdraw.FLOOR])
         if event == "R" and rules and r.random() < .4:
-            rules = morePuzzles(r, tiles, [n for n in inside if tiles[n] == roomdraw.FLOOR], rules, enemies)
+            rules = morePuzzles(r, tiles, [n for n in inside if tiles[n] == roomdraw.FLOOR], rules)
         turning, balls = [n for n in range(80) if tiles[n] in roomdraw.TURNS and tiles[n] not in roomdraw.COLORED], []
         for ball in r.sample([n for n in inside if tiles[n] == roomdraw.FLOOR], r.randint(1, 3)) if turning and tiles.count(roomdraw.FLOOR) > 9 and r.random() < .6 else ():
             tiles[ball] = roomdraw.BALL
@@ -99,13 +99,13 @@ def puzzles(r, tiles, free):
         tiles[take()] = tiles[take()] = tile
 
 
-def morePuzzles(r, tiles, free, rules, enemies):
+def morePuzzles(r, tiles, free, rules):
     """Those that have a rule of their own, which comes last. And some that go anywhere"""
     import roomdraw
     free, take = r.sample(free, len(free)), lambda: free.pop()
     if len(free) < 14:
         return rules
-    kind, more = r.choice("CMF-----" if enemies else "CMFEE----"), ""
+    kind, more = r.choice("CMFEE----"), ""
     if kind == "C":
         cells = [take() for _ in range(r.randint(2, 4))]
         for cell in cells:
@@ -123,9 +123,9 @@ def morePuzzles(r, tiles, free, rules, enemies):
                 tiles[take()] = part
             more = "F%02d" % corner
     elif kind == "E":
-        for cell in [free.pop() for _ in range(len(free) * 3 // 4)]:
-            tiles[cell] = roomdraw.GRID
-        tiles[cell] = roomdraw.THIEF
+        for _ in range(r.randint(2, 4)):
+            tiles[take()] = roomdraw.PUSH_BLOCK
+        tiles[take()] = roomdraw.THIEF
         more = "E"
     else:
         some = r.choice(((roomdraw.FIELD, roomdraw.FIELD_PIT), roomdraw.ARROWS, (roomdraw.TRAIL, roomdraw.TRAIL, roomdraw.KEG), roomdraw.COLORED))

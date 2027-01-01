@@ -66,7 +66,6 @@ RAISED = halves("""
 LOWERED = quarters("11111111 11111111 11111111 11122222 11121111 11121111 11121111 11121111")
 # (. is the floor of the dungeon)
 TRAIL = quarters("........ ........ ........ ......3. ....3... .....3.3 ..3...3. ....3..3")
-GRID = draw(lambda x, y: "3" if 0 in (x, y) or 15 in (x, y) and (x in (1, 14, 15) and y in (1, 14, 15)) else ".")
 FIRE = halves("""
     00000000 00000003 00000032 00000322 00300321 00323211 00322111 03222110
     03221110 32211100 32211000 32210000 32210000 03221000 00322111 00033333
@@ -110,10 +109,10 @@ LOOKS = {
     **{tile: (switch(n), ORANGE, 0x01) for n, tile in enumerate(roomdraw.SYMBOLS_LIT)},
     **{tile: ((RAISED, LOWERED)[n % 2], STONE, 1 - n % 2) for n, tile in enumerate(roomdraw.COLORED)},
     **{tile: (piece(n), STONE, 0x01) for n, tile in enumerate(roomdraw.PICTURE)},
-    roomdraw.TRAIL: (TRAIL, GROUND, 0x00), roomdraw.GRID: (GRID, GROUND, 0x00), roomdraw.THIEF: (GRID, GROUND, 0x00), roomdraw.FIRE: (FIRE, GROUND, 0x00), roomdraw.KEG: (KEG, GROUND, 0x01), roomdraw.HOLE: (HOLE, STONE, 0x51),
+    roomdraw.TRAIL: (TRAIL, GROUND, 0x00), roomdraw.FIRE: (FIRE, GROUND, 0x00), roomdraw.KEG: (KEG, GROUND, 0x01), roomdraw.HOLE: (HOLE, STONE, 0x51),
 }
 # What has colors of its own, with the LoZR core: (its objects, colors 0-3; None: as the floor). They share no tiles with others
-FLOORED = (roomdraw.TRAIL, roomdraw.GRID, roomdraw.THIEF)  # (drawn over each dungeon's floor)
+FLOORED = (roomdraw.TRAIL,)  # (drawn over each dungeon's floor)
 # (the blocks: as those of Bottle Grotto)
 OWN_COLORS = ((roomdraw.COLORED[:2], ((31, 21, 18), (28, 9, 6), (12, 2, 2), (0, 0, 0))), (roomdraw.COLORED[2:], ((20, 20, 31), (13, 14, 31), (5, 3, 13), (0, 0, 0))),
               (roomdraw.PICTURE, ((31, 30, 25), (23, 25, 31), (4, 6, 18), (27, 18, 2))),

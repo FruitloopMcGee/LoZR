@@ -313,7 +313,7 @@ def ride(drawing, tiles, cart, facing):
 MOST_TURNED = 5000                      # ways that crystal balls can turn things that are looked at
 HELD = 1 << 20                          # with a square in what was done: something was on it, at the same time as on the others
 PAIRS = 1 << 21                         # in what was done: all cards are open
-CAUGHT = 1 << 22                        # the thief is
+CAUGHT, FEW = 1 << 22, 4                # the thief is, with so many squares or less to go to
 MOST_WORK = 400000                      # and so many squares of blocks, on so many screens, with all sets of items together: a big room takes longer for each
 MOST_TRIES = 4000                       # steps to look for a way over all of some squares
 
@@ -345,6 +345,8 @@ class Player:
         self.colored = any(tile in COLORS for tile in drawing.tiles)
         self.turning = [cell for cell, tile in enumerate(drawing.tiles) if tile in TURNING]
         self.turnable, self.orbits = {}, {}
+        self.cells = range(len(drawing.tiles))
+        self.thief = drawing.tiles.index(0x59) if any(rule.when == "E" for rule in drawing.rules) and 0x59 in drawing.tiles else None  # (roomdraw.py THIEF)
         self.icy = any(tile == 0x8A for tile in drawing.tiles)  # (roomdraw.py ICE_BLOCK)
         self.most = max(200, MOST_STATES // len(drawing.screens)) if self.icy else MOST_STATES  # (each has a lot more to look at in a big room)
         self.done, self.lost = set(), False  # rules that some way does; were there too many ways to look at?
@@ -423,7 +425,7 @@ class Player:
     def _idle(self, state):
         """Does no rule wait for a block, and is none in his way?"""
         tiles, done, *_ = state
-        if any(rule.when in "BHQLF" and not done >> n & 1 for n, rule in enumerate(self.rules)):
+        if any(rule.when in "BHQLFE" and not done >> n & 1 for n, rule in enumerate(self.rules)):
             return False
         most = self._most(state)
         if any(rule.when == "U" and not done >> n & 1 and any(cell not in most and cell not in state[2] for cell in rule.cells) for n, rule in enumerate(self.rules)):
@@ -462,11 +464,18 @@ class Player:
                     if tile in tiles:
                         (y, x), (by, bx) = divmod(cell, wide), divmod(tiles.index(tile), wide)
                         far += abs(y - by) + abs(x - bx)
+            elif rule.when == "E":
+                far += self._room(tiles)
             elif rule.when == "L":
                 far -= 3 * len(shone(self.drawing, tiles) & set(rule.cells))
             elif rule.cells:
                 far -= sum(cell in marks for cell in rule.cells)
         return far
+
+    def _room(self, tiles):
+        """How many sides of the squares where blocks can go are open, in the best corner: what is missing to close it"""
+        open_ = [sum(self._thiefGoes(tiles, there) for there in self.drawing.around(cell)) for cell in self.cells if self._thiefGoes(tiles, cell)]
+        return 4 * min(open_, default=0)
 
     def _hopeless(self, state):
         """Are there too few blocks left that can get to where a rule wants them?"""
@@ -757,12 +766,12 @@ class Player:
                 continue
             if rule.when in "BH" and not {SOMARIA, ICE_ROD}.isdisjoint(self.items):
                 result += self._held(state, rule)
-            if rule.when in "WIVHME":
+            if rule.when in "WIVHM":
                 result += self._whole(state, n, rule)
                 continue
             if rule.when == "L" and self.turning:
                 result += self._shines(state, rule)
-            if rule.when in "KZBQLF":
+            if rule.when in "KZBQLFE":
                 continue
             left = [cell for cell in rule.cells if cell not in marks]
             if rule.when == "C":
@@ -862,8 +871,6 @@ class Player:
         if rule.when == "M":
             last = self._pairAll(tiles, region)
             return self._settle((tiles, done, marks | {PAIRS}, alive, free, None), last) if last else []
-        if rule.when == "E":
-            return self._settle((tiles, done, marks | {CAUGHT}, alive, free, None), region) if self._catches(tiles, region) else []
         if rule.when == "V":
             result = []
             for filler in self.fillers:
@@ -905,48 +912,26 @@ class Player:
                 return spot, frozenset(found)
         return None
 
-    @functools.lru_cache(100)
-    def _catches(self, tiles, region):
-        """Can Link catch the thief, whatever he did before? As patches/roompuzzles.py Thief: he goes one square, then it does, if it gets farther away that way"""
-        from roomdraw import FREE, GRID, THIEF
-        if THIEF not in tiles:
-            return False
-        near, wide = self.drawing.near, self.drawing.wide
-        grid = {cell for cell, tile in enumerate(tiles) if tile in (GRID, THIEF)}
-        plain = {cell for cell in region if cell not in grid and (tiles[cell] in FREE or cell in self.drawing.border)}
-        far = lambda a, b: abs(a % wide - b % wide) + abs(a // wide - b // wide)
+    def _roams(self, tiles, marks):
+        """The thief goes where it likes, Link can wait for that: it can be on all squares that are connected with one where it was. Do blocks leave it
+        FEW or less anywhere? (patches/roompuzzles.py Boxed) -> marks, with where it can be now: a bit each"""
+        was = next((mark for mark in marks if isinstance(mark, tuple)), None)
+        spots = [cell for cell in self.cells if was[1] >> cell & 1] if was else [self.thief]
+        seen, boxed = set(), False
+        for spot in spots:
+            if spot in seen or not self._thiefGoes(tiles, spot):
+                continue
+            part = [spot]
+            for cell in part:
+                part += [there for there in self.drawing.around(cell) if there not in part and self._thiefGoes(tiles, there)]
+            seen.update(part)
+            boxed = boxed or len(part) <= FEW
+        now = ("thief", sum(1 << cell for cell in seen)) if seen else was or ("thief", 1 << self.thief)
+        return marks - {was} | {now} | ({CAUGHT} if boxed else set())
 
-        def flees(link, thief):
-            for step in (1, -1, -wide, wide):
-                there = near(thief, step)
-                if there in grid and far(there, link) > far(thief, link):
-                    return there
-            return thief
-
-        start = tiles.index(THIEF)
-        todo = [(cell, flees(cell, start)) for cell in region if cell not in grid]
-        seen, back, caught = set(todo), {}, []
-        for state in todo:
-            link, thief = state
-            for there in self.drawing.around(link):
-                if there not in region or there not in grid and (there not in plain or link not in grid and link not in plain):
-                    continue
-                if there == thief:
-                    caught.append(state)
-                    continue
-                after = there, flees(there, thief)
-                back.setdefault(after, []).append(state)
-                if after not in seen:
-                    seen.add(after)
-                    todo.append(after)
-        good = set(caught)
-        caught = list(good)
-        for state in caught:
-            for before in back.get(state, ()):
-                if before not in good:
-                    good.add(before)
-                    caught.append(before)
-        return bool(good) and all(state in good for state in seen if state[0] in grid or state[0] in plain)
+    def _thiefGoes(self, tiles, cell):
+        from roomdraw import THIEF_GOES
+        return tiles[cell] in THIEF_GOES and cell not in self.drawing.border
 
     def _burns(self, tiles, region):
         """What he can light: [(the tiles then, what burned and what it set off, where he is)]"""
@@ -1051,6 +1036,8 @@ class Player:
         """What is there once all rules that are due did their thing. spots: Link can be on any of these"""
         from roomdraw import DICE, PICTURE, TARGETS
         tiles, done, marks, alive, free, _ = state
+        if self.thief is not None and CAUGHT not in marks:
+            marks = self._roams(tiles, marks)
         for n, rule in enumerate(self.rules):
             if done >> n & 1 or rule.after is not None and not done >> rule.after & 1:
                 continue

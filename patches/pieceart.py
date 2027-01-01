@@ -245,14 +245,13 @@ def tileNumber(n):
 
 class Pool:
     """The 8x8 tiles. Those that are drawn over the floor come first: they are others in each dungeon"""
-    OVER_FLOOR = (*roomdraw.BEAMS, roomdraw.GRID, roomdraw.TRAIL)
+    OVER_FLOOR = (*roomdraw.BEAMS, roomdraw.TRAIL)
 
     def __init__(self):
         self.tiles, self.objects = [], {}
         for number in self.OVER_FLOOR:
             self.objects[number] = [(FIRST_TILE + len(self.tiles) + n, 0) for n in range(4)]
             self.tiles += [None] * 4
-        self.objects[roomdraw.THIEF] = self.objects[roomdraw.GRID]
         for number, rows in pictures().items():
             if number not in self.OVER_FLOOR:
                 self.objects[number] = [self._add([row[x:x + 8] for row in rows[y:y + 8]]) for y in (0, 8) for x in (0, 8)]

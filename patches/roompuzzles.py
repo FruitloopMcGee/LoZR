@@ -27,15 +27,29 @@ V_TLEFT     := V_AX + 43
 V_TPX       := V_AX + 44
 V_TPY       := V_AX + 45
 V_STUCK     := V_AX + 46        ; not 0: it can't get away any more
-V_LAST      := V_AX + 47        ; the square Link was on as it moved last, and the one of the grid he goes to now: cell + 1, 0: none
-V_TO        := V_AX + 48
+V_HOP       := V_AX + 47        ; Link hops off a block: how long he did so, and to which cell
+V_HOPTO     := V_AX + 48
 V_DROPS     := V_AX + 49        ; blocks that fell to another floor: how many bytes, then for each its screen, cell and object
 V_FALL      := V_AX + 74        ; how long the block at V_X, V_Y still falls
 V_MANY      := V_AX + 75        ; how many crystals are here
 V_CAME      := V_AX + 76        ; 1: Link just came in
 DROPS_MOST  := 24
-GRID        := $%(grid)02X
-SOLID_LIST  := $%(solid)02X      ; (high byte) how solid each object is
+V_PHASE     := $B930            ; what the thief thinks about now: 0: nothing yet, 1: how far Link has to everywhere, 2, 3: where it can go, 4: the way there
+V_QIN       := $B931            ; its queue: where the next one goes, where the next one is
+V_QOUT      := $B932
+V_BEST      := $B933            ; the best place so far: how good, where
+V_BESTAT    := $B934
+V_REST      := $B935            ; how long it still rests
+V_FEAR      := $B936            ; not 0: it runs from Link
+V_BOX       := $B937            ; it is boxed in: for so long it does nothing, then it gives up
+V_DANGER    := $B938            ; a block comes to this cell, for so long
+V_DTIME     := $B939
+V_FEW       := $B93A            ; (5) cells
+V_TOP       := $B93F            ; 1: Link came from above and is on top of blocks
+QUEUE       := $B9E0            ; (32 bytes)
+FAR         := $BE10            ; for each cell inside how many squares Link has to there ($FF: no way), and the thief: later $80 + which way it goes on from here
+WAYS        := $BE70
+FLAGS       := $%(flags)02X      ; (high byte) for each object: 1: Link can walk there, 2: the thief can, 4: a block that Link can be on top of
 R_HERE      := $BF61            ; patches/roomrules.py: which screen of a big room this is
 HOLE        := $%(hole)02X
 TRAIL       := $%(trail)02X
@@ -166,6 +180,9 @@ Guard:
     ld   a, [hl]
     and  a
     ret  z
+    ld   a, [V_TOP]
+    and  a
+    jr   nz, .stops
     call Ahead
     ret  nc
     cp   PUSH_BLOCK
@@ -177,6 +194,12 @@ Guard:
     jr   nc, .fine              ; (to another screen)
     call Open
     jr   nc, .no
+    call Occupied
+    jr   z, .no
+    ld   a, e                   ; (the thief does not go there now)
+    ld   [V_DANGER], a
+    ld   a, $30
+    ld   [V_DTIME], a
     push de                     ; a warp tile takes no rolling blocks and mirrors
     call Warp
     pop  de
@@ -761,13 +784,20 @@ Lights:
 .lit:
     jp   Ignite
 
-; ---- The thief with the key. On its grid Link goes one square at a time. For each square that he goes, there or beside it, the thief goes one, too: to where he is farther away. In a dead end it is caught
+; ---- The thief with the key. It stays away from Link: as he has 4 squares or less to go to it, it runs, faster than he does, to where he has the longest way, if it
+; gets past him. Else it rests, and goes to another corner now and then. Where blocks leave it only 4 squares it gives up
 LoadThief:
     ld   a, $01
     ld   [V_CAME], a
     xor  a
     ld   [V_FALL], a
     ld   [V_MANY], a
+    ld   hl, V_PHASE
+    ld   b, $10
+.none:
+    ld   [hl+], a
+    dec  b
+    jr   nz, .none
     ld   hl, OBJECTS
 .cell:
     ld   a, [hl]
@@ -779,7 +809,7 @@ LoadThief:
     jr   nz, .cell
     ret
 .found:
-    ld   [hl], GRID
+    ld   [hl], FLOOR
     ld   a, l
     sub  LOW(OBJECTS)
     ld   [V_TCELL], a
@@ -790,6 +820,16 @@ LoadThief:
     ld   [V_TPY], a
     ld   a, $01
     ld   [V_THIEF], a
+    ld   a, $08
+    ld   [V_REST], a
+    ld   a, [V_TCELL]
+    call .way
+    ld   [hl], $00
+    ret
+.way:
+    add  a, LOW(WAYS)
+    ld   l, a
+    ld   h, HIGH(WAYS)
     ret
 
 Thief:
@@ -799,22 +839,63 @@ Thief:
     jr   z, .noFall
     dec  [hl]
 .noFall:
+    ld   hl, V_DTIME
+    ld   a, [hl]
+    and  a
+    jr   z, .noDanger
+    dec  [hl]
+.noDanger:
     ld   a, [V_THIEF]
     cp   $01
     ret  nz
+    ld   hl, V_BOX
+    ld   a, [hl]
+    and  a
+    jr   z, .free
+    dec  [hl]
+    jp   z, .caught
+    ret
+.free:
+    ldh  a, [$FF98]             ; does Link touch it?
+    ld   b, a
+    ld   a, [V_TPX]
+    sub  b
+    add  a, $0A
+    cp   $15
+    jr   nc, .apart
+    ldh  a, [$FF99]
+    ld   b, a
+    ld   a, [V_TPY]
+    sub  b
+    add  a, $0A
+    cp   $15
+    jp   c, .caught
+.apart:
+    call Think
     ld   a, [V_TLEFT]
     and  a
     jr   z, .stands
-    sub  $02                    ; it gets to its square. Link waits
-    ld   [V_TLEFT], a
-    call Here
-    ld   e, a
-    call There
-    cp   GRID
-    jr   nz, .walks
-    ld   a, $01
-    ldh  [$FFA1], a             ; hLinkInteractiveMotionBlocked
+    ld   c, a                   ; it runs 3 pixels in 2 frames, and walks 3 in 4
+    ld   a, [V_FEAR]
+    and  a
+    ld   a, [P_COUNT]
+    jr   z, .walks
+    and  $01
+    inc  a
+    jr   .goes
 .walks:
+    and  $03
+    ret  z
+    ld   a, $01
+.goes:
+    cp   c
+    jr   c, .enough
+    ld   a, c
+.enough:
+    ld   b, a
+    ld   a, c
+    sub  b
+    ld   [V_TLEFT], a
     ld   a, [V_TDIR]
     ld   hl, V_TPX
     bit  1, a
@@ -823,160 +904,79 @@ Thief:
 .across:
     dec  a                      ; (left: 0, up: 1)
     cp   $02
-    ld   b, $02
-    jr   nc, .more
-    ld   b, $FE
-.more:
     ld   a, [hl]
+    jr   c, .less
     add  a, b
+    ld   [hl], a
+    ret
+.less:
+    sub  b
     ld   [hl], a
     ret
 .stands:
-    ldh  a, [$FFA2]             ; hLinkPositionZ, wLinkMotionState
-    ld   b, a
-    ld   a, [$C11C]
-    or   b
-    ret  nz
-    call Here
+    ld   a, [V_TCELL]           ; (did something come down on it? Then it goes beside that)
     ld   e, a
-    ld   a, [V_TCELL]
-    cp   e
-    jp   z, .caught
-    ld   a, [V_TO]
-    and  a
-    jr   nz, .steps
-    call There
-    cp   GRID
-    jr   nz, .arrives           ; (beside the grid he walks as always)
-    ld   a, [V_LAST]            ; a new square: to its middle first
-    dec  a
-    cp   e
-    jr   nz, .there
-    ldh  a, [$FFCB]             ; hPressedButtonsMask: right, left, up, down
-    and  $0F
-    jr   z, .there
-    ld   c, $FF
-.way:
-    inc  c
-    srl  a
-    jr   nc, .way
-    ld   a, c
-    push de
-    call Next
-    call There
-    jr   nc, .blocked
-    ld   l, a
-    ld   h, SOLID_LIST
-    ld   a, [hl]
-    and  a
-    jr   nz, .blocked
-    pop  hl
-    ld   a, c
-    ldh  [$FF9E], a             ; hLinkDirection
-    jr   .there
-.blocked:                       ; (as always: he pushes what is there)
-    pop  de
-    ret
-.there:
-    ld   a, e
-    inc  a
-    ld   [V_TO], a
-.steps:
-    ld   a, [V_TO]
-    dec  a
-    ld   e, a
-    call Place                  ; b, c: its middle
-    ld   d, $00                 ; how many of the two are right
-    ld   hl, $FF98
-    ld   a, b
-    call .nears
-    inc  hl
-    ld   a, c
-    call .nears
-    ld   a, d
-    cp   $02
-    jr   z, .arrives
-    ld   a, $01
-    ldh  [$FFA1], a
-    ldh  a, [$FF9E]             ; he walks: two pictures for each way
-    ld   hl, .looks
-    add  a, l
-    ld   l, a
-    jr   nc, .page
-    inc  h
-.page:
-    ld   b, [hl]
-    ld   a, [P_COUNT]
-    rra
-    rra
-    rra
-    and  $01
-    add  a, b
-    ldh  [$FF9D], a             ; hLinkAnimationState
-    ret
-.looks:
-    db   $0A, $06, $04, $00
-.arrives:
-    xor  a
-    ld   [V_TO], a
-    ld   a, e
-    inc  a
-    ld   hl, V_LAST
-    cp   [hl]
-    ret  z
-    ld   [hl], a
-    ld   a, [V_TCELL]
-    cp   e
-    jr   z, .caught
-    ; its turn
-    ld   d, e
-    ld   e, a
-    call .distance
-    ld   [V_STUCK], a           ; (beside it: then it is stuck, if no way is found)
-    inc  a
-    ld   c, a
+    call Flags
+    bit  1, a
+    jr   nz, .whole
     ld   b, $04
-    ld   h, $FF
-.try:
-    push hl
+.out:
     push de
     ld   a, b
     dec  a
     call Next
-    call There
-    jr   nc, .no
-    cp   GRID
-    jr   nz, .no
-    call .distance
-    cp   c
-    jr   nz, .no
-    ld   a, e
-    ld   [V_TCELL], a
+    call Flags
+    bit  1, a
+    jr   nz, .beside
     pop  de
-    pop  hl
-    ld   h, b
-    push hl
-    push de
-.no:
-    pop  de
-    pop  hl
     dec  b
-    jr   nz, .try
-    ld   a, h
-    inc  a
-    jr   z, .stuck
-    ld   a, h
-    dec  a
-    ld   [V_TDIR], a
-    ld   a, $10
-    ld   [V_TLEFT], a
-    xor  a
+    jr   nz, .out
+    jp   .caught
+.beside:
+    pop  hl
+    jr   .starts
+.whole:
+    ld   a, [P_COUNT]
+    and  $07
+    jr   nz, .roams
+    call Boxed
+    jr   nc, .roams
+    ld   a, $3C
+    ld   [V_BOX], a
+    ld   a, $01
     ld   [V_STUCK], a
     ret
-.stuck:
-    ld   a, [V_STUCK]
-    cp   $01
+.roams:
+    ld   a, [V_PHASE]           ; (it does not know the way yet)
+    cp   $03
+    ret  nc
+    ld   a, [V_TCELL]
+    ld   e, a
+    call LoadThief.way
+    ld   a, [hl]
+    bit  7, a
     ret  z
+    ld   [hl], $00
+    and  $03
+    ld   b, a
+    inc  b
+    call Next
+    ld   a, e
+    call MayGo
+    ret  nc
+    push bc
+    call Here
+    pop  bc
+    cp   e
+    ret  z
+.starts:
+    ld   a, b
+    dec  a
+    ld   [V_TDIR], a
+    ld   a, e
+    ld   [V_TCELL], a
+    ld   a, $10
+    ld   [V_TLEFT], a
     xor  a
     ld   [V_STUCK], a
     ret
@@ -993,47 +993,474 @@ Thief:
     ldh  [$FFD8], a
     ld   a, $02
     jp   $0CC7
-; hl: where Link is, a: where he should be: one nearer. d: + 1 if he is there
-.nears:
-    cp   [hl]
-    jr   z, .right
-    jr   c, .back
+
+; e: a cell (or none) -> a: what its object is (FLAGS), 0: no cell. Keeps bc, de
+Flags:
+    call There
+    ld   a, $00
+    ret  nc
+    ld   a, [hl]
+    ld   l, a
+    ld   h, FLAGS
+    ld   a, [hl]
+    ret
+
+; e: a cell -> carry: it is not at the edge. Keeps all but a
+Inside:
+    ld   a, e
+    and  $0F
+    dec  a
+    cp   $08
+    ret  nc
+    ld   a, e
+    swap a
+    and  $0F
+    dec  a
+    cp   $06
+    ret
+
+; e: a cell -> carry: the thief can go there. Keeps bc, de
+MayGo:
+    call Inside
+    ret  nc
+    call Flags
+    and  $02                    ; (no carry)
+    ret  z
+    ld   a, [V_DTIME]
+    and  a
+    scf
+    ret  z
+    ld   a, [V_DANGER]
+    cp   e
+    scf
+    ret  nz
+    and  a
+    ret
+
+; Is the thief on e, or does it come from there? -> z. Keeps bc, de
+Occupied:
+    ld   a, [V_THIEF]
+    cp   $01
+    ret  nz
+    ld   a, [V_TCELL]
+    cp   e
+    ret  z
+    ld   a, [V_TLEFT]
+    and  a
+    jr   z, .no
+    push de
+    ld   d, e
+    ld   a, [V_TCELL]
+    ld   e, a
+    ld   a, [V_TDIR]
+    xor  $01
+    call Next
+    ld   a, e
+    cp   d
+    pop  de
+    ret
+.no:
+    inc  a
+    ret
+
+; -> carry: it has 4 squares or less
+Boxed:
+    ld   hl, V_FEW
+    ld   a, [V_TCELL]
+    ld   [hl], a
+    ld   bc, $0100              ; b: how many, c: which one is next
+.cell:
+    ld   a, c
+    cp   b
+    jr   c, .next
+    scf
+    ret
+.next:
+    add  a, LOW(V_FEW)
+    ld   l, a
+    ld   h, HIGH(V_FEW)
+    ld   e, [hl]
+    inc  c
+    ld   d, $04
+.way:
+    push de
+    ld   a, d
+    dec  a
+    call Next
+    call Inside
+    jr   nc, .no
+    call Flags
+    bit  1, a
+    jr   z, .no
+    ld   hl, V_FEW
+    ld   d, b
+.known:
+    ld   a, [hl+]
+    cp   e
+    jr   z, .no
+    dec  d
+    jr   nz, .known
+    ld   a, b
+    cp   $04
+    jr   z, .many
+    ld   [hl], e
+    inc  b
+.no:
+    pop  de
+    dec  d
+    jr   nz, .way
+    jr   .cell
+.many:
+    pop  de
+    and  a
+    ret
+
+; A bit of it in each frame
+Think:
+    ld   a, [V_PHASE]
+    and  a
+    jr   z, .begins
+    dec  a
+    jr   z, .links
+    dec  a
+    jp   z, .plans
+    dec  a
+    jp   z, .ways
+    jp   .picks
+.begins:
+    ld   hl, FAR + $10
+    call .clear
+    call Here                   ; (from a doorway: from the square before it)
+    ld   e, a
+    ld   d, $00
+    and  $0F
+    jr   nz, .notLeft
+    inc  e
+.notLeft:
+    cp   $09
+    jr   c, .notRight
+    dec  e
+.notRight:
+    ld   a, e
+    cp   $10
+    jr   nc, .notTop
+    add  a, $10
+.notTop:
+    cp   $70
+    jr   c, .notBottom
+    sub  $10
+.notBottom:
+    ld   e, a
+    call .far
+    ld   [hl], $00
+.queue:                         ; only e is in the queue, and on to the next phase
+    xor  a
+    ld   [V_QIN], a
+    ld   [V_QOUT], a
+    call .push
+.next:
+    ld   hl, V_PHASE
     inc  [hl]
     ret
-.back:
-    dec  [hl]
+.clear:
+    ld   b, $5A
+    ld   a, $FF
+.fill:
+    ld   [hl+], a
+    dec  b
+    jr   nz, .fill
     ret
-.right:
+.far:
+    ld   a, e
+    add  a, LOW(FAR)
+    ld   l, a
+    ld   h, HIGH(FAR)
+    ret
+.push:
+    ld   a, [V_QIN]
+    ld   l, a
+    inc  a
+    and  $1F
+    ld   [V_QIN], a
+    ld   a, l
+    or   LOW(QUEUE)
+    ld   l, a
+    ld   h, HIGH(QUEUE)
+    ld   [hl], e
+    ret
+.pop:                           ; -> z: it is empty. Else e
+    ld   a, [V_QIN]
+    ld   l, a
+    ld   a, [V_QOUT]
+    cp   l
+    ret  z
+    ld   l, a
+    inc  a
+    and  $1F
+    ld   [V_QOUT], a
+    ld   a, l
+    or   LOW(QUEUE)
+    ld   l, a
+    ld   h, HIGH(QUEUE)
+    ld   e, [hl]
+    or   $01
+    ret
+; 1: how far everything is from Link
+.links:
+    ld   c, $07
+.link:
+    call .pop
+    jr   z, .linked
+    call .far
+    ld   d, [hl]
     inc  d
+    ld   b, $04
+.step:
+    push de
+    ld   a, b
+    dec  a
+    call Next
+    call Inside
+    jr   nc, .stepped
+    call Flags
+    rra
+    jr   nc, .stepped
+    call .far
+    ld   a, [hl]
+    inc  a
+    jr   nz, .stepped
+    ld   [hl], d
+    call .push
+.stepped:
+    pop  de
+    dec  b
+    jr   nz, .step
+    dec  c
+    jr   nz, .link
     ret
-; d, e: cells -> a: how many squares that is. Keeps bc, de
-.distance:
+.linked:
+    ld   a, [V_TCELL]
+    ld   e, a
+    call .far
+    ld   a, [hl]
+    cp   $05
+    jr   nc, .calm
+    ld   a, $01
+    ld   [V_FEAR], a
+    push de                     ; it stays on its way, as long as Link is not near that
+    ld   a, e
+    call LoadThief.way
+    ld   a, [hl]
+    bit  7, a
+    jr   z, .plan
+    and  $03
+    call Next
+    call .far
+    ld   a, [hl]
+    cp   $03
+    jr   c, .plan
+    pop  de
+    jr   .again
+.plan:
+    pop  de
+    jp   .next
+.calm:
+    ld   a, [V_TLEFT]           ; it goes on, if it is on its way
+    and  a
+    jr   nz, .again
+    ld   a, e
+    call LoadThief.way
+    bit  7, [hl]
+    jr   nz, .again
+    xor  a
+    ld   [V_FEAR], a
+    ld   [V_STUCK], a
+    ld   hl, V_REST
+    ld   a, [hl]
+    and  a
+    jr   z, .strolls
+    dec  [hl]
+.again:
+    xor  a
+    ld   [V_PHASE], a
+    ret
+.strolls:
+    call $280D                  ; GetRandomByte
+    and  $0F
+    add  a, $06
+    ld   [V_REST], a
+    jp   .next
+; 2, 3: where it can get to before Link does
+.plans:
+    ld   hl, WAYS + $10
+    call .clear
+    ld   a, [V_TCELL]
+    ld   e, a
+    ld   [V_BESTAT], a
+    call LoadThief.way
+    xor  a
+    ld   [hl], a
+    ld   [V_BEST], a
+    jp   .queue
+.ways:
+    ld   c, $04
+.place:
+    call .pop
+    jp   z, .next
     push bc
-    ld   a, d
-    and  $0F
-    ld   b, a
+    ld   c, $00                 ; (how many sides are closed)
     ld   a, e
-    and  $0F
-    sub  b
-    jr   nc, .plus
-    cpl
-    inc  a
-.plus:
-    ld   b, a
-    ld   a, d
-    swap a
-    and  $0F
-    ld   c, a
+    call LoadThief.way
+    ld   d, [hl]
+    inc  d
+    ld   b, $04
+.side:
+    push de
+    ld   a, b
+    dec  a
+    call Next
+    call MayGo
+    jr   c, .isOpen
+    inc  c
+    jr   .sided
+.isOpen:
     ld   a, e
-    swap a
-    and  $0F
-    sub  c
-    jr   nc, .plus2
-    cpl
+    call LoadThief.way
+    ld   a, [hl]
     inc  a
-.plus2:
+    jr   nz, .sided
+    push hl
+    call .far
+    ld   a, [hl]
+    pop  hl
+    cp   $02
+    jr   c, .sided
+    cp   $3C
+    jr   c, .near
+    ld   a, $3C
+.near:
+    push bc
+    ld   b, a
+    ld   a, [V_FEAR]
+    and  a
+    jr   z, .strolling
+    ld   a, b                   ; (it is 3 squares on while he goes 2)
+    srl  a
     add  a, b
+    dec  a
+    dec  a
+    cp   d
+    jr   .checked
+.strolling:
+    ld   a, b
+    cp   $06
+.checked:
     pop  bc
+    jr   c, .sided
+    ld   [hl], d
+    call .push
+.sided:
+    pop  de
+    dec  b
+    jr   nz, .side
+    call .rates
+    pop  bc
+    dec  c
+    jr   nz, .place
+    ret
+.rates:                         ; how good is e?
+    call $280D
+    ld   b, a
+    ld   a, [V_FEAR]
+    and  a
+    jr   z, .restful
+    call .far
+    ld   a, [hl]
+    cp   $0F
+    jr   c, .notFar
+    ld   a, $0F
+.notFar:
+    add  a, a
+    add  a, a
+    ld   c, a
+    ld   a, b
+    and  $03
+    add  a, c
+    jr   .rated
+.restful:                       ; (any place, rather one in a corner)
+    ld   a, [V_TCELL]
+    cp   e
+    ret  z
+    ld   a, c
+    add  a, a
+    add  a, a
+    ld   c, a
+    ld   a, b
+    and  $07
+    add  a, c
+    inc  a
+.rated:
+    ld   hl, V_BEST
+    cp   [hl]
+    ret  c
+    ld   [hl+], a
+    ld   [hl], e
+    ret
+; 4: back from there to where it is
+.picks:
+    xor  a
+    ld   [V_PHASE], a
+    ld   a, [V_TCELL]
+    ld   c, a
+    ld   a, [V_BESTAT]
+    ld   e, a
+    cp   c
+    jr   nz, .leads
+    call LoadThief.way          ; it stays. Is it cornered?
+    ld   [hl], $00
+    call .far
+    ld   a, [hl]
+    cp   $03
+    ld   a, $00
+    jr   nc, .calmly
+    inc  a
+.calmly:
+    ld   [V_STUCK], a
+    ret
+.leads:
+    call LoadThief.way
+    ld   d, [hl]
+    ld   [hl], $00              ; (there it ends)
+.back:
+    dec  d
+    ld   b, $04
+.from:
+    push de
+    ld   a, b
+    dec  a
+    call Next
+    call Inside
+    jr   nc, .notFrom
+    ld   a, e
+    call LoadThief.way
+    ld   a, [hl]
+    cp   d
+    jr   z, .from2
+.notFrom:
+    pop  de
+    dec  b
+    jr   nz, .from
+    ret                         ; (can't be)
+.from2:
+    ld   a, b
+    dec  a
+    xor  $01
+    or   $80
+    ld   [hl], a
+    pop  hl
+    ld   a, e
+    cp   c
+    jr   nz, .back
     ret
 
 ; ---- Two floors: what is pushed into a hole is on the next screen then. Blocks that fell here
@@ -1078,50 +1505,198 @@ Lands:
     jr   nz, .one
     ret
 
-; He fell onto a block: he comes down beside it, where there is space. With none around the block breaks
-Beside:
-    ld   hl, V_CAME
-    ld   a, [hl]
+; ---- Who falls onto a block, or between blocks with no floor around, is on top of them: he walks over them until there is floor, and hops down
+Top:
+    ld   a, [V_CAME]
     and  a
-    ret  z
-    ld   [hl], $00
+    jr   z, .came
     call Here
     ld   e, a
-    call There
-    ret  nc
-    cp   PUSH_BLOCK
-    jr   z, .block
-    cp   ICE_BLOCK
-    ret  nz
-.block:
-    ld   b, $04                 ; down, up, left, right
-.way:
+    call Flags
+    bit  2, a
+    jr   nz, .lands
+    ldh  a, [$FFA2]             ; hLinkPositionZ: did he fall?
+    and  a
+    jr   z, .not
+    ld   bc, $0400              ; floor: is there nothing but blocks around it?
+.around:
     push de
     ld   a, b
     dec  a
     call Next
-    push bc
-    call Open
-    pop  bc
-    jr   c, .found
+    call Flags
     pop  de
+    bit  0, a
+    jr   nz, .not
+    bit  2, a
+    jr   z, .wall
+    inc  c
+.wall:
     dec  b
-    jr   nz, .way
-    push de
-    call Poof
-    pop  de
-    ld   a, FLOOR
-    jp   Put
-.found:
-    ld   a, e
-    pop  de
-    call Place
-    ld   a, b
-    ldh  [$FF98], a             ; hLinkPositionX, hLinkFinalPositionX, and Y
-    ldh  [$FF9F], a
+    jr   nz, .around
     ld   a, c
+    and  a
+    jr   nz, .lands
+.not:
+    xor  a
+    ld   [V_CAME], a
+    ret
+.lands:
+    ld   a, e
+    call .middle
+    ldh  a, [$FFA2]
+    and  a
+    ret  nz
+    xor  a
+    ld   [V_CAME], a
+    ld   [V_HOP], a
+    inc  a
+    ld   [V_TOP], a
+.came:
+    ld   a, [V_TOP]
+    and  a
+    ret  z
+    ld   a, $01
+    ldh  [$FFA1], a             ; hLinkInteractiveMotionBlocked
+    ld   a, [V_HOP]
+    and  a
+    jp   nz, .hops
+    ldh  a, [$FFCB]             ; hPressedButtonsMask: right, left, up, down
+    and  $0F
+    ret  z
+    ld   b, a
+    ld   c, $00
+.way:
+    srl  b
+    jr   nc, .other
+    push bc
+    call .goes
+    pop  bc
+    ld   a, [V_HOP]
+    and  a
+    ret  nz
+.other:
+    inc  c
+    ld   a, c
+    cp   $04
+    jr   nz, .way
+.looks:                         ; he walks: two pictures for each way
+    ldh  a, [$FF9E]
+    ld   hl, .pictures
+    add  a, l
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   b, [hl]
+    ld   a, [P_COUNT]
+    rra
+    rra
+    rra
+    and  $01
+    add  a, b
+    ldh  [$FF9D], a             ; hLinkAnimationState
+    ret
+.pictures:
+    db   $0A, $06, $04, $00
+; c: which way he goes, by one pixel
+.goes:
+    ld   a, c
+    ldh  [$FF9E], a             ; hLinkDirection
+    ldh  a, [$FF98]
+    ld   d, a
+    ldh  a, [$FF99]
+    ld   e, a
+    ld   a, c
+    and  a
+    jr   nz, .notRight
+    inc  d
+.notRight:
+    dec  a
+    jr   nz, .notLeft
+    dec  d
+.notLeft:
+    dec  a
+    jr   nz, .notUp
+    dec  e
+.notUp:
+    dec  a
+    jr   nz, .notDown
+    inc  e
+.notDown:
+    push de
+    call CellOf
+    call Here
+    cp   e
+    jr   z, .same
+    call Flags
+    bit  2, a
+    jr   nz, .same
+    rra
+    pop  hl
+    ret  nc
+    ld   a, e
+    ld   [V_HOPTO], a
+    ld   a, $01
+    ld   [V_HOP], a
+    ret
+.same:
+    pop  de
+.at:
+    ld   a, d
+    ldh  [$FF98], a
+    ldh  [$FF9F], a             ; hLinkFinalPositionX, Y
+    ld   a, e
     ldh  [$FF99], a
     ldh  [$FFA0], a
+    ret
+.middle:                        ; a: a cell
+    call Place
+    ld   d, b
+    ld   e, c
+    jr   .at
+.hops:                          ; to the middle of that cell
+    ld   hl, V_HOP
+    inc  [hl]
+    ld   a, [hl]
+    cp   $04
+    jr   c, .up
+    ld   a, $04
+.up:
+    ldh  [$FFA2], a
+    ld   a, [V_HOPTO]
+    call Place
+    ld   d, $00
+    ld   hl, $FF98
+    ld   a, b
+    call .nears
+    inc  hl
+    ld   a, c
+    call .nears
+    ldh  a, [$FF98]
+    ldh  [$FF9F], a
+    ldh  a, [$FF99]
+    ldh  [$FFA0], a
+    ld   a, d
+    cp   $02
+    ret  nz
+    xor  a
+    ldh  [$FFA2], a
+    ld   [V_TOP], a
+    ld   [V_HOP], a
+    ret
+; hl: where Link is, a: where he should be: one nearer. d: + 1 if he is there
+.nears:
+    cp   [hl]
+    jr   z, .there
+    jr   c, .less
+    inc  [hl]
+    ret
+.less:
+    dec  [hl]
+    ret
+.there:
+    inc  d
     ret
 
 ; V_KIND falls into the hole at e
@@ -1153,4 +1728,4 @@ Falls:
 
 def names():
     import roomdraw as d
-    return {"grid": d.GRID, "hole": d.HOLE, "trail": d.TRAIL, "fire": d.FIRE, "keg": d.KEG, "thief": d.THIEF, "picture": d.PICTURE[0], "red": d.COLORED[0], "blue": d.COLORED[2], "field": d.FIELD, "field_pit": d.FIELD_PIT, "numbers": d.NUMBERS[0], "arrows": d.ARROWS[0], "symbols": d.SYMBOLS[0], "symbols_lit": d.SYMBOLS_LIT[0], "plates": d.PLATES[0], "cards": d.CARDS[0]}
+    return {"hole": d.HOLE, "trail": d.TRAIL, "fire": d.FIRE, "keg": d.KEG, "thief": d.THIEF, "picture": d.PICTURE[0], "red": d.COLORED[0], "blue": d.COLORED[2], "field": d.FIELD, "field_pit": d.FIELD_PIT, "numbers": d.NUMBERS[0], "arrows": d.ARROWS[0], "symbols": d.SYMBOLS[0], "symbols_lit": d.SYMBOLS_LIT[0], "plates": d.PLATES[0], "cards": d.CARDS[0]}
