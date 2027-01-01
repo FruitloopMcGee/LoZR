@@ -5,26 +5,32 @@ Light: every other frame Light goes from each lamp from square to square, and on
 So the light runs through the room. A beam is an object of its own, on the floor or over a pit.
 Carts: Link pushes against one, hops in and rides along the rails to the next station. If they lead nowhere he comes back. While he rides, the
 cart is a picture of patches/roomrules.py's drawer (Gems).
+Ice blocks slide to the next thing in their way, warp tiles take Link and blocks to the other one of their color, and the statue goes a square the other
+way for each that Link goes (Ice, Warps, Twin). What moves is a picture of the same drawer (Draw).
 
 The LoZR core takes the pictures from here (its command 20): the video memory has no space for them. Any other core: LoadArt puts them where the
 trade items' sprites are (patches/bank3f.py), which look wrong then.
 
-Their objects have numbers that dungeons do not use, but caves and houses do. So inside the dungeons the game reads what objects look like, and
-how solid they are, in another bank (banks.OBJECT_TILES)."""
+Their objects have numbers that mean something else in the game's rooms. So for the rooms that players drew the game reads what objects look like, their
+colors, and how solid they are, in other banks (addLists)."""
 import binascii
 
 import roomdraw
 from assembler import ASM, Assembler
 from patches import banks, pieceart
+from patches import ownrooms as ownrooms_
 
 BANK = banks.ROOM_PIECES
 CODE, TILES, KIND, PASS, ENDS, SOLIDS, BALLS, SETS, BALL_LISTS = 0x4000, 0x5C00, 0x6000, 0x6100, 0x6200, 0x6300, 0x6400, 0x6800, 0x5000  # the code, each object's 4 tiles, which kind it is,
 # does light go on there, where rails lead, how solid it is, the balls' lists, all pictures for each dungeon (its floor is behind the light)
-SET_SIZE = 0x2C0
+SET_SIZE = 0x300
 STATE = 0xBFD8                                  # save memory, behind patches/roomrules.py STATE
+MORE = 0xB940                                   # ... and more of it: free from $B930 to $B9FF
 SWITCH, SWITCH_STUB, SWITCH_STUB_2 = 0x3905, 0x004B, 0x0166  # bank 0: SwitchToObjectsTilemapBank; free: 5 bytes between the interrupts, 9 that
 # patches/core.py made space for at the start (they are run through: a jump over them)
 GET_PHYSICS = 0x2A12
+COLORS_STUB = 0x7200                            # bank $1A: free (from $7199 to $73FF)
+DRAWN_MAP = 0xE1                                # hOwnMap: from here on rooms that players drew (ownrooms.py DRAWN_FIRST)
 VRAM = 0x8000 + pieceart.FIRST_TILE * 16
 SPRITES = 0x7000                                # in the bank of patches/newitems.py: the sprites' pictures inside, outside, and 3 more of these with other pictures of the raft
 SOLID = {**dict.fromkeys((*roomdraw.LIGHTS, *roomdraw.MIRRORS, roomdraw.TURN_SLASH, roomdraw.TURN_BACK, roomdraw.SUN, roomdraw.SUN_LIT, roomdraw.CART), 0x01),
@@ -55,9 +61,32 @@ B_NEXT      := C_ON + 7         ; one was hit: what turns next, and how many are
 B_LEFT      := C_ON + 9
 B_CELL      := C_ON + 10        ; which one ($FF: none), and how long it still looks like that
 B_TIME      := C_ON + 11
+V_ICE       := $%(more)04X      ; an ice block slides: how many pixels it still has to the middle of V_CELL (0: none does)
+V_CELL      := V_ICE + 1
+V_WAY       := V_ICE + 2        ; (0-3)
+V_X         := V_ICE + 3        ; where its picture is, as hLinkPositionX, Y
+V_Y         := V_ICE + 4
+V_PUSH      := V_ICE + 5        ; how long Link pushes against one
+V_TAKEN     := V_ICE + 6        ; a bit for each warp tile: this block went through there already (or the one on the other end)
+V_WARPED    := V_ICE + 7        ; the cell of the one that Link came out of, + 1: he has to step off it first
+V_LAST      := V_ICE + 8        ; the cell Link was on, for the statue ($FF: not known)
+V_TWIN      := V_ICE + 9        ; the statue's ($FF: there is none)
+V_STEPS     := V_ICE + 10       ; how many pixels it still has to go, which way, where its picture is
+V_TWAY      := V_ICE + 11
+V_TX        := V_ICE + 12
+V_TY        := V_ICE + 13
+V_MANY      := V_ICE + 14       ; how many steps it still has to make, and these (ways)
+V_QUEUE     := V_ICE + 15
+QUEUE_SIZE  := $08
+V_STAYS     := V_ICE + 23       ; a bit for each warp tile: what is on it came out there, and stays
+V_WARPS     := V_ICE + 24       ; the cells of the warp tiles, always two that belong together ($FF: none)
+V_UNDER     := V_ICE + 32       ; 8 times: the cell of an ice block or the statue ($FF: none), and what is under it
+ICE_BLOCK   := $%(ice_block)02X
+WARP        := $%(warp)02X      ; (3 of them)
+TWIN        := $%(twin)02X
 SETS        := $%(sets)04X     ; the pictures
 SET_SIZE    := $%(set_size)04X
-BALLS       := $%(balls)04X     ; for each room of our own the address of its balls: the cell, how many turn, these. $FF: no more
+BALLS       := $%(balls)04X     ; for each room of our own the address of its warp tiles (6 bytes), then its balls: the cell, how many turn, these. $FF: no more
 BALL        := $%(ball)02X
 BALL_HIT    := $%(ball_hit)02X
 LIT         := $CC80            ; only within Light: for each cell 1: light across, 2: up and down, 4: a stone in the light
@@ -85,11 +114,15 @@ N_HIT       := $%(hit)04X       ; a shot of its block hit this cell (+ 1), 0: no
     jp   Load                   ; +3
     jp   LoadArt                ; +6
     jp   Pictures               ; +9: in each frame, in all rooms (patches/bank3e.asm/multiworld.asm)
+    jp   Draw                   ; +12: what moves, from patches/roomrules.py's drawer
 
 Frame:
     call Cart
     call Turn
     call Ball
+    call Ice
+    call Warps
+    call Twin
     ld   hl, P_COUNT
     inc  [hl]
     bit  0, [hl]
@@ -155,6 +188,7 @@ Load:
 .full:
     ld   a, $FF
     ld   [de], a
+    call LoadMore
     ld   a, [R_EYE]             ; (with the free camera he sees it already: then Frame draws it)
     and  a
     call z, Light
@@ -935,6 +969,739 @@ Cart:
 .arc:
     db   $00, $04, $08, $0B, $0C, $0C, $0A, $08
 
+; ---- Ice blocks, warp tiles, the statue
+LoadMore:
+    ld   hl, V_ICE
+    ld   b, $18
+    xor  a
+.clear:
+    ld   [hl+], a
+    dec  b
+    jr   nz, .clear
+    ld   b, $18
+    dec  a
+.none:
+    ld   [hl+], a
+    dec  b
+    jr   nz, .none
+    ld   [V_LAST], a
+    ld   [V_TWIN], a
+    ld   [V_STAYS], a           ; (what is on one already stays there)
+    ld   a, [B_LIST + 1]        ; its warp tiles come before its balls
+    and  a
+    jr   z, .noWarps
+    ld   h, a
+    ld   a, [B_LIST]
+    ld   l, a
+    ld   de, V_WARPS
+    ld   b, $06
+.warp:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  e
+    dec  b
+    jr   nz, .warp
+    ld   a, l
+    ld   [B_LIST], a
+    ld   a, h
+    ld   [B_LIST + 1], a
+.noWarps:
+    ld   hl, OBJECTS
+.cell:
+    ld   a, [hl]
+    cp   TWIN
+    jr   z, .twin
+    inc  l
+    ld   a, l
+    cp   LOW(OBJECTS) + $7A
+    jr   nz, .cell
+    ret
+.twin:
+    ld   a, l
+    sub  LOW(OBJECTS)
+    ld   [V_TWIN], a
+    call Place
+    ld   a, $03                 ; (it looks down)
+    ld   [V_TWAY], a
+    ld   a, b
+    ld   [V_TX], a
+    ld   a, c
+    ld   [V_TY], a
+    ret
+
+; a: a cell -> b, c: where Link is if he stands there
+Place:
+    ld   b, a
+    and  $F0
+    add  a, $10
+    ld   c, a
+    ld   a, b
+    swap a
+    and  $F0
+    add  a, $08
+    ld   b, a
+    ret
+
+; e: a cell, a: which way -> e: the one after it (may be none)
+Next:
+    ld   hl, Steps
+    add  a, l
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   a, [hl]
+    add  a, e
+    ld   e, a
+    ret
+
+; e: may be a cell -> carry: a block can go there, and Link is not there. a: what is there. Keeps e
+Free:
+    call There
+    ret  nc
+    ld   c, a
+    ld   hl, .free
+.other:
+    ld   a, [hl+]
+    and  a
+    ret  z
+    cp   c
+    jr   nz, .other
+    call Here
+    cp   e
+    ld   a, c
+    scf
+    ret  nz
+    and  a
+    ret
+.free:
+    db   %(free)s, $%(pressed)02X, BEAM, BEAM + 1, BEAM + 2, WARP, WARP + 1, WARP + 2, 0
+
+; e: a cell -> a: what was under the block or the statue there, which goes now. Keeps e
+Lift:
+    ld   hl, V_UNDER
+.other:
+    ld   a, [hl]
+    cp   e
+    jr   z, .found
+    inc  l
+    inc  l
+    ld   a, l
+    cp   LOW(V_UNDER) + 16
+    jr   nz, .other
+    ld   a, FLOOR
+    ret
+.found:
+    ld   [hl], $FF
+    inc  l
+    ld   a, [hl]
+    ret
+
+; e: a cell where something comes now: what is there is remembered. Keeps e
+Cover:
+    call There
+    cp   FLOOR
+    ret  z
+    ld   d, a
+    sub  BEAM                   ; (light: that comes by itself)
+    cp   $03
+    ret  c
+    ld   hl, V_UNDER
+.other:
+    ld   a, [hl]
+    inc  a
+    jr   z, .free
+    inc  l
+    inc  l
+    ld   a, l
+    cp   LOW(V_UNDER) + 16
+    jr   nz, .other
+    ret
+.free:
+    ld   [hl], e
+    inc  l
+    ld   [hl], d
+    ret
+
+; -> carry: Link stands on the ground and can do things
+Stands:
+    ldh  a, [$FFA2]             ; hLinkPositionZ, wLinkMotionState, wIsLinkInTheAir
+    ld   b, a
+    ld   a, [$C11C]
+    or   b
+    ld   b, a
+    ld   a, [$C146]
+    or   b
+    ld   b, a
+    ld   a, [C_ON]
+    or   b
+    sub  $01                    ; (carry: 0)
+    ret
+
+Ice:
+    ld   a, [V_ICE]
+    and  a
+    jp   nz, .slides
+    ; one that the Magic Rod melted (the game puts floor there): what was under it
+    ld   hl, V_UNDER
+.melted:
+    ld   a, [hl]
+    cp   $FF
+    jr   z, .next
+    ld   e, a
+    push hl
+    call There
+    pop  hl
+    cp   FLOOR
+    jr   nz, .next
+    call Lift
+    jp   Put
+.next:
+    inc  l
+    inc  l
+    ld   a, l
+    cp   LOW(V_UNDER) + 16
+    jr   nz, .melted
+    ; does he push one?
+    call Stands
+    jr   nc, .no
+    ld   a, [$C133]             ; wCollisionType
+    and  a
+    jr   z, .no
+    ldh  a, [$FF9E]             ; only this way
+    call Cart.bit
+    ld   b, a
+    ldh  a, [$FFCB]
+    and  $0F
+    cp   b
+    jr   nz, .no
+    call Ahead
+    jr   nc, .no
+    cp   ICE_BLOCK
+    jr   nz, .no
+    ld   hl, V_PUSH
+    inc  [hl]
+    ld   a, [hl]
+    cp   $0C
+    ret  c
+    ld   [hl], $00
+    ld   a, e
+    ld   [V_CELL], a
+    ldh  a, [$FF9E]
+    ld   [V_WAY], a
+    xor  a
+    ld   [V_TAKEN], a
+    push de
+    call .goes
+    pop  de
+    ret  nc
+    ld   a, e
+    call Place
+    ld   a, b
+    ld   [V_X], a
+    ld   a, c
+    ld   [V_Y], a
+    ld   a, $10
+    ld   [V_ICE], a
+    ld   a, $11                 ; NOISE_SFX_BLOCK_RUMBLE
+    ldh  [$FFF4], a
+    call Lift
+    jp   Put
+.no:
+    xor  a
+    ld   [V_PUSH], a
+    ret
+.slides:
+    ld   a, [V_WAY]
+    ld   hl, V_X
+    call Glide
+    ld   hl, V_ICE
+    dec  [hl]
+    dec  [hl]
+    ret  nz
+    ; it is in the middle of a cell: a warp tile?
+    ld   a, [V_CELL]
+    ld   e, a
+    call Other
+    jr   nc, .over
+    ld   hl, V_TAKEN
+    ld   a, [hl]
+    and  d
+    jr   nz, .over
+    call Here                   ; (not if he is in its way there)
+    cp   e
+    jr   z, .over
+    ld   a, [hl]
+    or   d
+    ld   [hl], a
+    ld   a, e
+    ld   [V_CELL], a
+    call Place
+    ld   a, b
+    ld   [V_X], a
+    ld   a, c
+    ld   [V_Y], a
+    call Sound
+.over:
+    call .goes
+    ld   a, $10
+    jr   c, .on
+    ld   a, [V_CELL]            ; it stays here
+    ld   e, a
+    call Cover
+    ld   a, $09                 ; JINGLE_BUMP
+    ldh  [$FFF2], a
+    ld   a, ICE_BLOCK
+    jp   Put
+.on:
+    ld   [V_ICE], a
+    ret
+.goes:                          ; -> carry: V_CELL is the next one now
+    ld   a, [V_CELL]
+    ld   e, a
+    ld   a, [V_WAY]
+    call Next
+    call Free
+    ret  nc
+    ld   a, e
+    ld   [V_CELL], a
+    scf
+    ret
+
+; hl: a place (x, y), a: which way: 2 pixels further
+Glide:
+    bit  1, a
+    jr   z, .across
+    inc  hl
+.across:
+    dec  a                      ; (1: left, 2: up)
+    cp   $02
+    jr   c, .less
+    inc  [hl]
+    inc  [hl]
+    ret
+.less:
+    dec  [hl]
+    dec  [hl]
+    ret
+
+Sound:
+    ld   a, $1C                 ; (as a warp)
+    ldh  [$FFF3], a
+    ret
+
+; e: a cell -> carry: a warp tile is there, and the one it leads to is free: e: that one, d: the bits of both. Else e stays
+Other:
+    ld   hl, V_WARPS
+    ld   d, $03
+.one:
+    ld   a, [hl+]
+    cp   e
+    jr   z, .second
+    ld   a, [hl+]
+    cp   e
+    jr   z, .first
+    sla  d
+    sla  d
+    ld   a, l
+    cp   LOW(V_WARPS) + 6
+    jr   nz, .one
+.no:
+    and  a
+    ret
+.first:
+    dec  l
+    dec  l
+.second:                        ; hl: the cell of the other one
+    ld   b, e
+    ld   e, [hl]
+    push hl
+    call There
+    pop  hl
+    ld   c, a
+    ld   a, e
+    cp   $FF
+    jr   z, .back
+    ld   a, c
+    sub  WARP
+    cp   $03
+    ret  c
+.back:
+    ld   e, b
+    jr   .no
+
+; ---- Warp tiles
+Warps:
+    ld   hl, V_WARPS
+    ld   bc, $0100              ; b: its bit, c: which one
+.tile:
+    ld   a, [hl]
+    cp   $FF
+    jr   z, .next
+    ld   e, a
+    push hl
+    push bc
+    call There
+    pop  bc
+    cp   FLOOR
+    jr   z, .bare
+    cp   PUSH_BLOCK
+    jr   z, .block
+    cp   BLOCK
+    jr   z, .block
+    sub  WARP
+    cp   $03
+    jr   nc, .same
+    ld   hl, V_STAYS            ; nothing is on it
+    ld   a, b
+    cpl
+    and  [hl]
+    ld   [hl], a
+.same:
+    pop  hl
+.next:
+    inc  hl
+    sla  b
+    inc  c
+    ld   a, c
+    cp   $06
+    jr   nz, .tile
+    jp   .link
+.bare:                          ; a block was pushed off it: the game leaves floor
+    pop  hl
+    ld   a, c
+    srl  a
+    add  a, WARP
+    jp   Put
+.block:
+    ld   a, [V_STAYS]
+    and  b
+    jr   nz, .same
+    push bc
+    call IsDie
+    pop  bc
+    jr   c, .same
+    ld   hl, V_STAYS
+    ld   a, [hl]
+    or   b
+    ld   [hl], a
+    push bc
+    call Other                  ; e: where it gets to, d: the bits of both
+    jr   nc, .stays
+    call Here
+    cp   e
+    jr   z, .stays
+    ld   hl, V_STAYS
+    ld   a, [hl]
+    or   d
+    ld   [hl], a
+    ld   a, PUSH_BLOCK
+    call Put
+    call Sound
+    pop  bc
+    pop  hl
+    ld   e, [hl]
+    ld   a, c
+    srl  a
+    add  a, WARP
+    jp   Put
+.stays:
+    pop  bc
+    jr   .same
+.link:
+    call Stands
+    ret  nc
+    call Here
+    ld   e, a
+    ld   hl, V_WARPED
+    inc  a
+    cp   [hl]
+    ret  z                      ; (he came out here)
+    ld   [hl], $00
+    ldh  a, [$FF98]             ; well on it?
+    sub  $04
+    and  $0F
+    cp   $09
+    ret  nc
+    ldh  a, [$FF99]
+    add  a, $04
+    and  $0F
+    cp   $09
+    ret  nc
+    call Other
+    ret  nc
+    ld   a, e
+    inc  a
+    ld   [V_WARPED], a
+    push de
+    call Cloud
+    pop  de
+    ld   a, e
+    ld   [V_LAST], a
+    call Place
+    ld   a, b
+    ldh  [$FF98], a
+    ldh  [$FF9F], a             ; hLinkFinalPositionX, Y: where a wall puts him back to
+    ld   a, c
+    ldh  [$FF99], a
+    ldh  [$FFA0], a
+    xor  a
+    ldh  [$FF9A], a
+    ldh  [$FF9B], a
+    call Cloud
+    jp   Sound
+
+Cloud:
+    ldh  a, [$FF98]
+    ldh  [$FFD7], a
+    ldh  a, [$FF99]
+    ldh  [$FFD8], a
+    ld   a, $02                 ; TRANSCIENT_VFX_POOF
+    jp   $0CC7                  ; AddTranscientVfx
+
+; e: a cell -> carry: a rolling block or a mirror is there (R_DICE)
+IsDie:
+    ld   hl, R_DICE
+.next:
+    ld   a, [hl+]
+    cp   $FF
+    ret  z
+    cp   e
+    scf
+    ret  z
+    inc  l
+    ld   a, l
+    cp   DICE_END
+    jr   nz, .next
+    and  a
+    ret
+
+; ---- The statue goes the other way than Link, a cell for each that he goes
+Twin:
+    ld   a, [V_TWIN]
+    cp   $FF
+    ret  z
+    call Here
+    ld   e, a
+    ld   b, a                   ; (not while he is in a door)
+    and  $0F
+    jr   z, .door
+    cp   $09
+    jr   z, .door
+    ld   a, b
+    and  $F0
+    jr   z, .door
+    cp   $70
+    jr   c, .inside
+.door:
+    ld   e, $FF
+.inside:
+    ld   a, [V_LAST]
+    cp   e
+    jr   z, .walks
+    ld   d, a
+    ld   a, e
+    ld   [V_LAST], a
+    cp   $FF
+    jr   z, .walks
+    ld   a, d
+    cp   $FF
+    jr   z, .walks
+    ; d: where he was, e: where he is: one further, at most, across and up or down
+    ld   a, e
+    and  $0F
+    ld   b, a
+    ld   a, d
+    and  $0F
+    sub  b                      ; 1: he went left, the statue goes right
+    ld   b, a
+    ld   a, e
+    swap a
+    and  $0F
+    ld   c, a
+    ld   a, d
+    swap a
+    and  $0F
+    sub  c                      ; 1: he went up, it goes down
+    ld   c, a
+    ld   a, b
+    inc  a
+    cp   $03
+    jr   nc, .walks
+    ld   a, c
+    inc  a
+    cp   $03
+    jr   nc, .walks
+    ld   a, b
+    and  a
+    jr   z, .updown
+    dec  a                      ; (1: right, $FF: left)
+    jr   z, .right
+    ld   a, $01
+.right:
+    push bc
+    call .queue
+    pop  bc
+.updown:
+    ld   a, c
+    and  a
+    jr   z, .walks
+    dec  a
+    ld   a, $03
+    jr   z, .down
+    dec  a
+.down:
+    call .queue
+.walks:
+    ld   a, [V_STEPS]
+    and  a
+    jr   z, .stands
+    ld   a, [V_TWAY]
+    ld   hl, V_TX
+    call Glide
+    ld   hl, V_STEPS
+    dec  [hl]
+    dec  [hl]
+    ret
+.stands:
+    ld   hl, V_MANY
+    ld   a, [hl]
+    and  a
+    ret  z
+    dec  [hl]
+    ld   hl, V_QUEUE            ; the first one, and the others move up
+    ld   d, [hl]
+    ld   b, QUEUE_SIZE - 1
+.up:
+    inc  hl
+    ld   a, [hl]
+    dec  hl
+    ld   [hl+], a
+    dec  b
+    jr   nz, .up
+    ld   a, d
+    ld   [V_TWAY], a
+    ld   a, [V_TWIN]
+    ld   e, a
+    push de
+    ld   a, d
+    call Next
+    call Free
+    ld   a, e
+    pop  de
+    ret  nc
+    ld   d, a                   ; e: from here, d: to there. (Nothing is drawn: it is a sprite)
+    call There
+    cp   TWIN
+    push de
+    call z, .leave
+    pop  de
+    ld   e, d
+    push de
+    call Cover
+    pop  de
+    ld   a, e
+    ld   [V_TWIN], a
+    call There
+    ld   [hl], TWIN
+    ld   a, $10
+    ld   [V_STEPS], a
+    ret
+.leave:
+    call Lift
+    ld   b, a
+    call There
+    ld   [hl], b
+    ret
+.queue:                         ; a: a way
+    ld   d, a
+    ld   hl, V_MANY
+    ld   a, [hl]
+    cp   QUEUE_SIZE
+    ret  nc
+    inc  [hl]
+    add  a, LOW(V_QUEUE)
+    ld   l, a
+    ld   [hl], d
+    ret
+
+; ---- Their pictures. An entity in the room's corner calls this (it moves as the room comes in)
+Draw:
+    ld   a, [$DBAF]             ; wCurrentBank: the game's routines come back to it
+    push af
+    ld   a, BANK_SELF
+    ld   [$DBAF], a
+    call $27D0
+    ldh  a, [$FFEE]             ; hActiveEntityPosX, hActiveEntityVisualPosY
+    push af
+    ldh  a, [$FFEC]
+    push af
+    push bc
+    xor  a
+    ldh  [$FFF1], a
+    ldh  [$FFED], a
+    ld   a, [V_ICE]
+    and  a
+    jr   z, .noIce
+    ld   hl, V_X
+    ld   de, .ice
+    call .show
+.noIce:
+    ld   a, [V_TWIN]
+    inc  a
+    jr   z, .noTwin
+    ld   hl, V_TX
+    ld   de, .twin
+    ld   a, [V_TWAY]
+    and  a
+    jr   nz, .looksLeft
+    ld   de, .right
+.looksLeft:
+    call .show
+.noTwin:
+    pop  bc
+    pop  af
+    ldh  [$FFEC], a
+    pop  af
+    ldh  [$FFEE], a
+    pop  af
+    ld   [$DBAF], a
+    ret
+.show:                          ; hl: where, de: its two halves, for LoZR's core and for others
+    push hl
+    db   $F8, $06               ; ld hl, sp+6 (behind two return addresses and bc: the corner)
+    ld   a, [hl+]
+    ld   a, [hl+]
+    ld   c, a
+    inc  hl
+    ld   b, [hl]
+    pop  hl
+    ld   a, [hl+]
+    sub  $08
+    add  a, b
+    ldh  [$FFEE], a
+    ld   a, [hl]
+    sub  $10
+    add  a, c
+    ldh  [$FFEC], a
+    call HasPictures
+    jr   z, .draw
+    ld   hl, $0004
+    add  hl, de
+    ld   d, h
+    ld   e, l
+.draw:
+    ld   bc, $0000
+    ld   a, [$C123]             ; wActiveEntityIndex
+    ld   c, a
+    jp   $3BC0                  ; RenderActiveEntitySpritesPair
+.ice:
+    db   $%(ice_sprite)02X, $1B, $%(ice_sprite)02X, $3B, $36, $03, $36, $23
+.twin:
+    db   $%(twin_sprite)02X, $18, $%(twin_sprite)02X + 2, $18, $36, $00, $36, $20
+.right:
+    db   $%(twin_sprite)02X + 2, $38, $%(twin_sprite)02X, $38, $36, $00, $36, $20
+
 ; a: an object, e: a cell -> it is there, on the screen, too (as patches/roomrules.py Put)
 Put:
     ld   c, a
@@ -1032,8 +1799,30 @@ Pictures:
     ld   [hl+], a
     ld   a, [$DBA5]             ; wIsIndoor
     and  a
+    jr   z, .outside
+#IF ROOM_PIECES
+    call $27D0                  ; EnableSRAM
+    ld   a, [C_ON]
+    cp   $02
     ld   a, HIGH($%(sprites)04X)
-    jr   nz, .inside
+    jr   z, .inside
+    ld   a, [V_TWIN]            ; the statue: one set for each way it can look (the last time there was one, in rooms that are not ours)
+    inc  a
+    jr   z, .noTwin
+    ld   a, [V_TWAY]            ; (0-3: right, left, up, down)
+    xor  $03
+    cp   $02
+    jr   c, .looks
+    ld   a, $02
+.looks:
+    add  a, HIGH($%(sprites)04X) + 6
+    jr   .inside
+.noTwin:
+#ENDIF
+    ld   a, HIGH($%(sprites)04X) + 5
+    jr   .inside
+.outside:
+    ld   a, HIGH($%(sprites)04X)
     inc  a
 #IF RAFT_ITEM
     ld   b, a
@@ -1118,8 +1907,11 @@ def addArt(rom, pieces=True):
         data, at = (pool.beams(_floorOf(rom, map_nr)) if pieces else bytes(0xC0)) + pool.data(), SETS - 0x4000 + map_nr * SET_SIZE
         assert len(data) <= SET_SIZE and at + SET_SIZE <= 0x4000
         bank[at:at + len(data)] = data
-    inside, outside = pool.spriteData()
-    data = inside + b"".join(raft + outside[0x60:] for raft in pool.raft(rom))
+    inside, outside, other = pool.spriteData()
+    data = inside + b"".join(raft + outside[0x60:] for raft in pool.raft(rom)) + other
+    at = (pool.sprites["twin"] - pieceart.SPRITE_TILE) * 16
+    data += b"".join(other[:at] + pieceart.twinTiles(rom, look) + other[at + 0x40:] for look in range(3))  # (no platform where the statue is)
+    assert SPRITES + len(data) <= 0x7E00
     rom.banks[banks.NEW_ITEMS][SPRITES - 0x4000:SPRITES - 0x4000 + len(data)] = data
 
 
@@ -1129,7 +1921,7 @@ def tileAt(number, map_nr):
 
 
 def isPiece(number):
-    return number in SOLID
+    return number in SOLID or number in pieceart.EXTRA and number != roomdraw.TWIN
 
 
 def addColors(rom):
@@ -1143,6 +1935,8 @@ def addColors(rom):
         info = RoomInfo(rom, ownrooms.SLOTS[2 if map_nr >= 6 else 1][0], map_nr, False)
         attributes, start = rom.banks[info.attribute_bank], info.attribute_addr & 0x3FFF
         for number, those in pieceart.pool().objects.items():
+            if number in pieceart.EXTRA:  # (patches/roomrules.py drawnLists)
+                continue
             like = pieceart.LIKE.get(number, pieceart.OTHERS_LIKE) if number != roomdraw.CART or map_nr not in pieceart.STONE_CARTS else pieceart.OTHERS_LIKE
             attributes[start + number * 4:start + number * 4 + 4] = bytes(attributes[start + like * 4 + n] & 0x07 | flip | bossdoors.VRAM1 | bossdoors.MARK for n, (_, flip) in enumerate(those))
 
@@ -1156,6 +1950,9 @@ def tileColors():
     for number in (*roomdraw.BEAMS, *roomdraw.PIT_BEAMS):
         for tile, _ in pieceart.pool().objects[number]:
             found[tile, 0x80 | bossdoors.VRAM1] = (OWN, OWN, OWN, bright) if number in roomdraw.BEAMS else (bright, edge, OWN, 0)
+    for number, colors in {roomdraw.ICE_BLOCK: pieceart.ICE_BLOCK_COLORS, **pieceart.WARP_COLORS}.items():
+        for tile, _ in pieceart.pool().objects[number]:
+            found[tile, 0x80 | bossdoors.VRAM1] = tuple(r | g << 5 | b << 10 for r, g, b in colors)
     return {number: found for number in range(8)}
 
 
@@ -1169,7 +1966,7 @@ def addCode(rom):
     from patches import ownrooms
     from patches.roomrules import PHYSICS
     from patches import newitems
-    names = {"bank": BANK, "platform": newitems.PLATFORM, "hit": newitems.HIT, "ride": newitems.STATE, "sprite_bank": banks.NEW_ITEMS, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
+    names = {"bank": BANK, "pressed": roomdraw.PRESSED, "more": MORE, "ice_block": roomdraw.ICE_BLOCK, "warp": roomdraw.WARPS[0], "twin": roomdraw.TWIN, "free": ", ".join(map(str, roomdraw.FREE)), "ice_sprite": pieceart.pool().sprites["ice block"], "twin_sprite": pieceart.pool().sprites["twin"], "platform": newitems.PLATFORM, "hit": newitems.HIT, "ride": newitems.STATE, "sprite_bank": banks.NEW_ITEMS, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
              "turn_slash": roomdraw.TURN_SLASH, "turn_back": roomdraw.TURN_BACK, "sun": roomdraw.SUN, "sun_lit": roomdraw.SUN_LIT, "beam": roomdraw.BEAMS[0], "pit_beam": roomdraw.PIT_BEAMS[0],
              "light_down": roomdraw.LIGHT_DOWN, "light_up": roomdraw.LIGHT_UP, "light_left": roomdraw.LIGHT_LEFT, "light_right": roomdraw.LIGHT_RIGHT,
              "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "sets": SETS, "set_size": SET_SIZE, "vram": VRAM, "sprites": SPRITES, "first": pieceart.FIRST_TILE, "count": len(pieceart.pool().tiles)}
@@ -1194,25 +1991,22 @@ def addPieces(rom):
     for number in (roomdraw.SUN, roomdraw.SUN_LIT):
         bank[KIND - 0x4000 + number] = roomdraw.SUN
         bank[PASS - 0x4000 + number] = 2
-    for number in roomdraw.SEEN_THROUGH:
+    for number in (*roomdraw.SEEN_THROUGH, roomdraw.ICE_BLOCK):
         bank[PASS - 0x4000 + number] = 1
     sides = {"E": 1, "W": 2, "N": 4, "S": 8}
     for ends, number in (*roomdraw.TRACKS.items(), *roomdraw.POINTS.items()):
         bank[ENDS - 0x4000 + number] = sum(sides[side] for side in ends)
     bank[ENDS - 0x4000 + roomdraw.STATION] = 0x8F
-    solids = bytearray(rom.banks[8][PHYSICS:PHYSICS + 0x100])
-    for number, solid in SOLID.items():
-        solids[number] = solid
-    bank[SOLIDS - 0x4000:SOLIDS - 0x4000 + 0x100] = solids
     addArt(rom)
     at, lists = BALL_LISTS, {}
     for room, here in rom.own_rooms.items():
         part = here.part()
         balls = [(ball, cells) for ball, cells in part.drawing.balls.items() if part.has(ball)] if part else ()
-        if balls:
-            data = b"".join(bytes((cellOf(part.local(ball)), len(cells), *(cellOf(part.local(cell)) for cell in cells))) for ball, cells in balls) + b"\xFF"
+        warps = {part.drawing.tiles[one]: bytes((cellOf(part.local(one)), cellOf(part.local(other)))) for one, other in part.drawing.warp_pairs if part.has(one)} if part else {}
+        if balls or warps:  # (its warp tiles, two of each color, then the balls)
+            data = b"".join(warps.get(number, b"\xFF\xFF") for number in roomdraw.WARPS) + b"".join(bytes((cellOf(part.local(ball)), len(cells), *(cellOf(part.local(cell)) for cell in cells))) for ball, cells in balls) + b"\xFF"
             if data not in lists:
-                assert at + len(data) <= TILES, "too many crystal balls"
+                assert at + len(data) <= TILES, "too many crystal balls and warp tiles"
                 bank[at - 0x4000:at - 0x4000 + len(data)] = data
                 lists[data] = at
                 at += len(data)
@@ -1224,21 +2018,24 @@ def cellOf(cell):
     return cell // 10 << 4 | cell % 10
 
 
-def addLists(rom, tile_list, others):
-    """Once patches/roomrules.py finish made its bank: the dungeons' lists there, and one more bank for caves and houses. others: their list"""
+def addLists(rom, tiles, colors, solids):
+    """Once patches/roomrules.py finish made its bank, for all the rooms of the game: one more for those that players drew (drawnLists)"""
     from patches.crossed import _stub
     from patches.roomrules import NEW_LIST, PHYSICS
-    here, there = rom.banks[banks.OBJECT_TILES], rom.banks[banks.OBJECT_TILES_2]
-    there[:] = rom.banks[0x08]
-    there[NEW_LIST - 0x4000:NEW_LIST - 0x4000 + 0x400] = others
-    for number, solid in SOLID.items():
-        here[PHYSICS + number] = solid
-    rom.banks[BANK][TILES - 0x4000:TILES - 0x4000 + 0x400] = tile_list
-    assert banks.OBJECT_TILES_2 == banks.OBJECT_TILES + 1
-    # a map below 8 is a dungeon
-    _stub(rom, 0x00, SWITCH_STUB, "ldh a, [$FFF7]\njp $%04X" % (SWITCH_STUB_2 + 2))
-    rom.patch(0x00, SWITCH_STUB_2, "00" * 9, ASM("jr over\ncp $08\nsbc a, a\njp $%04X\nnop\nover:" % (SWITCH + 9), SWITCH_STUB_2))
-    rom.patch(0x00, SWITCH, "FAA5DBA720043E1A18023E%02XEA0021C9" % banks.OBJECT_TILES, ASM("ld a, [$DBA5]\nand a\njp nz, $%04X\nld a, $%02X\nadd a, $%02X\nld [$2100], a\nret" % (SWITCH_STUB, 0x1A - banks.OBJECT_TILES_2 & 0xFF, banks.OBJECT_TILES_2)), fill_nop=True)
+    drawn = rom.banks[banks.DRAWN_TILES]
+    drawn[:] = rom.banks[0x08]
+    drawn[NEW_LIST - 0x4000:NEW_LIST - 0x4000 + 0x400] = tiles
+    drawn[PHYSICS:PHYSICS + 0x100] = solids
+    for map_nr, those in enumerate(colors):
+        rom.banks[banks.DRAWN_COLORS][map_nr * 0x400:map_nr * 0x400 + 0x400] = those
+    if wanted():
+        rom.banks[BANK][TILES - 0x4000:TILES - 0x4000 + 0x400] = tiles
+        rom.banks[BANK][SOLIDS - 0x4000:SOLIDS - 0x4000 + 0x100] = solids
+    assert banks.DRAWN_TILES == banks.OBJECT_TILES + 1 and DRAWN_MAP == ownrooms_.mapOf(0x501)
+    # hOwnMap says it
+    _stub(rom, 0x00, SWITCH_STUB, "ldh a, [$%04X]\njp $%04X" % (ownrooms_.HRAM, SWITCH_STUB_2 + 2))
+    rom.patch(0x00, SWITCH_STUB_2, "00" * 9, ASM("jr over\ncp $%02X\nsbc a, a\njp $%04X\nnop\nover:" % (DRAWN_MAP, SWITCH + 9), SWITCH_STUB_2))
+    rom.patch(0x00, SWITCH, "FAA5DBA720043E1A18023E08EA0021C9", ASM("ld a, [$DBA5]\nand a\njp nz, $%04X\nld a, $%02X\nadd a, $%02X\nld [$2100], a\nret" % (SWITCH_STUB, 0x1A - banks.DRAWN_TILES & 0xFF, banks.DRAWN_TILES)), fill_nop=True)
     rom.patch(0x00, GET_PHYSICS, "3E08EA002121D44AF0F7FEFF200321D44B197EC9", ASM("""
         ld   hl, $4AD4
         ldh  a, [$FFF7]
@@ -1246,11 +2043,34 @@ def addLists(rom, tile_list, others):
         jr   nz, no
         inc  h
     no:
-        cp   $09
-        sbc  a, a
-        add  a, $%02X
-        ld   [$2100], a
+        call $%04X
         add  hl, de
         ld   a, [hl]
         ret
-    """ % banks.OBJECT_TILES_2, GET_PHYSICS), fill_nop=True)
+    """ % SWITCH_STUB, GET_PHYSICS), fill_nop=True)
+    # GetBGAttributesAddressForObject (1A:6630)
+    _stub(rom, 0x1A, COLORS_STUB, """
+        add  hl, bc
+        ld   c, [hl]
+        inc  hl
+        ld   b, [hl]
+        ld   a, [$DBA5]
+        and  a
+        jr   z, game
+        ldh  a, [$%04X]
+        cp   $%02X
+        jr   c, game
+        ld   a, $%02X
+        ldh  [$FFDF], a
+        ldh  a, [$FFF7]
+        add  a, a
+        add  a, a
+        add  a, $40
+        ld   b, a
+        ld   c, $00
+    game:
+        push bc
+        pop  hl
+        jp   $6636
+    """ % (ownrooms_.HRAM, DRAWN_MAP, banks.DRAWN_COLORS))
+    rom.patch(0x1A, 0x2630, "094E2346C5E1", ASM("jp $%04X" % COLORS_STUB), fill_nop=True)

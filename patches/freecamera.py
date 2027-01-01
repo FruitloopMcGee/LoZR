@@ -236,19 +236,23 @@ def indoorAttrBank(map_id):
 COLOR_TILEMAP, COLOR_ATTRS = (0x08, 0x4760), (0x23, 0x6000)  # the Color Dungeon's own (00:3037, 1A:65A6)
 
 
-def indoorTiles(rom, map_id, objects):
-    """(tiles, attributes) of an indoor room of map map_id, 20x16 each."""
+def indoorTiles(rom, map_id, objects, drawn=False):
+    """(tiles, attributes) of an indoor room of map map_id, 20x16 each. drawn: somebody drew it (patches/roomrules.py drawnLists)"""
     if map_id == COLOR_DUNGEON:
         tilemap, (bank, base) = COLOR_TILEMAP, COLOR_ATTRS
     else:
         tilemap, bank, base = INDOOR_TILEMAP, indoorAttrBank(map_id), indoorAttrAddress(rom, map_id)
         from patches import roomrules
-        own = roomrules.tileList(rom, map_id < 8) if any(roomrules.isOurs(obj, map_id < 8) for obj in objects) else None
+        own = roomrules.tileList(rom) if any(roomrules.isOurs(obj) for obj in objects) else None
+        if drawn:
+            if not hasattr(rom, "drawn_lists"):
+                rom.drawn_lists = roomrules.drawnLists(rom)
+            own, colors, _ = rom.drawn_lists
     tiles, attrs = bytearray(ROOM_W * ROOM_H), bytearray(ROOM_W * ROOM_H)
     for n, obj in enumerate(objects):
         x, y = (n % 10) * 2, (n // 10) * 2
         t = _read(rom, tilemap[0], tilemap[1] + obj * 4, 4) if map_id == COLOR_DUNGEON or not own else own[obj * 4:obj * 4 + 4]
-        a = _read(rom, bank, base + obj * 4, 4)
+        a = colors[map_id][obj * 4:obj * 4 + 4] if drawn else _read(rom, bank, base + obj * 4, 4)
         for i, (dx, dy) in enumerate(((0, 0), (1, 0), (0, 1), (1, 1))):
             tiles[(y + dy) * ROOM_W + x + dx] = t[i]
             attrs[(y + dy) * ROOM_W + x + dx] = a[i]
@@ -604,7 +608,7 @@ def dungeonWorlds(rom):
         rooms = {}
         for r in sorted(set(r for r, _ in joined)):
             objs = indoorObjects(rom, r, dungeon=True)
-            tiles, attrs = indoorTiles(rom, attrs_of, objs)
+            tiles, attrs = indoorTiles(rom, attrs_of, objs, drawn=isDrawn(rom, r))
             rooms[r] = (objs, tiles, attrs)
         masks = {}
         for r in rooms:
@@ -987,7 +991,7 @@ def cameraRooms(rom):
         rooms, masks = {}, {}
         for slot, (x, y) in zip(one.slots, places):
             objs = ownObjects(rom, slot.own)
-            tiles, attrs = indoorTiles(rom, m, objs)
+            tiles, attrs = indoorTiles(rom, m, objs, drawn=True)
             rooms[slot] = (objs, tiles, attrs)
             masks[slot] = sum(1 << bit for bit, index in enumerate((0, 1, 2, 3, 5, 6, 7, 8)) if (x + index % 3 - 1, y + index // 3 - 1) in places)
         animation = {slot: RoomEditor(rom, slot.own).animation_id for slot in rooms}
@@ -1007,6 +1011,11 @@ def cameraRooms(rom):
         worlds.append((m, rooms, {slot: low[place[slot]] for slot in rooms}, {slot: group[place[slot]] for slot in rooms}, {place[slot]: bgRow(slot) for slot in rooms}, bytes(vtab)))
         rom.camera_grids = getattr(rom, "camera_grids", []) + [grid]
     return worlds
+
+
+def isDrawn(rom, room):
+    own = getattr(rom, "own_rooms", {}).get(getattr(room, "own", room))
+    return bool(own and own.drawing)
 
 
 def ownObjects(rom, room):
@@ -5975,9 +5984,9 @@ EmitLive:
     ld   de, $%(color_tiles)04X   ; (the Color Dungeon's own)
     ld   a, $%(in_tiles_bank)02X
     jr   z, .tiles
-#IF ROOM_PIECES
-    ldh  a, [$FFF7]         ; (patches/roompieces.py: caves and houses have another list)
-    cp   $08
+#IF ROOM_RULES
+    ldh  a, [$FF81]         ; (hOwnMap. patches/roomrules.py: rooms that players drew have another list)
+    cp   $E1
     sbc  a, a
     add  a, $%(in_tiles_bank)02X + 1
 #ENDIF
@@ -6338,17 +6347,16 @@ SetCenter:
     call WorldZ
     jr   z, .overworldAttr
 #IF CAMERA_ROOMS
-    cp   OWN_WORLD          ; a big room that somebody drew: those of the dungeon that it looks like
+    cp   OWN_WORLD          ; a big room that somebody drew: patches/roomrules.py drawnLists
     jr   c, .attrWorld
     ldh  a, [$FFF7]
-    ld   hl, IndoorMapIds
-    ld   b, $00
-.attrMap:
-    inc  b
-    cp   [hl]
-    inc  hl
-    jr   nz, .attrMap
-    ld   a, b
+    add  a, a
+    add  a, a
+    add  a, $40
+    ld   d, a
+    ld   e, $00
+    ld   a, $%(drawn_colors)02X
+    jr   .attrBank
 .attrWorld:
 #ENDIF
     dec  a
@@ -15577,7 +15585,7 @@ def addFreeCamera(rom, check_colors=None, only=False):
                 status = sum(bit for n, bit in enumerate(bits) if v >> n & 1)
                 shown = indoorStatusObjects(objs, under, status, dungeon=vtab is not None)
                 shown_maps.append((status, list(shown)))
-                tiles, attrs = indoorTiles(rom, m if own >= 0 else attr_maps[w], shown)
+                tiles, attrs = indoorTiles(rom, m if own >= 0 else attr_maps[w], shown, drawn=own >= 0 or isDrawn(rom, r))
                 data = bytes(tiles) + bytes(attrs) + bytes(shown)
                 map_bank, n = bank + (index + v) // ROOMS_PER_BANK, (index + v) % ROOMS_PER_BANK
                 image_bank = map_bank - MAPS_BANK + IMAGES_BANK
@@ -15683,9 +15691,10 @@ def addFreeCamera(rom, check_colors=None, only=False):
     assert not any(tables[0x200:0x300])
     tables[0x200:0x300] = bytes(indoor_type_slots)  # INDOOR_TYPE_SLOTS
     data += table("IndoorMapIds", world_maps)
-    data += table("IndoorAttrLo", [indoorAttrAddress(rom, m) & 0xFF for m in attr_maps])
-    data += table("IndoorAttrHi", [indoorAttrAddress(rom, m) >> 8 for m in attr_maps])
-    data += table("IndoorAttrBank", [indoorAttrBank(m) for m in attr_maps])
+    places = [(indoorAttrBank(m), indoorAttrAddress(rom, m)) for m in attr_maps]
+    data += table("IndoorAttrLo", [address & 0xFF for _, address in places])
+    data += table("IndoorAttrHi", [address >> 8 for _, address in places])
+    data += table("IndoorAttrBank", [bank for bank, _ in places])
     assert all(room != 0xFF for room, _, _ in var_list)
     # an entity pass's borders (ContextFill): the overworld rooms' edges as the rooms next to them see them
     edges = contextEdges(rom, [room for room, _, _ in var_list])
@@ -15755,7 +15764,7 @@ def addFreeCamera(rom, check_colors=None, only=False):
                                          "cell_types": cell_types, "cell_state": "$%04X" % spotcolors.STATE if spots else "NoState", "chest_state": "$%04X" % chestcolors.STATE_ADDR if chests else "NoState", "hostile": hostileTypes(), "shots": typeBits(SHOTS),
                                          "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK, "long_rooms": int(long_rooms), "var_at": 256 % ROOMS_PER_BANK, "var_bank": 256 // ROOMS_PER_BANK,
                                          "ow_tiles": OVERWORLD_TILEMAP[1], "ow_tiles_bank": OVERWORLD_TILEMAP[0],
-                                         "in_tiles": roomrules.NEW_LIST if roomrules.wanted() else INDOOR_TILEMAP[1], "color_tiles": COLOR_TILEMAP[1], "in_tiles_bank": own_banks.OBJECT_TILES if roomrules.wanted() else INDOOR_TILEMAP[0], "worlds_end": OWN_WORLD, "own_world": OWN_WORLD, "camera_now": ownrooms.CAMERA, "only_own": int(only), "rooms_bank2": custombanks.ROOMS, "vtab_bank2": custombanks.LAYOUTS, "high_copy": custombanks.HIGH_COPY, "farcopy": FARCOPY,
+                                         "in_tiles": roomrules.NEW_LIST if roomrules.wanted() else INDOOR_TILEMAP[1], "color_tiles": COLOR_TILEMAP[1], "drawn_colors": own_banks.DRAWN_COLORS, "in_tiles_bank": own_banks.OBJECT_TILES if roomrules.wanted() else INDOOR_TILEMAP[0], "worlds_end": OWN_WORLD, "own_world": OWN_WORLD, "camera_now": ownrooms.CAMERA, "only_own": int(only), "rooms_bank2": custombanks.ROOMS, "vtab_bank2": custombanks.LAYOUTS, "high_copy": custombanks.HIGH_COPY, "farcopy": FARCOPY,
                                          "own_around": custombanks.enter(0x4018, "ld a, [$BF5F]", "BANK_SELF"), "sheets_bank2": own_banks.CAMERA_SHEETS_2, "needs_bank2": custombanks.NEEDS, "blends_bank2": own_banks.CAMERA_BLENDS_2, "room_bg_bank4": own_banks.CAMERA_ROOM_BG_4,
                                          "dungeon_world": DUNGEON_WORLD, "vtab_bank": WORLDS_BANK, "vtab_rom": VTAB_ROM,
                                          "indoor_sheets_bank": INDOOR_SHEETS_BANK,

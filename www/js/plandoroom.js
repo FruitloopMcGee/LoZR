@@ -9,17 +9,18 @@ const GEM = 0xD5, ICE_GEM = 0xD6, ICE = 0xF1, VEIL = 0x66, TRAPDOOR = 0xD8, HAND
 const WIDE = 10, HIGH = 8, WALL = 0x03, PIT = 0x01, FLOOR = 0x0D, CHEST = 0xA0, LEVER = 0xC3, LEDGE = {0x21: [0, 1], 0x22: [0, -1], 0x23: [1, 0], 0x24: [-1, 0]};
 // The big pieces. Those that turn when they are tapped again (after the last one: gone), rails by the sides they lead to, and what rails can end at
 const TURNING = [[0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB], [0xC5, 0x99, 0xC6, 0x90], [0x86, 0x87], [0xCE, 0x5F], [0xE6, 0xE7, 0xE8, 0xE9]];
-const RAILS = {EW: 0x7D, NS: 0x7F, ES: 0x05, SW: 0x4E, NW: 0xCD, EN: 0xD3}, RAIL = RAILS.EW, SUN = 0x52, CART = 0xEA, STATION = 0x7C, BALL = 0xF3;
+const RAILS = {EW: 0x7D, NS: 0x7F, ES: 0x05, SW: 0x4E, NW: 0xCD, EN: 0xD3}, RAIL = RAILS.EW, SUN = 0x52, CART = 0xEA, STATION = 0x7C, BALL = 0xF3, ICE_BLOCK = 0x8A, WARPS = [0x75, 0x76, 0x77], TWIN = 0x50;
 const LEADS = {...Object.fromEntries(Object.entries(RAILS).map(([ends, tile]) => [tile, ends])), 0xE6: "ES", 0xE7: "SW", 0xE8: "NW", 0xE9: "EN"}, STOPS = [STATION, CART];
 const TURNS = new Set([...TURNING[3], ...TURNING[4]]), CURVES = {0x05: 0xE6, 0x4E: 0xE7, 0xCD: 0xE8, 0xD3: 0xE9};  // what a crystal ball can turn. Fixed curves, and the same as one of these
-const PIECES = new Set([BALL, ...TURNING.slice(1).flat(), ...Object.values(RAILS), SUN, CART, STATION]);
-const SOLID = new Set([WALL, 0x21, 0x22, 0x23, 0x24, CHEST, LEVER, SUN, CART, BALL, ...TURNING.slice(0, 4).flat()]);  // no enemy there
+const PIECES = new Set([BALL, ...TURNING.slice(1).flat(), ...Object.values(RAILS), SUN, CART, STATION, ICE_BLOCK, ...WARPS, TWIN]);
+const SOLID = new Set([WALL, 0x21, 0x22, 0x23, 0x24, CHEST, LEVER, SUN, CART, BALL, ICE_BLOCK, TWIN, ...TURNING.slice(0, 4).flat()]);  // no enemy there
 const TOOLS = {
     floor: [["0D", "Floor"], ["0F", "Other floor"], ["DF", "Crumbling floor"], ["01", "Pit"], ["0E", "Deep water"], ["1B", "Shallow water"], ["06", "Lava"], ["D4", "Spikes"], ["CF", "Belt down"], ["D0", "Belt up"], ["D1", "Belt right"], ["D2", "Belt left"], ["55", "Button"], ["02", "Target square"], ["F1", "Ice"], ["EB", "Step-once tile"], ["ED", "Lamp"], ["EF", "Flashing pad"], ["66", "Hidden floor"], ["D8", "Hidden pit"]],
     walls: [["03", "Wall"], ["21", "Ledge down"], ["22", "Ledge up"], ["23", "Ledge right"], ["24", "Ledge left"], ["C3", "Reset lever"], ["e69", "Pull handle"]],
     things: [["A0", "Chest"], ["20", "Pot"], ["A6", "Block"], ["A7", "Block to push"], ["A9", "Cracked block"], ["4F", "Crystal"], ["AC", "Torch"], ["AB", "Unlit torch"], ["C0", "Statue"], ["F2", "Sword switch"], ["F4", "Stone to read"], ["D5", "Gem"], ["F6", "Rolling block"], ["FC", "Symbol 1"], ["FD", "Symbol 2"], ["FE", "Symbol 3"]],
-    big: [["C5", "Lamp"], ["86", "Mirror to push"], ["CE", "Turning mirror"], ["52", "Sun stone"], ["7D", "Rails"], ["E6", "Turning curve"], ["7C", "Station"], ["EA", "Cart"], ["F3", "Crystal ball"]]};
-const GROUPS = [["floor", "Floor"], ["walls", "Walls"], ["things", "Things"], ["big", "Light, rails"], ["enemies", "Enemies"]];
+    big: [["C5", "Lamp"], ["86", "Mirror to push"], ["CE", "Turning mirror"], ["52", "Sun stone"], ["7D", "Rails"], ["E6", "Turning curve"], ["7C", "Station"], ["EA", "Cart"], ["F3", "Crystal ball"]],
+    puzzles: [["8A", "Ice block"], ["75", "Warp tile"], ["50", "Mirror statue"]]};
+const GROUPS = [["floor", "Floor"], ["walls", "Walls"], ["things", "Things"], ["big", "Light, rails"], ["puzzles", "Puzzles"], ["enemies", "Enemies"]];
 const TOOL_HINTS = {"03": "Walls get their corners by themselves.", "21": "Link can jump down a ledge, but not back up.", "22": "Link can jump down a ledge, but not back up.", "23": "Link can jump down a ledge, but not back up.",
     "24": "Link can jump down a ledge, but not back up.", "A0": "One chest a room. Link opens it from below.", "20": "The Power Bracelet lifts pots.", "A9": "A bomb breaks it.", "4F": "Only the Pegasus Boots break it.",
     "AB": "Unlit torches make the room dark. Magic powder lights them.", "C0": "It can want an arrow in its eye (see below).", "A7": "Pushing one can open the doors or bring the chest (see below).", "0E": "Link needs the Flippers.",
@@ -28,6 +29,8 @@ const TOOL_HINTS = {"03": "Walls get their corners by themselves.", "21": "Link 
     "66": "Looks like a pit, but Link can walk there. Marked here only.", "D8": "Looks like floor, but Link falls. Marked here only.", "D5": "For the rule: all gems are taken. They can lie on ice, too.",
     "C5": "It shines straight on. Tap it again to turn it.", "86": "Link pushes it, and it sends light around the corner. Tap it again to turn it.", "CE": "A hit with the sword turns it. Tap it again to turn it here.", "52": "For the rule: light shines on all sun stones.",
     "7D": "Draw a line with your finger. Rails lie over a pit: only a cart gets across.", "E6": "A hit with the sword turns it. Tap it again to turn it here.", "7C": "Where a cart stops. It needs floor beside it.", "EA": "Link pushes against it, gets in and rides to the next station.",
+    "8A": "Link pushes it, and it slides on until something stops it. The Magic Rod melts it.", "75": "Two of a color belong together: Link and blocks go in at one and come out at the other. Three pairs a screen.",
+    "50": "It mirrors Link: he steps left, it steps right. One a room, and only in a room of one screen.",
     "F3": "A hit with the sword turns the curves and mirrors that you choose below.",
     "e69": "In the upper wall, with two squares of floor below it. Link pulls it with the Power Bracelet.", "F2": "One hit with the sword.", "F4": "Link reads it from below. The rule has the text.", "F6": "It rolls as Link pushes it. Tap it again to turn it.", "FC": "A rolling block has to show this on top here.",
     "FD": "A rolling block has to show this on top here.", "FE": "A rolling block has to show this on top here."};
@@ -529,7 +532,13 @@ function paint(x, y, first) {
     if (tile === RAIL) { paintRails(cell, first); return; }
     if (first && tile === GEM && r.cells[cell] === ICE_GEM) { r.cells[cell] = s.tile = ICE; return; }
     if (first) s.tile = tile !== FLOOR && r.cells[cell] === tile ? FLOOR : tile;  // (the same once more: off)
-    if (s.tile === CHEST) { if (!first) return; r.cells = r.cells.map((t) => t === CHEST ? FLOOR : t); }
+    if (s.tile === CHEST || s.tile === TWIN) { if (!first) return; r.cells = r.cells.map((t) => t === s.tile ? FLOOR : t); }
+    if (tile === WARPS[0]) {  // (the color that has one only, or the next)
+        if (!first) return;
+        const here = (color) => r.cells.filter((t, n) => t === color && on(n) === R.at).length, was = WARPS.includes(r.cells[cell]);
+        s.tile = was ? FLOOR : WARPS.find((color) => here(color) === 1) || WARPS.find((color) => !here(color));
+        if (!s.tile) { W.refused = "A screen can have three pairs of warp tiles"; return; }
+    }
     if (tile === LEVER) {  // (one, on a wall)
         if (!first) return;
         const was = r.cells[cell] === LEVER, wall = was || r.cells[cell] === WALL;

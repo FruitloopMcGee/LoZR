@@ -45,6 +45,8 @@ def drawRoom(r):
             except IndexError:  # (no more squares)
                 continue
             enemies = ",".join(some)
+        if r.random() < .4:
+            puzzles(r, tiles, [n for n in inside if tiles[n] == roomdraw.FLOOR])
         turning, balls = [n for n in range(80) if tiles[n] in roomdraw.TURNS], []
         for ball in r.sample([n for n in inside if tiles[n] == roomdraw.FLOOR], r.randint(1, 3)) if turning and tiles.count(roomdraw.FLOOR) > 9 and r.random() < .6 else ():
             tiles[ball] = roomdraw.BALL
@@ -79,6 +81,20 @@ def drawnRooms(rom):
                     if own.sheets[slot] not in sheets:
                         bad.append("%s: no picture for %02X" % (own.drawing[-30:], enemy))
     return bad
+
+
+def puzzles(r, tiles, free):
+    """Ice blocks and warp tiles, or the statue"""
+    import roomdraw
+    free, take = list(free), lambda: free.pop(r.randrange(len(free)))
+    if len(free) < 10:
+        return
+    if r.random() < .3:
+        tiles[take()] = roomdraw.TWIN
+    for _ in range(0 if roomdraw.TWIN in tiles else r.choice((0, 1, 2))):
+        tiles[take()] = roomdraw.ICE_BLOCK
+    for tile in roomdraw.WARPS[:r.choice((0, 1, 1, 2, 3))]:
+        tiles[take()] = tiles[take()] = tile
 
 
 def rails(r, tiles, free):
@@ -246,6 +262,13 @@ def drawBig(r):
             if not doors and r.random() < .6 or not does:
                 doors = does.append("D") is None
             rules.append("%s%s%s>%s" % (when, ".".join("%02d" % number(*cell) for cell in cells), "@%d" % r.randint(1, n) if n and r.random() < .5 else "", "+".join(does)))
+        if r.random() < .3:  # ice blocks, and warp tiles on one screen
+            for _ in range(r.randint(0, 3)):
+                tiles[free.pop()] = roomdraw.ICE_BLOCK
+            screen = r.choice(screens)
+            here = [cell for cell in free if (cell[0] // 10, cell[1] // 8) == screen][:2]
+            for cell in here if len(here) == 2 else ():
+                tiles[cell] = roomdraw.WARPS[0]
         looks = wallsOf(tiles)
         text = "".join("%02X" % looks[sx * 10 + x, sy * 8 + y] for sx, sy in screens for y in range(8) for x in range(10))
         code = "/".join((str(r.randint(1, 8)), "R", ",".join(exits), text, ",".join(enemies), "BIG %d" % r.randint(1, 999), ",".join(rules), "", ".".join("%d%d" % place for place in screens) + "C" * (r.random() < .5)))

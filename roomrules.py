@@ -33,6 +33,7 @@ import re
 MOST, MOST_CELLS = 8, 8
 ONE_WAY = bytes({0x5F: 0xCE, 0xE7: 0xE6, 0xE8: 0xE6, 0xE9: 0xE6}.get(tile, tile) for tile in range(256))  # what can turn (roomdraw.py TURNS): always the same way
 TURNING = {0xCE, 0x5F, 0xE6, 0xE7, 0xE8, 0xE9}
+WARPS = (0x75, 0x76, 0x77)              # (roomdraw.py)
 MOVING = {0xCE, 0x5F, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0x7C}  # what the sword turns, carts and their stations (roomdraw.py TURNS, CART, STATION)
 MANY = {"W": 24, "V": 24, "I": 9, "J": 12}       # these can have more squares
 WHEN, DO = "KBUOTGSZHPWIVXAQJNL", "DCLFEYMR"
@@ -90,7 +91,7 @@ def read(text, where=int):
 
 def check(drawing):
     """Raises Problem if the rules don't fit the room. (Can they be done? See Player)"""
-    from roomdraw import BUTTON, CHEST, CONVEYORS, CRACKED_BLOCK, CRYSTAL, DICE, ENEMIES, FILLER, FREE, GEM, HANDLE, ICE_GEM, LAMP, LAVA, PAD, PITS, POT, Problem, PUSH_BLOCK, RULE_TILES, STATUE, STEP, STONE, SUN, SWITCH, TARGETS, UNLIT, WALK
+    from roomdraw import BUTTON, CHEST, CONVEYORS, CRACKED_BLOCK, CRYSTAL, DICE, ENEMIES, FILLER, FLOOR, FLOOR_2, FREE, GEM, HANDLE, ICE_BLOCK, ICE_GEM, LAMP, LAVA, PAD, PITS, POT, Problem, PUSH_BLOCK, RULE_TILES, STATUE, STEP, STONE, SUN, SWITCH, TARGETS, UNLIT, WALK, TWIN
     rules = drawing.rules
     if not rules:
         raise Problem("There is no rule yet")
@@ -151,13 +152,13 @@ def check(drawing):
     for n, rule in enumerate(rules):
         if rule.when == "Q" and len(rule.cells) > dice:
             raise Problem("Rule %d needs %d rolling block%s" % (n + 1, len(rule.cells), "s" * (len(rule.cells) > 1)), rule.cells)
-    blocks = dice + drawing.tiles.count(PUSH_BLOCK) + sum(len(cells) for rule in rules for tile, cells in rule.tiles if tile == PUSH_BLOCK)
+    blocks = dice + sum(tile in (PUSH_BLOCK, ICE_BLOCK, TWIN) for tile in drawing.tiles) + sum(len(cells) for rule in rules for tile, cells in rule.tiles if tile == PUSH_BLOCK)
     for n, rule in enumerate(rules):  # (the cane makes one, an enemy in ice is another: patches/newitems.py)
         wanted = len(rule.cells) - (rule.when == "H")
         if rule.when in "BH" and wanted > blocks + 1 + bool(drawing.freezes(rule.cells)):
             raise Problem("Rule %d needs %d block%s to push" % (n + 1, wanted, "s" if wanted > 1 else ""), rule.cells)
         for tile, cells in rule.tiles + ([(None, rule.path)] if rule.path else []):
-            wrong = [cell for cell in cells if cell in taken or drawing.tiles[cell] in (CHEST, UNLIT, STATUE)]
+            wrong = [cell for cell in cells if cell in taken or drawing.tiles[cell] in (CHEST, UNLIT, STATUE, *WARPS)]
             if wrong:
                 raise Problem("Rule %d can't change this square" % (n + 1), wrong)
     if sum(rule.chest for rule in rules) > 1:
@@ -169,6 +170,8 @@ def check(drawing):
         raise Problem("Every rule is a trap: nothing solves the room")
     if any(sum(rule.when == kind for rule in rules) > 1 for kind in "PWI") or sum(bool(rule.path) for rule in rules) > 1:
         raise Problem("A room can have one set of flashing pads, of tiles to step on once and of lamps, and one moving floor")
+    if TWIN in drawing.tiles and any(rule.when in "PWIVNL" or rule.path or any(tile not in (FLOOR, FLOOR_2) and tile in FREE for tile, _ in rule.tiles) for rule in rules):
+        raise Problem("With a mirror statue there can't be such a rule", next((rule.cells for rule in rules if rule.when in "PWIVNL"), []))
     if STONE in drawing.tiles and any(tile in CONVEYORS for _, tile in drawing._allTiles()):
         raise Problem("A room can't have both conveyor belts and a stone to read", [drawing.tiles.index(STONE)])
     for n, rule in enumerate(rules):
@@ -197,7 +200,7 @@ def leastTime(drawing, rule, before):
 
 def isBlock(tile):
     """Can Link push it?"""
-    return tile == 0xA7 or 0xF6 <= tile < 0xFC or tile in (0x86, 0x87)  # (roomdraw.py PUSH_BLOCK, DICE, MIRRORS)
+    return tile == 0xA7 or 0xF6 <= tile < 0xFC or tile in (0x86, 0x87, 0x8A)  # (roomdraw.py PUSH_BLOCK, DICE, MIRRORS, ICE_BLOCK)
 
 
 def rolled(tile, step):
@@ -213,7 +216,7 @@ def rolled(tile, step):
 @functools.lru_cache(5000)
 def shone(drawing, tiles):
     """The squares with a stone that light shines on"""
-    from roomdraw import LIGHTS, MIRROR_BACK, MIRROR_SLASH, SUN, SEEN_THROUGH, SUN_LIT, TURN_BACK, TURN_SLASH
+    from roomdraw import ICE_BLOCK, LIGHTS, MIRROR_BACK, MIRROR_SLASH, SUN, SEEN_THROUGH, SUN_LIT, TURN_BACK, TURN_SLASH
     found = set()
     for cell, tile in enumerate(tiles):
         if tile not in LIGHTS:
@@ -231,7 +234,7 @@ def shone(drawing, tiles):
             elif there in (SUN, SUN_LIT):
                 found.add(cell)
                 break
-            elif there not in SEEN_THROUGH:
+            elif there not in SEEN_THROUGH and there != ICE_BLOCK:
                 break
     return frozenset(found)
 
@@ -325,6 +328,7 @@ class Player:
         self.moving = [cell for cell, tile in enumerate(drawing.tiles) if tile in MOVING]
         self.turning = [cell for cell, tile in enumerate(drawing.tiles) if tile in TURNING]
         self.turnable, self.orbits = {}, {}
+        self.icy = any(tile == 0x8A for tile in drawing.tiles)  # (roomdraw.py ICE_BLOCK)
         self.done, self.lost = set(), False  # rules that some way does; were there too many ways to look at?
 
     def tokens(self):
@@ -338,11 +342,12 @@ class Player:
         return [token for token, wanted in there.items() if wanted] + [FIGHT + str(n) for n in self.groups()]
 
     def more(self):
-        """The new items (patches/newitems.py) that can do something here. Only asked for if the room does not work without them"""
-        from locations.items import ICE_ROD, SOMARIA
-        from roomdraw import STATION, TURN_BACK, TURN_SLASH
-        cane = STATION in self.drawing.tiles or self.drawing.balls or not {TURN_SLASH, TURN_BACK}.isdisjoint(self.drawing.tiles) or any(rule.when in "BHX" for rule in self.rules)
-        return [SOMARIA] * bool(cane) + [ICE_ROD] * any(rule.when in "BH" and self.drawing.freezes(rule.cells) for rule in self.rules)
+        """The new items (patches/newitems.py) that can do something here, and the Magic Rod, which melts ice blocks. Only asked for if the room does not work without them"""
+        from locations.items import ICE_ROD, MAGIC_ROD, SOMARIA
+        from roomdraw import ICE_BLOCK, STATION, TURN_BACK, TURN_SLASH
+        ice = ICE_BLOCK in self.drawing.tiles
+        cane = ice or STATION in self.drawing.tiles or self.drawing.balls or not {TURN_SLASH, TURN_BACK}.isdisjoint(self.drawing.tiles) or any(rule.when in "BHX" for rule in self.rules)
+        return [SOMARIA] * bool(cane) + [ICE_ROD] * any(rule.when in "BH" and self.drawing.freezes(rule.cells) for rule in self.rules) + [MAGIC_ROD] * ice
 
     def groups(self):
         """0: the enemies that are there, 1: those that rule 1 brings..."""
@@ -401,7 +406,10 @@ class Player:
         tiles, done, *_ = state
         if any(rule.when in "BHQL" and not done >> n & 1 for n, rule in enumerate(self.rules)):
             return False
-        return all(isBlock(tiles[cell]) for cell in self._most(state) - state[5])
+        most = self._most(state)
+        if any(rule.when == "U" and not done >> n & 1 and any(cell not in most and cell not in state[2] for cell in rule.cells) for n, rule in enumerate(self.rules)):
+            return False  # (a button that only a block can get to)
+        return all(isBlock(tiles[cell]) for cell in most - state[5])
 
     def _worse(self, state, other):
         """Is there nothing in the first that Link does not have in the second, too?"""
@@ -440,7 +448,7 @@ class Player:
         """Are there too few blocks left that can get to where a rule wants them?"""
         from locations.items import ICE_ROD, SOMARIA
         tiles, done, *_ = state
-        if SOMARIA in self.items or ICE_ROD in self.items or any(rule.changes() for n, rule in enumerate(self.rules) if not done >> n & 1):
+        if SOMARIA in self.items or ICE_ROD in self.items or self.drawing.warps or self.icy or any(rule.changes() for n, rule in enumerate(self.rules) if not done >> n & 1):
             return False
         blocks = self._blocks(tiles)
         for n, rule in enumerate(self.rules):
@@ -500,16 +508,24 @@ class Player:
         self.turnable = {}
         first = self._region(tiles, tuple(self.openings[start]))
         region, seen, todo = set(), set(), [(self._still(tuple(tiles), first), first)]
-        while todo:
+        def ends():
+            return {side for side, cells in self.openings.items() if not region.isdisjoint(cells)} | ({"chest"} if self.drawing.chest is not None and self.drawing.chest + self.drawing.wide in region else set())
+        everything = len(self.openings) + (self.drawing.chest is not None)
+        while todo and len(ends()) < everything:
             state = todo.pop()
             if state in seen or len(seen) > MOST_STATES:
                 continue
+            if self.icy:  # (each push is a way the room can be: these count, too)
+                self.left -= 1
+                if self.left < 0:
+                    self.lost = True
+                    break
             seen.add(state)
             region |= state[1]
-            for now, spots in self._moves(*state) if self.moving else ():
+            for now, spots in (*(self._moves(*state) if self.moving else ()), *(((now, (spot,)) for _, now, spot, _ in self._pushes(*state, True)) if self.icy else ())):
                 there = self._region(now, tuple(spots))
                 todo.append((self._still(now, there), there))
-        return {side for side, cells in self.openings.items() if not region.isdisjoint(cells)} | ({"chest"} if self.drawing.chest is not None and self.drawing.chest + self.drawing.wide in region else set())
+        return ends()
 
     def _turnable(self, tiles, region):
         """What the sword turns from here: (what he can turn as he likes, what each ball turns of the rest, [(ball or thing, where he hits it from)] if that
@@ -625,20 +641,79 @@ class Player:
                     return self._settle((now, done, marks, alive, free, None), spots[:1])
         return []
 
+    def _beneath(self, cell):
+        """What is there once an ice block goes (a warp tile: once any goes)"""
+        from roomdraw import FLOOR, FREE
+        tile = self.drawing.tiles[cell]
+        return tile if tile in FREE or cell in self.drawing.warps else FLOOR
+
+    def _pushes(self, tiles, region, ice=False, shut=False):
+        """What he can do with blocks (only with those of ice. shut: he can't stand in the doors): (the square it comes from, the tiles then, where he is, the square where it is now)"""
+        from locations.items import MAGIC_ROD, SOMARIA
+        from roomdraw import BLOCK, FLOOR, FREE, ICE_BLOCK, PUSH_BLOCK
+        near, over, border, warps = self.drawing.near, self.drawing.over, self.drawing.border, self.drawing.warps
+        for cell in self._blocks(tiles):
+            tile = tiles[cell]
+            if ice and tile != ICE_BLOCK:
+                continue
+            if tile == ICE_BLOCK and MAGIC_ROD in self.items:
+                spot = next((there for there in self.drawing.around(cell) if there in region), None)
+                if spot is not None:
+                    now = list(tiles)
+                    now[cell] = self._beneath(cell)
+                    yield cell, tuple(now), spot, None
+            for step in self.drawing.steps:
+                spot, there = near(cell, -step), over(cell, step)
+                if spot not in region or there is None or there in border or shut and spot in border:
+                    continue
+                now = list(tiles)
+                now[cell] = self._beneath(cell) if tile == ICE_BLOCK or cell in warps else FLOOR
+                if tile == ICE_BLOCK:
+                    way = self._slid(now, cell, step, spot)
+                    if not way:
+                        continue
+                    ends = way[-1:]
+                    if SOMARIA in self.items:  # (its block stops it: he makes that first, and can still get behind the ice)
+                        for end, stop in zip(way, way[1:]):
+                            with_it = [*tiles[:stop], BLOCK, *tiles[stop + 1:]]
+                            if stop == near(end, step) and tiles[stop] in FREE and stop in region and \
+                                    any(spot in self._region(with_it, (beside,)) for beside in self.drawing.around(stop) if beside in region):
+                                ends.append(end)
+                    for end in dict.fromkeys(ends):
+                        before, now[end] = now[end], tile
+                        yield cell, tuple(now), spot, end
+                        now[end] = before
+                    continue
+                if tiles[there] in FREE:
+                    now[there] = rolled(tile, step)
+                elif tile == PUSH_BLOCK and there in warps and tiles[there] in WARPS and warps[there] != spot:
+                    there = warps[there] if now[warps[there]] in WARPS else there
+                    now[there] = tile
+                else:
+                    continue
+                yield cell, tuple(now), spot, there
+
+    def _slid(self, tiles, cell, step, link):
+        """The squares an ice block slides over, which Link pushed from there. The last one is where it stays"""
+        from roomdraw import FREE
+        warps, way, taken = self.drawing.warps, [], set()
+        while True:
+            cell = self.drawing.near(cell, step)
+            if cell is None or cell in self.drawing.border or cell == link or tiles[cell] not in FREE and tiles[cell] not in WARPS:
+                return way
+            other = warps.get(cell)
+            if other is not None and cell not in taken and other != link and tiles[other] in WARPS:
+                taken |= {cell, other}
+                cell = other
+            way.append(cell)
+
     def _next(self, state, pushes=True):
         from locations.items import ICE_ROD, SOMARIA
-        from roomdraw import FLOOR, FREE
         tiles, done, marks, alive, free, region = state
-        near, over, border = self.drawing.near, self.drawing.over, self.drawing.border
         result = []
-        for cell in self._blocks(tiles) if pushes else ():
-            tile = tiles[cell]
-            for step in self.drawing.steps:
-                if near(cell, -step) in region and over(cell, step) is not None and tiles[cell + step] in FREE and cell + step not in border:
-                    now = list(tiles)
-                    now[cell], now[cell + step] = FLOOR, rolled(tile, step)
-                    pressed = {cell + step} if any(rule.when == "U" and cell + step in rule.cells for rule in self.rules) else set()
-                    result += self._settle((tuple(now), done, marks | pressed, alive, free, None), (cell - step,))
+        for _, now, spot, end in self._pushes(tiles, region, shut=self.drawing.shuts and not free) if pushes else ():
+            pressed = {end} if any(rule.when == "U" and end in rule.cells for rule in self.rules) else set()
+            result += self._settle((now, done, marks | pressed, alive, free, None), (spot,))
         for now, spots in self._moves(tiles, region) if self.moving else ():
             result += self._settle((now, done, marks, alive, free, None), spots)
         for n, rule in enumerate(self.rules):
@@ -713,7 +788,7 @@ class Player:
             if tiles[cell] not in FREE or cell not in region:
                 return []
             spots = [(step, near(cell, -step)) for step in self.drawing.steps]
-            return [spot for step, spot in spots if spot in region and (thing == "cane" or tiles[spot] in FREE and near(spot, -step) in region and spot not in border)]
+            return [spot for step, spot in spots if spot in region and (free or not self.drawing.shuts or spot not in border) and (thing == "cane" or tiles[spot] in FREE and near(spot, -step) in region and spot not in border)]
         for himself in [None, *open_] if rule.when == "H" else [None]:
             left = [cell for cell in open_ if cell != himself]
             if not left or len(left) > len(things):
@@ -870,3 +945,144 @@ class Player:
                 region = self._region(tiles, self.entry if spot is None else (spot,))
                 regions = [other for other in regions if not other <= region] + [region]
         return [(self._still(tiles, region), done, marks, alive, free, region) for region in regions]
+
+
+class TwinPlayer(Player):
+    """A room with the statue that goes the other way than Link (roomdraw.py TWIN). Where it is counts as much as where he is: so each step is played. Only what
+    he can't do without is in here: he goes over floor, and off ledges"""
+    def tokens(self):
+        from locations.items import FEATHER, FLIPPERS, HOOKSHOT, PEGASUS_BOOTS
+        from roomdraw import CRYSTAL
+        return [token for token in super().tokens() if token not in (FEATHER, FLIPPERS, HOOKSHOT) and (token != PEGASUS_BOOTS or CRYSTAL in self.drawing.tiles)]
+
+    def more(self):
+        return []
+
+    def play(self, start, items):
+        everything = sum(1 << n for n, rule in enumerate(self.rules) if not rule.restarts)
+        return self._walk(start, items, (tuple(self.drawing.tiles), 0, frozenset(), frozenset(self.groups()[:1] if 0 in self.groups() else ()), not self.locked), everything)
+
+    def solved(self, start, items):
+        tiles = list(self.drawing.tiles)
+        for rule in self.rules:
+            for tile, cells in rule.changes():
+                for cell in cells:
+                    tiles[cell] = tile
+        return self._walk(start, items, (tuple(tiles), (1 << len(self.rules)) - 1, frozenset(), frozenset(), True), 0)
+
+    def _walk(self, start, items, first, everything):
+        from roomdraw import FLOOR, TWIN
+        drawing, self.items = self.drawing, items
+        twin = first[0].index(TWIN)
+        first = (tuple(FLOOR if cell == twin else tile for cell, tile in enumerate(first[0])), *first[1:])
+        ends = {side for side in self.openings if side not in drawing.only_in} | ({"chest"} if drawing.chest is not None else set())
+        exits = {}
+        for side, cells in self.openings.items():
+            for cell in cells if side not in drawing.only_in else ():
+                exits.setdefault(cell, []).append(side)
+        found, fired, todo = set(), first[1], []
+        for cell in self.openings[start]:
+            todo += self._there(cell, twin, first, True)
+        seen = set(todo)
+        for link, twin, state in todo:
+            tiles, done, marks, alive, free = state
+            fired |= done
+            if free or not drawing.shuts:
+                found.update(exits.get(link, ()))
+            if drawing.chest is not None and link == drawing.chest + drawing.wide and (not drawing.appears or any(done >> n & 1 and rule.chest for n, rule in enumerate(self.rules))):
+                found.add("chest")
+            if found >= ends and fired & everything == everything:
+                break
+            if len(seen) > MOST_STEPS:
+                self.lost = True
+                break
+            for there in self._steps(link, twin, state):
+                if there not in seen:
+                    seen.add(there)
+                    todo.append(there)
+        return found
+
+    def _mirrored(self, tiles, here, there, twin):
+        """Where the statue is once he went from here to there"""
+        from roomdraw import FREE
+        border = self.drawing.border
+        if here in border or there in border:
+            return twin
+        to = self.drawing.near(twin, here - there)
+        return to if to is not None and to not in border and to != there and (tiles[to] in FREE or tiles[to] in WARPS) else twin
+
+    def _steps(self, link, twin, state):
+        from locations.items import BOW, SWORD
+        from roomdraw import FLOOR, LEDGES
+        drawing, items = self.drawing, self.items
+        tiles, done, marks, alive, free = state
+        result = []
+        for step in drawing.steps:
+            there = drawing.near(link, step)
+            if there is None or there == twin:
+                continue
+            tile = tiles[there]
+            if there in drawing.doors and drawing.shuts and not free:
+                continue
+            if there in drawing.doors or drawing.stands(tiles, there, ()):
+                to = self._mirrored(tiles, link, there, twin)
+                other = drawing.warps.get(there)
+                result += self._there(there if other is None or to in (there, other) else other, to, state, True)
+            elif drawing.opens(tile, items):
+                now = tuple(FLOOR if cell == there else other for cell, other in enumerate(tiles))
+                result += self._there(link, twin, (now, done, marks | {there}, alive, free))
+            elif tile in LEDGES and LEDGES[tile][0] + LEDGES[tile][1] * drawing.wide == step:
+                over = drawing.near(there, step)
+                to = self._mirrored(tiles, link, there, twin)
+                if over is not None and to != over and drawing.stands(tiles, over, ()) and tiles[over] not in WARPS:
+                    result += self._there(over, self._mirrored(tiles, there, over, to), state, True)
+        if alive and all(FIGHT + str(n) in items for n in alive):
+            result += self._there(link, twin, (tiles, done, marks, frozenset(), free))
+        for n, rule in self._waiting(done):
+            for cell in rule.cells:
+                if cell not in marks and (rule.when in "AS" and link == cell + drawing.wide and (rule.when == "A" or BOW in items) or
+                                          rule.when in "XT" and link in drawing.around(cell) and (SWORD if rule.when == "X" else FIRE) in items):
+                    result += self._there(link, twin, (tiles, done, marks | {cell}, alive, free))
+        return result
+
+    def _waiting(self, done):
+        return [(n, rule) for n, rule in enumerate(self.rules) if not done >> n & 1 and (rule.after is None or done >> rule.after & 1)]
+
+    def _there(self, link, twin, state, came=False):
+        """[what is there once all rules that are due did their thing]. came: he just stepped there"""
+        from roomdraw import FLOOR
+        tiles, done, marks, alive, free = state
+        for n, rule in self._waiting(done):
+            on = {link} if came else set()
+            if rule.when == "U":
+                marks = marks | (on | {twin}) & set(rule.cells)
+            elif rule.when == "J" and link in rule.cells and came:
+                marks, tiles = marks | on, tuple(FLOOR if cell == link else tile for cell, tile in enumerate(tiles))
+            elif rule.when == "O" and came and link in rule.cells and link not in marks:
+                marks = marks | on if link == next(cell for cell in rule.cells if cell not in marks) else marks - set(rule.cells)
+            if rule.when == "K" and alive or rule.when == "B" and rule.cells != [twin] or rule.when == "H" and set(rule.cells) != {link, twin} or \
+                    rule.when not in "KBHZ" and not marks.issuperset(rule.cells):
+                continue
+            self.done.add(n)
+            done |= 1 << n
+            if rule.restarts:
+                return []
+            if rule.enemies and n + 1 in self.groups():
+                alive |= {n + 1}
+            free = (free or rule.doors) and not (rule.locks and not rule.doors)
+            now = list(tiles)
+            for tile, cells in rule.changes():
+                for cell in cells:
+                    now[cell] = tile
+            if rule.changes() and (not self.drawing.stands(now, link, ()) or any(link in cells for _, cells in rule.changes())):
+                return []
+            return self._there(link, twin, (tuple(now), done, marks, alive, free))
+        return [(link, twin, (tiles, done, marks, alive, free))]
+
+
+MOST_STEPS = 60000                      # places that Link and the statue can be in, which are looked at
+
+
+def player(drawing):
+    from roomdraw import TWIN
+    return (TwinPlayer if TWIN in drawing.tiles else Player)(drawing)

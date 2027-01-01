@@ -3,7 +3,7 @@
 # elsewhere they take the game's own sprite palettes, as near as those come.
 import assembler
 from assembler import ASM
-from patches import bank3e
+from patches import bank3e, pieceart
 from patches.pickups import NUMBER_TILE
 
 # Sprite tiles in VRAM bank 1 (patches/bank3f.py loads $3F:6800 there at boot), free in every build. The game's rupee
@@ -27,6 +27,8 @@ COLORS = {
     (RUPEE_TILE, 0x1C): ((30, 23, 8), (18, 11, 1), (31, 30, 20)),  # max: gold
     (BLACK_TILE, 0x1C): ((3, 3, 4), (9, 9, 11), (24, 0, 3)),    # a rupoor
 }
+# What moves in rooms that players drew (patches/roompieces.py Draw): an ice block, the mirror statue. (Last: a core up to v0.29 has colors for 12)
+MOVERS = {(pieceart.pool().sprites["ice block"], 0x1B): pieceart.ICE_SPRITE_COLORS, **{(pieceart.pool().sprites["twin"] + n, 0x18): pieceart.TWIN_COLORS for n in (0, 2)}}
 # the color numbers of a tile's left half, right half and outline
 PARTS = {RUPEE_TILE: (2, 3, 1), BLACK_TILE: (3, 1, 2), GAME_TILE: (1, 2, 3), PALE_TILE: (3, 2, 1)}
 # "+20" over Link's head (patches/pickups.py): brighter than his green
@@ -36,7 +38,7 @@ for _part in (NUMBER_TILE, NUMBER_TILE + 2):
 
 
 def setConstants():
-    assembler.const("RUPEE_COLORS", len(COLORS))
+    assembler.const("RUPEE_COLORS", len(COLORS) + len(MOVERS))
 
 
 def _tile(rom, index, data):
@@ -87,6 +89,8 @@ def addRupeeColors(rom):
     for (tile, attr), parts in COLORS.items():
         colors = {number: r | g << 5 | b << 10 for number, (r, g, b) in zip(PARTS[tile], parts)}
         table += bytes([tile, attr]) + b"".join(colors[n].to_bytes(2, "little") for n in (1, 2, 3))
+    for (tile, attr), colors in MOVERS.items():
+        table += bytes([tile, attr]) + b"".join((r | g << 5 | b << 10).to_bytes(2, "little") for r, g, b in colors)
     at = bank3e.RUPEE_COLOR_TABLE - 0x4000
     assert not any(rom.banks[0x3E][at:at + len(table)])
     rom.banks[0x3E][at:at + len(table)] = table

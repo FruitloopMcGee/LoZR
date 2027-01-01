@@ -7,6 +7,7 @@ nothing says so in wZoomCore, and the map is as it was. This file writes what th
   ZOOM_CHECKS the rooms' checks (addZoomChecks), with Checks on map
   ZOOM_ROOMS  a record per room (roomRecord): which tiles and colors, its 10x8 objects, and which of them change with its status:
               opened chests, doors and caves. What Link cuts or lifts grows back in the game, and is as new here"""
+import ownrooms as ownrooms_
 from patches import banks, crossed, freecamera, ownrooms
 
 SIGN = b"LoZR zoom map  1"
@@ -109,7 +110,7 @@ def _number(room):
     """The room's number here"""
     if room < ownrooms.FIRST or room == 0xFFFF:
         return room
-    number = ROOM_COUNT + room - ownrooms.FIRST - 1
+    number = ROOM_COUNT + (room & 0xFF) - 1 + (ownrooms_.copied() if room >= ownrooms_.DRAWN_FIRST else 0)
     return number if number <= LAST_ROOM else 0xFFFF
 
 
@@ -443,8 +444,13 @@ CellShows:
 ; a: the low byte of the number that a room of our own has here -> a: its status (patches/ownrooms.py)
 OwnStatus:
     sub  LOW(ROOM_COUNT) - 1
-    ld   e, a
     ld   d, HIGH(OWN_STATUS)
+    cp   COPIES + 1             ; (the drawn rooms come after the copies)
+    jr   c, .copy
+    sub  COPIES
+    inc  d
+.copy:
+    ld   e, a
     call $27D0              ; EnableSRAM
     ld   a, [de]
     ret
@@ -670,8 +676,8 @@ def addZoomMap(rom, dungeons=True):
         at += len(record)
     from assembler import Assembler
     asm = Assembler()
-    asm.process("PAGES := $%04X\nENTRANCES := $%04X\nROOM_COUNT := $%04X\nBANK_SELF := $%02X\nOWN_STATUS := $%04X\nOWN_SYNC_BANK := $%02X\nOWN_SYNC := $%04X\n" % (
-                PAGES, ENTRANCES, ROOM_COUNT, banks.ZOOM_MAP, ownrooms.STATUS, banks.CROSSED, crossed.CODE + ownrooms.SYNC) + CODE_ASM, base_address=CODE, bank=banks.ZOOM_MAP)
+    asm.process("COPIES := $%02X\nPAGES := $%04X\nENTRANCES := $%04X\nROOM_COUNT := $%04X\nBANK_SELF := $%02X\nOWN_STATUS := $%04X\nOWN_SYNC_BANK := $%02X\nOWN_SYNC := $%04X\n" % (
+                min(ownrooms_.copied(), 0xFE), PAGES, ENTRANCES, ROOM_COUNT, banks.ZOOM_MAP, ownrooms.STATUS, banks.CROSSED, crossed.CODE + ownrooms.SYNC) + CODE_ASM, base_address=CODE, bank=banks.ZOOM_MAP)
     asm.link()
     code = list(asm.getSections())[0].data
     assert CODE + len(code) <= 0x8000

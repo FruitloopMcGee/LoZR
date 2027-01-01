@@ -200,6 +200,9 @@ SUN_LIT     := $%02X
 PIECES_BANK := $%02X            ; patches/roompieces.py
 N_PLATFORM  := $C5FD            ; patches/newitems.py
 N_HIT       := $C5FE
+ICE_BLOCK   := $8A            ; roomdraw.py
+V_ICE       := $B940            ; patches/roompieces.py (MORE)
+TWIN        := $50
 CART_ON     := $%04X
 CART_TILE   := $%02X
 CART_FRONT  := $%02X
@@ -1235,6 +1238,15 @@ Save:
     cp   DICE_END
     jr   nz, .die
 .noDie:
+#IF ROOM_PIECES
+    ld   a, [V_ICE]             ; an ice block slides: it stays where it is
+    and  a
+    jr   z, SaveBoard
+    ld   a, [V_ICE + 1]
+    ld   e, a
+    call Object
+    ld   [hl], ICE_BLOCK
+#ENDIF
 SaveBoard:
     call Board.where
     ld   d, h
@@ -1636,6 +1648,26 @@ Gems:
     push bc
 #IF ROOM_PIECES
     call RidesCart
+    call $27D0
+    ld   a, [R_FLAGS]
+    bit  4, a
+    jr   z, .gems
+    push bc
+    ld   a, [$DE04]
+    push af
+    ld   hl, $DE01              ; Farcall: patches/roompieces.py Draw (this runs in the bank of the entities, so as any other code)
+    ld   a, PIECES_BANK
+    ld   [hl+], a
+    ld   a, $40
+    ld   [hl+], a
+    ld   a, $0C
+    ld   [hl+], a
+    ld   [hl], BANK_SELF
+    call $0BD7
+    pop  af
+    ld   [$DE04], a
+    pop  bc
+.gems:
 #ENDIF
     xor  a
     ldh  [$FFF1], a             ; hActiveEntitySpriteVariant
@@ -2808,6 +2840,19 @@ Wrong:
     ld   a, BUTTON
     jp   Put
 
+; a: an object -> z: it is heavy: a block, an ice block, the statue. Keeps all
+IsWeight:
+    cp   PUSH_BLOCK
+    ret  z
+    cp   BLOCK
+#IF ROOM_PIECES
+    ret  z
+    cp   ICE_BLOCK
+    ret  z
+    cp   TWIN
+#ENDIF
+    ret
+
 ; ---- Is a rule due?
 Rules:
     ld   b, $00
@@ -3168,9 +3213,7 @@ Test:
     call Object
     ld   a, [hl]
     pop  hl
-    cp   PUSH_BLOCK
-    jr   z, .heavy
-    cp   BLOCK
+    call IsWeight
     jr   nz, .no
 .heavy:
     dec  c
@@ -3261,9 +3304,7 @@ Test:
 ; B
 .blocks:
     call .there
-    cp   PUSH_BLOCK
-    jr   z, .block
-    cp   BLOCK
+    call IsWeight
     jr   z, .block
     cp   FLOOR                  ; (a block was on it: show again where it goes)
     jr   nz, .not
@@ -3309,9 +3350,7 @@ Test:
 ; U: a block can lie on one, too
 .buttons:
     call .there
-    cp   PUSH_BLOCK
-    jr   z, .weight
-    cp   BLOCK
+    call IsWeight
     jr   nz, .noWeight
 .weight:
     push hl
@@ -5206,6 +5245,32 @@ def _loadIce(rom):
         rom.patch(0x00, 0x2C9A, "3E0CCD0B0BEA002121C04711C0DC014000CD1429", call, fill_nop=True)
 
 
+def drawnLists(rom):
+    """Rooms that players drew have more objects than the game's tables have numbers for. So they have tables of their own, where EXTRA (patches/pieceart.py)
+    has numbers that only mean something else in the game's rooms: the 4 tiles of each object, by map (0-7) their attributes, and how solid each is"""
+    from patches import bossdoors
+    from roomInfo import RoomInfo
+    tiles, solids, colors, pool = bytearray(tileList(rom)), bytearray(rom.banks[8][PHYSICS:PHYSICS + 0x100]), [], pieceart.pool()
+    for number, solid in roompieces.SOLID.items():
+        solids[number] = solid
+    for map_nr in range(8):
+        info = RoomInfo(rom, ownrooms.SLOTS[2 if map_nr >= 6 else 1][0], map_nr, False)
+        start = info.attribute_addr & 0x3FFF
+        ours = bytearray(rom.banks[info.attribute_bank][start:start + 0x400])
+        for number, (_, like, solid) in pieceart.EXTRA.items():
+            solids[number] = solid
+            if number not in pool.objects:  # (as that one)
+                tiles[number * 4:number * 4 + 4] = tiles[like * 4:like * 4 + 4]
+                ours[number * 4:number * 4 + 4] = ours[like * 4:like * 4 + 4]
+                continue
+            those = pool.objects[number]
+            tiles[number * 4:number * 4 + 4] = bytes(tile for tile, _ in those)
+            source = rom.banks[info.attribute_bank][start + like * 4:start + like * 4 + 4]
+            ours[number * 4:number * 4 + 4] = bytes(color & 0x07 | flip | bossdoors.VRAM1 | bossdoors.MARK for color, (_, flip) in zip(source, those))
+        colors.append(bytes(ours))
+    return bytes(tiles), colors, bytes(solids)
+
+
 def _setDrawer(rom):
     """What draws the gems: nobody touches it, and it does not count as an enemy"""
     rom.banks[0x20][roomdraw.GEM_DRAWER * 3:roomdraw.GEM_DRAWER * 3 + 3] = bytes((0x06, 0x40, BANK))
@@ -5213,17 +5278,17 @@ def _setDrawer(rom):
     rom.banks[3][0x02F1 + roomdraw.GEM_DRAWER] = 0x02  # not one of "all enemies"
 
 
-def isOurs(number, dungeon=True):
-    """An object that the game does not have, or not like this"""
-    return number in OBJECTS or dungeon and roompieces.isPiece(number)
+def isOurs(number):
+    """An object that the game does not have, or not like this. (drawnLists has more)"""
+    return number in OBJECTS
 
 
-def tileList(rom, dungeon=True):
-    """The 4 tiles of each object inside, with ours. (Those of patches/roompieces.py: only in dungeons)"""
+def tileList(rom, pieces=True):
+    """The 4 tiles of each object inside, with ours. pieces: those of patches/roompieces.py, too"""
     data = bytearray(rom.banks[FOR_METATILES[0]][FOR_METATILES[1]:FOR_METATILES[1] + OBJECTS_THERE * 4].ljust(0x400, b"\0"))
     for number, (tiles, *_) in OBJECTS.items():
         data[number * 4:number * 4 + 4] = bytes(tiles)
-    for number in pieceart.pool().objects if dungeon else ():
+    for number in roompieces.SOLID if pieces else ():
         data[number * 4:number * 4 + 4] = roompieces.tiles(number)
     return bytes(data)
 
@@ -5233,15 +5298,14 @@ def finish(rom):
     if not wanted():
         return
     _loadIce(rom)
-    tiles, bank, at = tileList(rom), rom.banks[banks.OBJECT_TILES], NEW_LIST - 0x4000
+    tiles, colors, solids = drawnLists(rom)
+    bank, at = rom.banks[banks.OBJECT_TILES], NEW_LIST - 0x4000
     for number in (BANK, *range(custombanks.FIRST + custombanks.RULES, custombanks.FIRST + custombanks.RULES_END)):
         if any(rom.banks[number][:0x10]):
             rom.banks[number][TILES - 0x4000:TILES - 0x4000 + 0x400] = tiles
     bank[:] = rom.banks[FOR_METATILES[0]]
-    bank[at:at + 0x400] = tiles
-    rom.patch(0x00, 0x390F, ASM("ld a, $08"), ASM("ld a, $%02X" % banks.OBJECT_TILES))  # (SwitchToObjectsTilemapBank)
-    if roompieces.wanted():
-        roompieces.addLists(rom, tiles, tileList(rom, False))
+    bank[at:at + 0x400] = tileList(rom, False)
+    roompieces.addLists(rom, tiles, colors, solids)
     for address in (0x2278, 0x3034):
         rom.patch(0x00, address, ASM("ld hl, $43B0"), ASM("ld hl, $%04X" % NEW_LIST))
 

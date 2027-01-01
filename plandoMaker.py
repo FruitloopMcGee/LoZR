@@ -388,7 +388,7 @@ def _kit():
 
 
 TILE_ORDER = (*range(0x21, 0x2D), 0x03, *range(0x35, 0x3D), 0x43, 0x44, 0x8C, 0x08, 0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0F, 0xDF, 0x01, 0xAE, 0xAF, 0xB0, 0x0E, 0x1B, 0x06, 0xD4, 0xCF, 0xD0,
-              0xD1, 0xD2, 0x20, 0xA6, 0xA7, 0xA9, 0x4F, 0xC0, 0xAB, 0xAC, 0xA0, 0x02, 0x55, 0xC3, 0xEB, 0xED, 0xEF, 0xF1, 0xF2, 0xF4, *range(0xF6, 0xFF), 0xD5, 0xD6, 0x66, 0xD8, 0x99, 0x90, 0xC5, 0xC6, 0x86, 0x87, 0xCE, 0x5F, 0x52, 0x58, 0x7D, 0x7F, 0x05, 0x4E, 0xCD, 0xD3, *range(0xE6, 0xEA), 0x7C, 0xEA, 0xF3)  # what the room builder shows: roomdraw.TILES, and exits
+              0xD1, 0xD2, 0x20, 0xA6, 0xA7, 0xA9, 0x4F, 0xC0, 0xAB, 0xAC, 0xA0, 0x02, 0x55, 0xC3, 0xEB, 0xED, 0xEF, 0xF1, 0xF2, 0xF4, *range(0xF6, 0xFF), 0xD5, 0xD6, 0x66, 0xD8, 0x99, 0x90, 0xC5, 0xC6, 0x86, 0x87, 0xCE, 0x5F, 0x52, 0x58, 0x7D, 0x7F, 0x05, 0x4E, 0xCD, 0xD3, *range(0xE6, 0xEA), 0x7C, 0xEA, 0xF3, 0x8A, 0x75, 0x76, 0x77, 0x50)  # what the room builder shows: roomdraw.TILES, and exits
 ENEMY_BOX = 40  # its pictures: the enemy's cell starts at 12, 12
 
 
@@ -402,14 +402,14 @@ def roomKit():
     import trackerData
     from roomInfo import RoomInfo
     rom = _drawingRom()
-    objects = patches.roomrules.tileList(rom)
+    objects, all_colors, _ = patches.roomrules.drawnLists(rom)
     palettes, png = trackerData._palettes(rom), lambda image: base64.b64encode(_png(image)).decode()
     sheet = PIL.Image.new("RGB", (len(TILE_ORDER) * 16, 8 * 16))
     for look in range(1, 9):
         import doorrando
         info = RoomInfo(rom, next(iter(doorrando.layoutOf(look))), look - 1, False)
         export = mapexportOf(rom)
-        attributes = rom.banks[info.attribute_bank][info.attribute_addr & 0x3FFF:][:0x400]
+        attributes = all_colors[look - 1]
         for n, tile in enumerate(TILE_ORDER):
             info.main_tileset_id = roomdraw.DICE_TILESET if tile in roomdraw.DICE or tile in roomdraw.TARGETS else \
                 roomdraw.OWN_TILESET if tile in (roomdraw.CRYSTAL, roomdraw.MARK, roomdraw.BUTTON, roomdraw.LEVER, *roomdraw.LATER) else 0
@@ -417,7 +417,7 @@ def roomKit():
             for part in range(4):
                 number = objects[tile * 4 + part]
                 export.drawSubtile(sheet, n * 16 + part % 2 * 8, (look - 1) * 16 + part // 2 * 8, patches.roompieces.tileAt(number, look - 1) if patches.roompieces.isPiece(tile) else tiles[number], attributes[tile * 4 + part], info.palette_addr)
-            _drawOurs(sheet, n * 16, (look - 1) * 16, tile)
+            _drawOurs(rom, sheet, n * 16, (look - 1) * 16, tile)
     enemies, pictures = [], PIL.Image.new("RGBA", (len(roomdraw.ENEMIES) * ENEMY_BOX, ENEMY_BOX))
     for n, (enemy, (name, requirement, sprites)) in enumerate(roomdraw.ENEMIES.items()):
         slots = {slot: max(values) for slot, values in roomdraw.spritesOf(enemy).items()}
@@ -454,23 +454,28 @@ def _drawnPicture(part):
     export = mapexportOf(rom)
     info = RoomInfo(rom, next(iter(doorrando.layoutOf(drawing.look))), drawing.look - 1, False)
     info.main_tileset_id = drawing.tileset()
-    objects = patches.roomrules.tileList(rom)
-    parts, attributes = info.getTileset(drawing.animation()), rom.banks[info.attribute_bank][info.attribute_addr & 0x3FFF:][:0x400]
+    objects, all_colors, _ = patches.roomrules.drawnLists(rom)
+    parts, attributes = info.getTileset(drawing.animation()), all_colors[drawing.look - 1]
     image = PIL.Image.new("RGB", (160, 128))
     for n, tile in enumerate(tiles):
         for part in range(4):
             number = objects[tile * 4 + part]
             export.drawSubtile(image, n % 10 * 16 + part % 2 * 8, n // 10 * 16 + part // 2 * 8, patches.roompieces.tileAt(number, drawing.look - 1) if patches.roompieces.isPiece(tile) else parts[number], attributes[tile * 4 + part], info.palette_addr)
-        _drawOurs(image, n % 10 * 16, n // 10 * 16, tile)
+        _drawOurs(rom, image, n % 10 * 16, n // 10 * 16, tile)
     return image
 
 
 GEM_COLORS = (255, 255, 139), (156, 123, 164), (57, 24, 82), (0, 0, 0)
 
 
-def _drawOurs(image, x, y, tile):
-    """What isn't in the game's tiles: ice, and the gem on top"""
+def _drawOurs(rom, image, x, y, tile):
+    """What isn't in the game's tiles, or has colors of its own: ice, warp tiles, and the gem and the statue on top"""
     import roomdraw
+    from patches import pieceart
+    for row, line in enumerate(pieceart.ownPicture(rom, tile)):
+        for column, color in enumerate(line):
+            if color:
+                image.putpixel((x + column, y + row), tuple(c * 8 | c >> 2 for c in color))
     for picture, left, colors, tiles in ((roomdraw.ICE_PICTURE, 0, [tuple(c * 8 | c >> 2 for c in color) for color in roomdraw.ICE_COLORS], (roomdraw.ICE, roomdraw.ICE_GEM)),
                                          (roomdraw.GEM_PICTURE, 4, GEM_COLORS, (roomdraw.GEM, roomdraw.ICE_GEM))):
         for row, line in enumerate(picture if tile in tiles else ()):

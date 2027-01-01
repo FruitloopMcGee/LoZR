@@ -75,7 +75,7 @@ def usedPalettes(rom, map_nr, room):
     from patches import freecamera
     objects = freecamera.indoorObjects(rom, room, True)
     under = freecamera.indoorObjects(rom, room, True, freecamera.INDOOR_STATUS_APPEAR)
-    looks = [freecamera.indoorTiles(rom, map_nr, freecamera.indoorStatusObjects(objects, under, status, True))[1] for status in (0x00, 0xFF)]
+    looks = [freecamera.indoorTiles(rom, map_nr, freecamera.indoorStatusObjects(objects, under, status, True), freecamera.isDrawn(rom, room))[1] for status in (0x00, 0xFF)]
     return [max(sum(attribute & 7 == n for attribute in look) for look in looks) for n in range(8)]
 
 

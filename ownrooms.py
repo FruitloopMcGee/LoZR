@@ -20,7 +20,7 @@ from locations.items import NEW_ITEMS
 from logic.doorkinds import OPEN
 from utils import ChoiceError
 
-FIRST, LAST = 0x401, 0x5FF
+FIRST, DRAWN_FIRST = 0x401, 0x501
 GHOSTS = 0x1000
 SIDES = "NESW"
 NAME = re.compile(r"([0-3][0-9A-F]{2})\+([1-9][0-9]?)")
@@ -236,12 +236,15 @@ def use(wanted, drawn={}):
         for entry in [entry for entry, value in table.items() if value == OWN or isinstance(value, tuple) and value[0] == OWN]:
             del table[entry]
     names, drawings = wanted, {name: roomdraw.Drawing(text) for name, text in drawn.items()}
-    numbers = [room for room in range(FIRST, LAST + 1) if room & 0xFF]
-    assert len(names) <= len(numbers), "too many rooms"
+    # Copies, then from DRAWN_FIRST on the drawn ones: the game sees by the number that these have tiles of their own (patches/roomrules.py)
+    copies, others = [name for name in names if source(name)], [name for name in names if not source(name)]
+    if max(len(copies) // 2 if not others else len(copies), len(others)) > 0xFF:
+        raise ChoiceError("A seed can have 255 copied rooms and 255 screens that you drew")
     _numbers.clear()
     _names.clear()
-    _numbers.update(zip(names, numbers))
-    _names.update(zip(numbers, names))
+    _numbers.update(zip(copies, [*range(FIRST, FIRST + 0xFF), *range(DRAWN_FIRST, DRAWN_FIRST + 0xFF)]))
+    _numbers.update(zip(others, range(DRAWN_FIRST, DRAWN_FIRST + 0xFF)))
+    _names.update((number, name) for name, number in _numbers.items())
     doorrando.OWN_SHUT, doorrando.OWN_ONLY_IN = set(), set()
     if not names:
         return
@@ -254,6 +257,12 @@ def use(wanted, drawn={}):
     doorrando.HOME.update((room, OWN) for room in _names)
     doorrando.HOME.update((room, OWN) for doorway in module.DOORWAYS for room in doorway[:2])
     doorrando.WHERE.update((doorway[:2], (OWN, n)) for n, doorway in enumerate(module.DOORWAYS))
+
+
+def copied():
+    """How many copies there are, if there are drawn rooms, too (else 255)"""
+    found = sum(source(name) is not None for name in names)
+    return found if found < len(names) else 0xFF
 
 
 @contextlib.contextmanager
