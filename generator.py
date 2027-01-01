@@ -24,6 +24,7 @@ import patches.doors
 import patches.crossed
 import patches.roomrules
 import patches.roompieces
+import patches.roomsongs
 import patches.ownrooms
 import patches.slide
 import patches.stairs
@@ -595,4 +596,5 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         pymod.postPatch(rom)
     patches.roomrules.finish(rom)
     patches.newitems.finish(rom, settings)
+    patches.roomsongs.add(rom)
     return rom

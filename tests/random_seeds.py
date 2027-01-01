@@ -50,6 +50,8 @@ def settingsFor(number, args):
     settings["customrooms"] = random.Random("custom %d" % number).choice(["", "rare", "common", "many", "random"]) if crossed else ""
     new = random.Random("new items %d" % number)
     settings.update({key: new.random() < .4 for key in ("somaria", "icerod", "raft")})
+    looks = random.Random("looks %d" % number)  # (what shares the free places in the ROM and the sprites)
+    settings.update(wallets=looks.choice(["", "on", "nowallet"]), mysteryitems=looks.random() < .5, music=looks.choice(["", "random", "shifted"]), enemymarker=looks.choice(["none", "star", "question", "item"]))
     if chain:
         settings.update(overworld="dungeonchain", entranceshuffle="none", randomstartlocation=False, dungeonshuffle=False,
                         dungeonchainlength=r.choice("345678"), goal=r.choice(["instruments", "bingo"]), potsanity="", enemysanity="", bushsanity="")

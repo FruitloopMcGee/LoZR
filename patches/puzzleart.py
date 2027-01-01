@@ -78,6 +78,13 @@ KEG = halves("""
 HOLE = draw(lambda x, y: 2 if min(x, y, 15 - x, 15 - y) == 0 else 1 if y in (1, 2) else 3)
 
 
+def _emblem(x, y):
+    """Three triangles on a plate"""
+    middle, edge = abs(x - 7.5), min(x, y, 15 - x, 15 - y)
+    gold = 2 <= y < 8 and middle <= (y - 2) * .58 + .5 or 8 <= y < 14 and abs(middle - 3.5) <= (y - 8) * .58 + .5
+    return 3 if edge == 0 else 0 if gold else 2 if edge == 1 else 1
+
+
 def _picture(x, y):
     """The sliding picture, 32 by 32: three triangles in a ring"""
     dx, dy = abs(x - 15.5), y - 15.5
@@ -110,6 +117,7 @@ LOOKS = {
     **{tile: ((RAISED, LOWERED)[n % 2], STONE, 1 - n % 2) for n, tile in enumerate(roomdraw.COLORED)},
     **{tile: (piece(n), STONE, 0x01) for n, tile in enumerate(roomdraw.PICTURE)},
     roomdraw.STAIRS_SIDE: (draw(lambda x, y: 3 if x % 8 in (1, 2, 5, 6) else 0), roomdraw.STAIRS, 0x0A),
+    roomdraw.SONG: (draw(_emblem), STONE, 0x00),
     roomdraw.TRAIL: (TRAIL, GROUND, 0x00), roomdraw.FIRE: (FIRE, GROUND, 0x00), roomdraw.KEG: (KEG, GROUND, 0x01), roomdraw.HOLE: (HOLE, STONE, 0x51),
 }
 # What has colors of its own, with the LoZR core: (its objects, colors 0-3; None: as the floor). They share no tiles with others
@@ -117,7 +125,7 @@ FLOORED = (roomdraw.TRAIL,)  # (drawn over each dungeon's floor)
 # (the blocks: as those of Bottle Grotto)
 OWN_COLORS = ((roomdraw.COLORED[:2], ((31, 21, 18), (28, 9, 6), (12, 2, 2), (0, 0, 0))), (roomdraw.COLORED[2:], ((20, 20, 31), (13, 14, 31), (5, 3, 13), (0, 0, 0))),
               (roomdraw.PICTURE, ((31, 30, 25), (23, 25, 31), (4, 6, 18), (27, 18, 2))),
-              ((roomdraw.FIRE,), (None, (31, 28, 8), (31, 13, 2), (15, 2, 0))), ((roomdraw.KEG,), (None, (24, 15, 6), (15, 7, 2), (3, 1, 0))))
+              ((roomdraw.SONG,), ((31, 29, 8), (9, 10, 20), (16, 18, 29), (2, 2, 7))), ((roomdraw.FIRE,), (None, (31, 28, 8), (31, 13, 2), (15, 2, 0))), ((roomdraw.KEG,), (None, (24, 15, 6), (15, 7, 2), (3, 1, 0))))
 
 # The thief as a sprite (0: nothing, 1 black, 2 its cloak, 3 light): with one foot up, with the other, and as it is cornered
 THIEF = ["""
@@ -133,7 +141,7 @@ THIEF = ["""
 THIEF_COLORS = (2, 1, 4), (16, 4, 17), (31, 27, 12)
 
 # The game's crystal switch (bank $32: the left half of its sprite), as it is and as it was hit: where patches/roomrules.py puts it, and its colors for the builder
-CRYSTAL_FROM, CRYSTAL_TILE = (0x32, 0x1080), 0x4E
+CRYSTAL_FROM, CRYSTAL_TILE = (0x32, 0x1080), 0xE2  # (patches/enemydrops.py addStar leaves it free)
 CRYSTAL_COLORS = {roomdraw.BALL: ((0, 0, 0), (2, 20, 31), (31, 31, 28)), roomdraw.SWITCH: ((0, 0, 0), (31, 5, 5), (31, 31, 28))}
 
 

@@ -17,7 +17,7 @@ import binascii
 
 import roomdraw
 from assembler import ASM, Assembler
-from patches import banks, pieceart, puzzleart, roompuzzles
+from patches import banks, pieceart, puzzleart, roompuzzles, roomsongs
 from patches import ownrooms as ownrooms_
 
 BANK = banks.ROOM_PIECES
@@ -25,7 +25,7 @@ CODE, BALL_LISTS, TILES, KIND, PASS, ENDS, SOLIDS, BALLS = 0x4000, 0x6C00, 0x740
 # tiles, which kind it is, does light go on there, where rails lead, how solid it is, for each room where its balls are
 FLAGS = 0x6B00                                  # for each object: where Link can walk, the thief, and what Link can be on top of (patches/roompuzzles.py)
 SETS_BANK, SETS, SET_SIZE = banks.ROOM_PICTURES, 0x4100, 0x700  # all pictures for each dungeon (its floor is behind the light). Before them the code that loads them for other cores
-LOOKS, STATUE_SETS, PART_SETS, WARP_LISTS, WARP_LISTS_TO = 0x7C00, 0x4100, 0x4F00, 0x5A00, 0x8000  # where BALLS has nothing (only drawn rooms have any): the statue's sprites. In bank
+LOOKS, STATUE_SETS, PART_SETS, WARP_LISTS, WARP_LISTS_TO = 0x7C00, 0x4100, 0x4F00, 0x6000, 0x8000  # where BALLS has nothing (only drawn rooms have any): the statue's sprites. In bank
 # ROOM_STATUE: its pictures, and for each drawn room the address of its V_WARPS
 STATE = 0xBFD8                                  # save memory, behind patches/roomrules.py STATE
 MORE = 0xB940                                   # ... and more of it: free from $B930 to $B9FF
@@ -131,6 +131,10 @@ N_HIT       := $%(hit)04X       ; a shot of its block hit this cell (+ 1), 0: no
     jp   Pictures               ; +9: in each frame, in all rooms (patches/bank3e.asm/multiworld.asm)
     jp   Draw                   ; +12: what moves, from patches/roomrules.py's drawer
     jp   LeavePuzzles           ; +15: as he leaves a screen of a big room
+    jp   SongStart              ; +18 (patches/roomsongs.py)
+    jp   SongFrame              ; +21
+    jp   SongMenu               ; +24
+    jp   SongHelper             ; +27
 
 Frame:
     call Top
@@ -146,6 +150,7 @@ Frame:
     call GoOut
     call Fires
     call Thief
+    call SongTile
     ld   hl, P_COUNT
     inc  [hl]
     bit  0, [hl]
@@ -153,6 +158,7 @@ Frame:
     jp   Light
 
 Load:
+    call LoadSongs
     xor  a
     ld   [P_COUNT], a
     ld   [P_SWORD], a
@@ -2465,6 +2471,7 @@ HasPictures:
 Pictures:
     call HasPictures
     ret  nz
+#IF ROM_TILES
     ldh  a, [$FFF7]             ; hMapId: each floor has its own beams, then come the others
     and  $07
     ld   hl, SETS
@@ -2491,24 +2498,30 @@ Pictures:
     ld   [hl+], a
     xor  a
     ld   [hl+], a
+    call $27D0                  ; EnableSRAM
+    call SongPictures
+    jr   nc, .noSong
+    ld   [hl+], a
+    ld   [hl], STATUE_BANK
+    jp   .send
+.noSong:
     ld   a, [$DBA5]             ; wIsIndoor
     and  a
     jp   z, .outside
 #IF ROOM_PIECES
-    call $27D0                  ; EnableSRAM
     ld   a, [C_ON]
     cp   $02
     ld   a, HIGH($%(sprites)04X)
     jp   z, .inside
     ldh  a, [$%(own_map)04X]    ; the statue has its own, each with what it looks like now
     cp   $%(drawn_map)02X
-    jr   c, .noTwin
+    jp   c, .noTwin
     ld   a, [R_ON]
     cp   $5A
-    jr   nz, .noTwin
+    jp   nz, .noTwin
     ld   a, [R_FLAGS]
     bit  4, a
-    jr   z, .noTwin
+    jp   z, .noTwin
     ld   a, [V_FALL]            ; (a block that falls gets smaller)
     and  a
     jr   z, .noFall
@@ -2556,7 +2569,7 @@ Pictures:
 .noThief:
     ld   a, [V_TWIN]
     inc  a
-    jr   z, .noTwin
+    jp   z, .noTwin
     push hl
     call Looks
     ld   c, a
@@ -2596,6 +2609,24 @@ Pictures:
     ld   [hl+], a
     ld   [hl], $%(sprite_bank)02X
 .send:
+#ELSE
+    ld   hl, $DDB0              ; only those of songs
+    ld   b, $06
+    xor  a
+.none:
+    ld   [hl+], a
+    dec  b
+    jr   nz, .none
+    call $27D0
+    call SongPictures
+    ld   [hl], a
+    inc  hl
+    ld   a, STATUE_BANK
+    jr   c, .song
+    xor  a
+.song:
+    ld   [hl], a
+#ENDIF
     ld   a, 20
     ldh  [$FF7F], a
     ret
@@ -2685,6 +2716,7 @@ def addArt(rom, pieces=True):
     rom.banks[banks.NEW_ITEMS][SPRITES - 0x4000:SPRITES - 0x4000 + len(data)] = data
     if pieces:
         _addStatue(rom, other)
+    _addSongs(rom, other)
 
 
 def _addStatue(rom, others):
@@ -2725,6 +2757,17 @@ def _addStatue(rom, others):
             at = (slot - pieceart.SPRITE_TILE) * 16
             data[at:at + 32] = pieceart.tileBytes([row[left:left + 8] for row in rows])
         statue[PART_SETS - 0x4000 + n * 0x100:PART_SETS - 0x4000 + n * 0x100 + 0x100] = data
+
+
+def _addSongs(rom, others):
+    """The round buttons for A and for B, with each picture of the thief"""
+    for letter, pictures in enumerate(roomsongs.buttons()):
+        for n, rows in enumerate(puzzleart.THIEF):
+            data = bytearray(others)
+            for tile, half in (*zip(pieceart.STATUE_SLOTS, ([row[left:left + 8] for row in rows] for left in (0, 8))), *pictures.items()):
+                data[(tile - pieceart.SPRITE_TILE) * 16:(tile - pieceart.SPRITE_TILE) * 16 + 32] = pieceart.tileBytes(half)
+            at = PART_SETS - 0x4000 + (10 + letter * 3 + n) * 0x100
+            rom.banks[banks.ROOM_STATUE][at:at + 0x100] = data
 
 
 def tileAt(number, map_nr):
@@ -2786,7 +2829,7 @@ def addCode(rom):
              "light_down": roomdraw.LIGHT_DOWN, "light_up": roomdraw.LIGHT_UP, "light_left": roomdraw.LIGHT_LEFT, "light_right": roomdraw.LIGHT_RIGHT,
              "flags": FLAGS >> 8, "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "sets": SETS, "sets_bank": SETS_BANK, "set_size": SET_SIZE, "vram": VRAM, "sprites": SPRITES, "first": pieceart.MORE_TILES, "count": 0x100 - pieceart.MORE_TILES}
     asm = Assembler()
-    asm.process((CODE_ASM.replace("\n    jp   Frame ", roompuzzles.CONSTANTS + "\n    jp   Frame ", 1) + roompuzzles.CODE_ASM) % {**names, **roompuzzles.names()}, base_address=CODE, bank=BANK)
+    asm.process((CODE_ASM.replace("\n    jp   Frame ", roompuzzles.CONSTANTS + roomsongs.CONSTANTS + "\n    jp   Frame ", 1) + roompuzzles.CODE_ASM + roomsongs.CODE_ASM) % {**names, **roompuzzles.names(), **roomsongs.names(rom)}, base_address=CODE, bank=BANK)
     asm.link()
     code, bank = list(asm.getSections())[0].data, rom.banks[BANK]
     assert not any(bank) and CODE + len(code) <= FLAGS, len(code)
@@ -2878,6 +2921,13 @@ def _addWarps(rom):
         inc  de
         dec  b
         jr   nz, part
+        ld   de, $%04X
+        song:
+        ld   a, [hl+]
+        ld   [de], a
+        inc  e
+        cp   $FF
+        jr   nz, song
         ld   a, [$D475]             ; he falls: to where the hole at $D404, $D405 (wWarp0DestinationX, Y) leads
         and  a
         ret  z
@@ -2909,7 +2959,7 @@ def _addWarps(rom):
         ldh  [$FF99], a
         ldh  [$FFA0], a
         ret
-    """ % (ownrooms_.HRAM + 1, WARP_LISTS, MORE + 48, MORE + roompuzzles.MORE + 9, MORE + roompuzzles.MORE + 19), 0x4000))
+    """ % (ownrooms_.HRAM + 1, WARP_LISTS, MORE + 48, MORE + roompuzzles.MORE + 9, MORE + roompuzzles.MORE + 19, roomsongs.STATE + 0x20), 0x4000))
     bank[:len(code)] = code
     for room, here in rom.own_rooms.items():
         part = here.part()
@@ -2917,8 +2967,9 @@ def _addWarps(rom):
         picture = [cell for rule in part.drawing.rules if rule.when == "F" for cell in rule.cells if part.has(cell)] if part else []
         order = [cell for rule in part.drawing.rules if rule.when == "C" for cell in rule.cells if part.has(cell)] if part else []
         lands = [(hole, spot) for hole, spot in part.drawing.lands.items() if part.has(spot)] if part else []
-        if data or order or picture or lands:
-            data += b"\xFF" + bytes(cellOf(part.local(cell)) for cell in order) + b"\xFF" + (bytes(cellOf(part.local(cell)) for cell in picture) or b"\xFF" * 4) + bytes(cell for hole, spot in lands for cell in (part.drawing.number(hole) % 100 // 10 * 16 + part.drawing.number(hole) % 10, cellOf(part.local(spot)))) + b"\xFF"
+        songs = roomsongs.data(part, cellOf)
+        if data or order or picture or lands or len(songs) > 1:
+            data += b"\xFF" + bytes(cellOf(part.local(cell)) for cell in order) + b"\xFF" + (bytes(cellOf(part.local(cell)) for cell in picture) or b"\xFF" * 4) + songs + bytes(cell for hole, spot in lands for cell in (part.drawing.number(hole) % 100 // 10 * 16 + part.drawing.number(hole) % 10, cellOf(part.local(spot)))) + b"\xFF"
             if data not in lists:
                 assert at + len(data) <= WARP_LISTS_TO, "too many warp tiles"
                 bank[at - 0x4000:at - 0x4000 + len(data)] = data

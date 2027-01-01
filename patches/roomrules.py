@@ -203,6 +203,7 @@ N_HIT       := $C5FE
 ICE_BLOCK   := $8A            ; roomdraw.py
 V_MEET      := $B9A1            ; patches/roompuzzles.py: what is done there, for the rules from THERE on
 THERE       := $13
+S_MODE      := $B580
 V_DROPS     := $B9C0            ; what fell to another floor: how many bytes of these there are
 PICTURE     := $C7
 TWIN        := $50
@@ -271,7 +272,10 @@ Frame:
     cp   $5A
     ld   a, $00
     jr   nz, .set
-    call Run
+    ld   a, [S_MODE]            ; (all waits while he plays the ocarina: patches/roomsongs.py)
+    sub  $51
+    cp   $04
+    call nc, Run
     ld   a, [R_FLAGS]
     and  $01
 .set:
@@ -3063,7 +3067,7 @@ Everywhere:
     scf
     ret
 WIDE:                           ; K, B, T, G, H, W, I, V, Q, J, L
-    db   1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1
+    db   1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1
 
 ; d: WHEN, b: the rule, c: how many cells, hl: these -> carry: so it is
 Test:
@@ -3081,9 +3085,12 @@ Test:
     jr   nz, .bit
     pop  bc
     ret  c
-    ld   a, d                   ; C, F: none of these squares here: nothing is missing here
+    ld   a, d                   ; C, F, R: none of these squares here: nothing is missing here
+    cp   $17
+    jr   nc, .single
     rra
     ret  nc
+.single:
     ld   a, c
     and  a
     ret  nz
@@ -5196,7 +5203,7 @@ def _screen(drawing, part, starts):
     first = len(data)
     for rule in rules:
         cells = [cell for cell in rule.cells if part.has(cell)] if rule.when not in roomrules.PLAIN else []
-        head = bytes((roomrules.WHEN.index(rule.when), 1 << rule.after if rule.after is not None else 0))
+        head = bytes((roomrules.WHEN.index(rule.when) + (sum(other.when == "R" for other in rules[:rules.index(rule)]) if rule.when == "R" else 0), 1 << rule.after if rule.after is not None else 0))
         body = bytes((rule.seconds, (1 << min(8, len(rule.cells))) - 1, len(cells), *where(cells)))
         if rule.when in MASKED:
             body += bytes(1 << rule.cells.index(cell) for cell in cells)

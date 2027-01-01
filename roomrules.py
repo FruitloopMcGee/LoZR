@@ -40,10 +40,10 @@ TURNING = {0xCE, 0x5F, 0xE6, 0xE7, 0xE8, 0xE9}
 COLORS = {0x72, 0x73, 0x78, 0x79}       # (roomdraw.py COLORED)
 MOVING = {0xCE, 0x5F, 0xE6, 0xE7, 0xE8, 0xE9, 0xEA, 0x7C, *COLORS}  # what the sword turns, carts and their stations (roomdraw.py TURNS, CART, STATION)
 MANY = {"W": 24, "V": 24, "I": 9, "J": 12, "G": 24}       # these can have more squares
-WHEN, DO = "KBUOTGSZHPWIVXAQJNLCMFE", "DCLFEYMR"
+WHEN, DO = "KBUOTGSZHPWIVXAQJNLCMFER", "DCLFEYMR"
 PLAIN = "KZME"                                    # these need no squares
 _DOES = r"(?:[DCLNR]|M[1-8]|Y[0-9]{2,4}(?:\.[0-9]{2,4})+|[FE][0-9A-F]{2}(?:\.[0-9]{2,4})+)"
-RULE = re.compile(r"([%s])([0-9]{2,4}(?:\.[0-9]{2,4})*)?(!)?(?:@([1-8])(?:~([1-9][0-9]?))?)?>(%s(?:\+%s)*)" % (WHEN, _DOES, _DOES))
+RULE = re.compile(r"([%s])([0-9]{2,4}(?:\.[0-9]{2,4})*)?(?:\*([UDLRB]{3,8})(\?)?)?(!)?(?:@([1-8])(?:~([1-9][0-9]?))?)?>(%s(?:\+%s)*)" % (WHEN, _DOES, _DOES))
 FIRE, PULL, FIGHT = "FIRE", "PULL", "FIGHT"  # stand for: something to light a torch, the Power Bracelet for a handle, something to beat the enemies (FIGHT0) or those of rule 1 (FIGHT1)...
 MOST_STATES, MOST_IN_ALL = 800, 3000   # so many ways a room can be are looked at with a set of items (the promising ones first), and with all of them
 
@@ -54,12 +54,13 @@ class Rule:
         found = RULE.fullmatch(text)
         if not found:
             raise ValueError(text)
-        self.when, self.after, self.seconds = found[1], int(found[4]) - 1 if found[4] else None, int(found[5] or 0)
+        self.when, self.after, self.seconds = found[1], int(found[6]) - 1 if found[6] else None, int(found[7] or 0)
+        self.notes, self.sings = found[3] or "", bool(found[4])  # (R: what Link plays, and does the tile play it first?)
         self.cells = [where(int(cell)) for cell in found[2].split(".")] if found[2] else []
         self.doors, self.locks, self.chest, self.restarts, self.path, self.texts = False, False, False, False, [], []
         self.tiles, self.enemies = [], []  # [(tile or enemy, its cells)]
         self.do = []  # [(letter, number, cells)], in their order
-        for part in found[6].split("+"):
+        for part in found[8].split("+"):
             kind, *rest = part[0], *part[1:].split(".")
             cells = [where(int(cell)) for cell in rest[1:]]
             if kind == "Y":
@@ -76,8 +77,8 @@ class Rule:
                 self.do.append((kind, None, []))
                 self.doors, self.locks, self.chest, self.restarts = self.doors or kind == "D", self.locks or kind == "L", self.chest or kind == "C", self.restarts or kind == "R"
         # Does the room wait for it, to stay as it is? (Not for a stone that he can read, nor for what makes it start over)
-        self.trap = bool(found[3])
-        self.counts = not found[3] and not self.restarts and not (self.when == "A" and self.do and all(kind == "M" for kind, _, _ in self.do))
+        self.trap = bool(found[5])
+        self.counts = not found[5] and not self.restarts and not (self.when == "A" and self.do and all(kind == "M" for kind, _, _ in self.do))
 
     def changes(self):
         """[(tile, cells)] with what comes and goes"""
@@ -96,7 +97,7 @@ def read(text, where=int):
 
 def check(drawing):
     """Raises Problem if the rules don't fit the room. (Can they be done? See Player)"""
-    from roomdraw import BUTTON, CHEST, CONVEYORS, CRACKED_BLOCK, CRYSTAL, DICE, ENEMIES, FILLER, FLOOR, FLOOR_2, FREE, GEM, HANDLE, ICE_BLOCK, ICE_GEM, LAMP, LAVA, PAD, PITS, POT, Problem, PUSH_BLOCK, RULE_TILES, STATUE, STEP, STONE, SUN, SWITCH, TARGETS, UNLIT, WALK, TWIN, WARPS, SYMBOLS, CARDS, FIELD, PICTURE, THIEF, HOLE
+    from roomdraw import BUTTON, CHEST, CONVEYORS, CRACKED_BLOCK, CRYSTAL, DICE, ENEMIES, FILLER, FLOOR, FLOOR_2, FREE, GEM, HANDLE, ICE_BLOCK, ICE_GEM, LAMP, LAVA, PAD, PITS, POT, Problem, PUSH_BLOCK, RULE_TILES, STATUE, STEP, STONE, SUN, SWITCH, TARGETS, UNLIT, WALK, TWIN, WARPS, SYMBOLS, CARDS, FIELD, PICTURE, THIEF, HOLE, SONG
     rules = drawing.rules
     if not rules:
         raise Problem("There is no rule yet")
@@ -105,7 +106,7 @@ def check(drawing):
     wants = {"U": ((BUTTON,), "a button"), "O": ((BUTTON,), "a button"), "T": ((UNLIT,), "a torch that is not lit"), "S": ((STATUE,), "a statue"),
              "G": ((POT, CRACKED_BLOCK, CRYSTAL, FIELD), "a pot, a cracked block, a crystal or a covered tile"), "B": (FREE, "a place for a block"),
              "H": ((BUTTON,), "a button"), "P": ((PAD,), "a pad"), "W": ((STEP,), "a tile to step on once"), "I": ((LAMP,), "a lamp"), "V": ((*PITS, LAVA), "a pit or lava"),
-             "L": ((SUN,), "a sun stone"), "C": (SYMBOLS, "a switch with a symbol"), "F": (FREE, "a place for the picture"), "X": ((SWITCH,), "a switch"), "A": ((STONE,), "a stone to read"), "J": ((GEM, ICE_GEM), "a gem"),  "Q": (TARGETS, "a square with a symbol")}
+             "L": ((SUN,), "a sun stone"), "C": (SYMBOLS, "a switch with a symbol"), "F": (FREE, "a place for the picture"), "X": ((SWITCH,), "a switch"), "R": ((SONG,), "a song tile"), "A": ((STONE,), "a stone to read"), "J": ((GEM, ICE_GEM), "a gem"),  "Q": (TARGETS, "a square with a symbol")}
     taken, enemies = {}, bool(drawing.fighters())
     for n, rule in enumerate(rules):
         name = "Rule %d" % (n + 1)
@@ -129,12 +130,14 @@ def check(drawing):
                 raise Problem("%s needs %s there" % (name, what), wrong)
             if rule.when in "SA" and len(rule.cells) > 1:
                 raise Problem("%s can have one %s" % (name, "statue" if rule.when == "S" else "stone"), rule.cells)
+            if rule.when == "R" and (len(rule.cells) > 1 or not rule.notes):
+                raise Problem(name + " needs one song tile, and 3 notes or more", rule.cells)
             if rule.when in "PWIVCF" and len({drawing.screen[cell] for cell in rule.cells}) > 1:
                 raise Problem(name + " needs all its squares on one screen", [cell for cell in rule.cells if drawing.screen[cell] != drawing.screen[rule.cells[0]]])
             if rule.when in "OPHWIC" and len(rule.cells) < 2:
                 raise Problem("%s needs two squares or more" % name, rule.cells)
             for cell in rule.cells:
-                if taken.setdefault(cell, n) != n and not {rule.when, rules[taken[cell]].when} <= set("UBGTHXAN"):
+                if taken.setdefault(cell, n) != n and not {rule.when, rules[taken[cell]].when} <= set("UBGTHXANR"):
                     raise Problem("Two rules want this square", [cell])
         elif rule.when == "M" and not any(tile in CARDS for tile in drawing.tiles):
             raise Problem(name + ": there are no cards")
@@ -157,6 +160,14 @@ def check(drawing):
         for tile, cells in rule.tiles:
             if tile not in RULE_TILES:
                 raise Problem("This is not a room")
+    songs = [(n, rule) for n, rule in enumerate(rules) if rule.when == "R"]
+    if len(songs) > 4:
+        raise Problem("A room can have four songs")
+    if any(rule.notes and rule.when != "R" for rule in rules):
+        raise Problem("This is not a room")
+    for (n, one), (m, other) in itertools.permutations(songs, 2):
+        if one.cells == other.cells and one.notes in other.notes:
+            raise Problem("Rule %d: Link plays this song already as he plays that of rule %d" % (n + 1, m + 1), one.cells)
     dice = sum(tile in DICE for tile in drawing.tiles)
     for n, rule in enumerate(rules):
         if rule.when == "Q" and len(rule.cells) > dice:
@@ -182,8 +193,8 @@ def check(drawing):
         raise Problem("Every rule is a trap: nothing solves the room")
     if any(sum(rule.when == kind for rule in rules) > 1 for kind in "PWICMFE") or sum(bool(rule.path) for rule in rules) > 1:
         raise Problem("A room can have one set of flashing pads, of tiles to step on once and of lamps, one combination, one rule for its pairs, one picture, and one moving floor")
-    if TWIN in drawing.tiles and any(rule.when in "PWIVNLCMFE" or rule.path or any(tile not in (FLOOR, FLOOR_2) and tile in FREE for tile, _ in rule.tiles) for rule in rules):
-        raise Problem("With a mirror statue there can't be such a rule", next((rule.cells for rule in rules if rule.when in "PWIVNLCMFE"), []))
+    if TWIN in drawing.tiles and any(rule.when in "PWIVNLCMFER" or rule.path or any(tile not in (FLOOR, FLOOR_2) and tile in FREE for tile, _ in rule.tiles) for rule in rules):
+        raise Problem("With a mirror statue there can't be such a rule", next((rule.cells for rule in rules if rule.when in "PWIVNLCMFER"), []))
     if STONE in drawing.tiles and any(tile in CONVEYORS for _, tile in drawing._allTiles()):
         raise Problem("A room can't have both conveyor belts and a stone to read", [drawing.tiles.index(STONE)])
     for n, rule in enumerate(rules):
@@ -313,6 +324,7 @@ def ride(drawing, tiles, cart, facing):
 MOST_TURNED = 5000                      # ways that crystal balls can turn things that are looked at
 HELD = 1 << 20                          # with a square in what was done: something was on it, at the same time as on the others
 PAIRS = 1 << 21                         # in what was done: all cards are open
+SUNG = 1 << 23                          # the first rule's song was played
 CAUGHT, FEW = 1 << 22, 4                # the thief is, with so many squares or less to go to
 MOST_WORK = 400000                      # and so many squares of blocks, on so many screens, with all sets of items together: a big room takes longer for each
 MOST_TRIES = 4000                       # steps to look for a way over all of some squares
@@ -353,12 +365,12 @@ class Player:
 
     def tokens(self):
         """What can make a difference here"""
-        from locations.items import BOMB, BOW, FEATHER, FLIPPERS, HOOKSHOT, PEGASUS_BOOTS, POWER_BRACELET, SWORD
+        from locations.items import BOMB, BOW, FEATHER, FLIPPERS, HOOKSHOT, OCARINA, PEGASUS_BOOTS, POWER_BRACELET, SWORD
         from roomdraw import CRACKED_BLOCK, CRYSTAL, DEEP, GAPS, KEG, POT, TRAIL, TURNS
         tiles = set(self.drawing.tiles) | {tile for rule in self.rules for tile, _ in rule.changes()}
         gaps = bool(tiles & GAPS) or DEEP in tiles
         there = {FEATHER: gaps, POWER_BRACELET: POT in tiles, BOMB: CRACKED_BLOCK in tiles, HOOKSHOT: gaps, FLIPPERS: DEEP in tiles,
-                 PEGASUS_BOOTS: gaps or CRYSTAL in tiles, FIRE: any(rule.when == "T" for rule in self.rules) or not {TRAIL, KEG}.isdisjoint(tiles), BOW: any(rule.when == "S" for rule in self.rules), SWORD: any(rule.when in "XC" for rule in self.rules) or bool(tiles & TURNS.keys()), PULL: any(rule.when == "N" for rule in self.rules)}
+                 PEGASUS_BOOTS: gaps or CRYSTAL in tiles, FIRE: any(rule.when == "T" for rule in self.rules) or not {TRAIL, KEG}.isdisjoint(tiles), BOW: any(rule.when == "S" for rule in self.rules), OCARINA: any(rule.when == "R" for rule in self.rules), SWORD: any(rule.when in "XC" for rule in self.rules) or bool(tiles & TURNS.keys()), PULL: any(rule.when == "N" for rule in self.rules)}
         return [token for token, wanted in there.items() if wanted] + [FIGHT + str(n) for n in self.groups()]
 
     def more(self):
@@ -751,7 +763,7 @@ class Player:
             way.append(cell)
 
     def _next(self, state, pushes=True):
-        from locations.items import ICE_ROD, SOMARIA
+        from locations.items import ICE_ROD, OCARINA, SOMARIA
         tiles, done, marks, alive, free, region = state
         result = []
         for _, now, spot, end in self._pushes(tiles, region, shut=self.drawing.shuts and not free) if pushes else ():
@@ -772,6 +784,10 @@ class Player:
             if rule.when == "L" and self.turning:
                 result += self._shines(state, rule)
             if rule.when in "KZBQLFE":
+                continue
+            if rule.when == "R":
+                if OCARINA in self.items and rule.cells[0] in region:
+                    result += self._settle((tiles, done, marks | {SUNG + n}, alive, free, None), rule.cells)
                 continue
             left = [cell for cell in rule.cells if cell not in marks]
             if rule.when == "C":
@@ -1041,7 +1057,7 @@ class Player:
         for n, rule in enumerate(self.rules):
             if done >> n & 1 or rule.after is not None and not done >> rule.after & 1:
                 continue
-            if rule.when == "K" and alive or rule.when not in "KBHZQLF" and not marks.issuperset(rule.cells or ((PAIRS,) if rule.when == "M" else (CAUGHT,) if rule.when == "E" else ())) or \
+            if rule.when == "K" and alive or rule.when not in "KBHZQLF" and not marks.issuperset((SUNG + n,) if rule.when == "R" else rule.cells or ((PAIRS,) if rule.when == "M" else (CAUGHT,) if rule.when == "E" else ())) or \
                     rule.when == "F" and any(tiles[cell] != tile for cell, tile in zip(rule.cells, PICTURE)) or \
                     rule.when == "L" and not shone(self.drawing, tiles).issuperset(rule.cells) or \
                     rule.when == "Q" and any(DICE.get(tiles[cell], (None,))[0] != TARGETS.index(self.drawing.tiles[cell]) for cell in rule.cells) or \

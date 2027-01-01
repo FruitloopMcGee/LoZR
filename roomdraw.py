@@ -83,6 +83,7 @@ COLORED, PICTURE = (0x72, 0x73, 0x78, 0x79), (0xC7, 0xC8, 0xC9, 0xCA)
 # A trail of powder, which burns as fire gets to it, a square that burns (only then), and a keg: it goes off and breaks the cracked blocks beside it. The thief
 TRAIL, FIRE, KEG, THIEF = 0x8D, 0x8F, 0x8B, 0x59
 STAIRS, STAIRS_SIDE = 0x97, 0x7E                 # up to a raised floor, from below or above (the game's), and from a side. Its edges are LEDGES
+SONG = 0x7A                                      # Link plays a song on it with the ocarina (patches/roomsongs.py)
 HOLE = 0xDA                                      # leads to the same place on the next screen of a big room, for Link and for blocks
 SYMBOLS, SYMBOLS_LIT, PLATES, CARDS = tuple(range(0x62, 0x66)), tuple(range(0x1C, 0x20)), tuple(range(0x80, 0x86)), tuple(range(0x6A, 0x70))
 TURNS.update(zip(COLORED, (COLORED[1], COLORED[0], COLORED[3], COLORED[2])))
@@ -90,14 +91,14 @@ RAILS = {number: ends for some in (TRACKS, POINTS) for ends, number in some.item
 LATER = {STEP: FLOOR, LAMP: FLOOR, PAD: FLOOR, ICE: FLOOR, SWITCH: BLOCK, STONE: BLOCK, **dict.fromkeys(DICE, BLOCK), **dict.fromkeys(TARGETS, FLOOR), GEM: FLOOR, ICE_GEM: FLOOR, HIDDEN_FLOOR: PITS[0], HIDDEN_PIT: FLOOR,
          **dict.fromkeys((*LIGHTS, *MIRRORS, TURN_SLASH, TURN_BACK, SUN, CART), BLOCK), **dict.fromkeys((*TRACKS.values(), *POINTS.values()), PITS[0]),
          STATION: FLOOR, BALL: BLOCK, ICE_BLOCK: BLOCK, **dict.fromkeys((*WARPS, FIELD, FIELD_PIT, *ARROWS, *PLATES, *CARDS), FLOOR), TWIN: BLOCK,
-         **dict.fromkeys(SYMBOLS, BLOCK), **dict.fromkeys(COLORED, FLOOR), **dict.fromkeys(PICTURE, BLOCK), TRAIL: FLOOR, KEG: BLOCK, THIEF: FLOOR, STAIRS_SIDE: FLOOR, HOLE: FLOOR}  # {what a room can have of them: what it is in the ROM}
-PIECES = {*LIGHTS, *MIRRORS, TURN_SLASH, TURN_BACK, SUN, *TRACKS.values(), *POINTS.values(), STATION, CART, BALL, ICE_BLOCK, *WARPS, TWIN, FIELD, FIELD_PIT, *ARROWS, *SYMBOLS, *PLATES, *CARDS, *COLORED, *PICTURE, TRAIL, KEG, THIEF, STAIRS, STAIRS_SIDE, HOLE}
+         **dict.fromkeys(SYMBOLS, BLOCK), **dict.fromkeys(COLORED, FLOOR), **dict.fromkeys(PICTURE, BLOCK), TRAIL: FLOOR, KEG: BLOCK, THIEF: FLOOR, STAIRS_SIDE: FLOOR, SONG: FLOOR, HOLE: FLOOR}  # {what a room can have of them: what it is in the ROM}
+PIECES = {*LIGHTS, *MIRRORS, TURN_SLASH, TURN_BACK, SUN, *TRACKS.values(), *POINTS.values(), STATION, CART, BALL, ICE_BLOCK, *WARPS, TWIN, FIELD, FIELD_PIT, *ARROWS, *SYMBOLS, *PLATES, *CARDS, *COLORED, *PICTURE, TRAIL, KEG, THIEF, STAIRS, STAIRS_SIDE, SONG, HOLE}
 DRAWN = {SWITCH, BALL, HOLE, GEM, THIEF, ICE_GEM, CART, ICE_BLOCK, TWIN, *PICTURE}          # a screen with one of these has the drawer
 ALONE = {PUSH_BLOCK, CONVEYORS[0], *CONVEYORS, ICE, ICE_GEM, CRUMBLES, *(PIECES - {*WARPS, TWIN}), *DICE, *TARGETS}  # what can't be together with the statue
 MOST_TURNED = 16                                 # by a ball
 MOST_LIGHTS, MOST_ROLLING = 4, 7                 # on a screen (the second: rolling blocks and mirrors to push)
 FILLER = 0xB1                                    # Turtle Rock's thing that turns pits and lava into floor. As an enemy, but it is none
-WALK = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, MARK, BUTTON, STEP, STEPPED, LAMP, PAD, RAFT, *TARGETS, GEM, HIDDEN_FLOOR, STATION, FIELD, *ARROWS, *PLATES, *CARDS, *COLORED[1::2], TRAIL, THIEF, STAIRS, STAIRS_SIDE}
+WALK = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, MARK, BUTTON, STEP, STEPPED, LAMP, PAD, RAFT, *TARGETS, GEM, HIDDEN_FLOOR, STATION, FIELD, *ARROWS, *PLATES, *CARDS, *COLORED[1::2], TRAIL, THIEF, STAIRS, STAIRS_SIDE, SONG}
 SEEN_THROUGH = {*WALK, DEEP, ICE, ICE_GEM, PRESSED, LAMP_LIT, PAD_LIT, *BEAMS, *PIT_BEAMS, *PITS, LAVA, SPIKES, HIDDEN_PIT, FIELD_PIT, HOLE, *RAILS, *WARPS}  # light goes on over these
 FREE = (FLOOR, FLOOR_2, MARK, BUTTON, 0xFC, 0xFD, 0xFE)  # a block can go there (the last: TARGETS)
 THIEF_GOES = (*FREE, PRESSED, THIEF, STAIRS, STAIRS_SIDE)               # where the thief goes

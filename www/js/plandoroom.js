@@ -14,10 +14,10 @@ const RAILS = {EW: 0x7D, NS: 0x7F, ES: 0x05, SW: 0x4E, NW: 0xCD, EN: 0xD3}, RAIL
 // Covered tiles (the second over a pit), arrows, switches with symbols, these symbols on the floor, cards with them that lie face down
 const FIELD = 0x70, FIELD_PIT = 0x71, WAY_TILES = TURNING[5], SYMBOLS = TURNING[6], PLATES = TURNING[7], CARDS = [0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F];
 // Blocks that go up and down (red, blue: each up, down), the four parts of a picture, a trail of powder, a keg, the thief and its grid, a hole to the next screen
-const COLORED = TURNING[8], PICTURE = [0xC7, 0xC8, 0xC9, 0xCA], TRAIL = 0x8D, KEG = 0x8B, THIEF = 0x59, HOLE = 0xDA, STAIRS = 0x97, STAIRS_SIDE = 0x7E;
+const COLORED = TURNING[8], PICTURE = [0xC7, 0xC8, 0xC9, 0xCA], TRAIL = 0x8D, KEG = 0x8B, THIEF = 0x59, HOLE = 0xDA, STAIRS = 0x97, STAIRS_SIDE = 0x7E, SONG = 0x7A;
 const LEADS = {...Object.fromEntries(Object.entries(RAILS).map(([ends, tile]) => [tile, ends])), 0xE6: "ES", 0xE7: "SW", 0xE8: "NW", 0xE9: "EN"}, STOPS = [STATION, CART];
 const TURNS = new Set([...TURNING[3], ...TURNING[4]]), CURVES = {0x05: 0xE6, 0x4E: 0xE7, 0xCD: 0xE8, 0xD3: 0xE9};  // what a crystal ball can turn. Fixed curves, and the same as one of these
-const PIECES = new Set([BALL, ...TURNING.slice(1).flat(), ...Object.values(RAILS), SUN, CART, STATION, ICE_BLOCK, ...WARPS, TWIN, FIELD, FIELD_PIT, ...CARDS, ...PICTURE, TRAIL, KEG, THIEF, HOLE]);
+const PIECES = new Set([BALL, ...TURNING.slice(1).flat(), ...Object.values(RAILS), SUN, CART, STATION, ICE_BLOCK, ...WARPS, TWIN, FIELD, FIELD_PIT, ...CARDS, ...PICTURE, TRAIL, KEG, THIEF, HOLE, SONG]);
 const SOLID = new Set([WALL, 0x21, 0x22, 0x23, 0x24, CHEST, LEVER, SUN, CART, BALL, ICE_BLOCK, TWIN, KEG, THIEF, 0x72, 0x78, ...PICTURE, ...SYMBOLS, ...TURNING.slice(0, 4).flat()]);  // no enemy there
 const TOOLS = {
     floor: [["0D", "Floor"], ["0F", "Other floor"], ["DF", "Crumbling floor"], ["01", "Pit"], ["0E", "Deep water"], ["1B", "Shallow water"], ["06", "Lava"], ["D4", "Spikes"], ["CF", "Belt down"], ["D0", "Belt up"], ["D1", "Belt right"], ["D2", "Belt left"], ["55", "Button"], ["02", "Target square"], ["F1", "Ice"], ["EB", "Step-once tile"], ["ED", "Lamp"], ["EF", "Flashing pad"], ["66", "Hidden floor"], ["D8", "Hidden pit"]],
@@ -25,9 +25,10 @@ const TOOLS = {
     things: [["A0", "Chest"], ["20", "Pot"], ["A6", "Block"], ["A7", "Block to push"], ["A9", "Cracked block"], ["4F", "Crystal"], ["AC", "Torch"], ["AB", "Unlit torch"], ["C0", "Statue"], ["F2", "Sword switch"], ["F4", "Stone to read"], ["D5", "Gem"], ["F6", "Rolling block"], ["FC", "Symbol 1"], ["FD", "Symbol 2"], ["FE", "Symbol 3"]],
     big: [["C5", "Lamp"], ["86", "Mirror to push"], ["CE", "Turning mirror"], ["52", "Sun stone"], ["7D", "Rails"], ["E6", "Turning curve"], ["7C", "Station"], ["EA", "Cart"], ["F3", "Crystal ball"]],
     puzzles: [["8A", "Ice block"], ["75", "Warp tile"], ["50", "Mirror statue"], ["70", "Covered tile"], ["71", "Covered pit"], ["93", "Arrow"], ["62", "Symbol switch"], ["80", "Symbol"], ["6A", "Cards"],
-        ["72", "Color block"], ["C7", "Picture"], ["8D", "Powder trail"], ["8B", "Powder keg"], ["59", "Key thief"], ["DA", "Hole"]]};
+        ["72", "Color block"], ["C7", "Picture"], ["8D", "Powder trail"], ["8B", "Powder keg"], ["59", "Key thief"], ["DA", "Hole"], ["7A", "Song tile"]]};
 const GROUPS = [["floor", "Floor"], ["walls", "Walls"], ["things", "Things"], ["big", "Light, rails"], ["puzzles", "Puzzles"], ["enemies", "Enemies"]];
 const TOOL_HINTS = {
+    "7A": "Link brings up the ocarina there and plays the notes himself. For the rule: a song is played.",
     "UP": "Draw the squares that are higher up: the edges come by themselves. Link hops down from them. He gets up by stairs, so put some on an edge.", "97": "On an edge of raised floor, or anywhere. There, tap again to turn them. Blocks can't be pushed onto them.",
     "03": "Walls get their corners by themselves.", "21": "Link can jump down a ledge, but not back up.", "22": "Link can jump down a ledge, but not back up.", "23": "Link can jump down a ledge, but not back up.",
     "24": "Link can jump down a ledge, but not back up.", "A0": "One chest a room. Link opens it from below.", "20": "The Power Bracelet lifts pots.", "A9": "A bomb breaks it.", "4F": "Only the Pegasus Boots break it.",
@@ -52,10 +53,10 @@ const TRIGGERS = [["K", "beats all enemies"], ["P", "pushes a block"], ["T", "li
 // Rules (roomrules.py): what they wait for, what they do, and what a rule's square turns into
 const WHENS = [["B", "Blocks are pushed here"], ["U", "Link steps on buttons"], ["O", "Buttons, in their order"], ["T", "Torches burn"], ["G", "Pots, blocks or covers are gone"], ["S", "An arrow hits the eye"], ["K", "All enemies are beaten"],
     ["H", "Buttons are held down together"], ["P", "Flashing pads, in their order"], ["W", "Every tile stepped on once"], ["I", "All lamps are lit"], ["V", "Pits are filled with floor"], ["Q", "Rolling blocks show symbols"],
-    ["X", "The sword hits switches"], ["N", "Link pulls handles"], ["J", "All gems are taken"], ["L", "Light shines on sun stones"], ["A", "Link reads a stone"], ["C", "Switches are hit in a secret order"], ["M", "All pairs are found"], ["F", "The picture is whole"], ["E", "The thief is caught"], ["Z", "Right away"]];
+    ["X", "The sword hits switches"], ["N", "Link pulls handles"], ["J", "All gems are taken"], ["L", "Light shines on sun stones"], ["A", "Link reads a stone"], ["C", "Switches are hit in a secret order"], ["M", "All pairs are found"], ["F", "The picture is whole"], ["E", "The thief is caught"], ["R", "A song is played"], ["Z", "Right away"]];
 const DOES = [["D", "The doors open"], ["L", "The doors shut"], ["C", "The chest appears"], ["F", "Squares change"], ["E", "Enemies appear"], ["Y", "A floor moves along squares"], ["M", "A text"], ["R", "The room starts over"]];
 const BECOMES = [["0D", "floor"], ["0F", "other floor"], ["DF", "crumbling floor"], ["AE", "a pit"], ["A6", "a block"], ["A7", "a block to push"], ["20", "a pot"], ["F1", "ice"], ["0E", "deep water"], ["1B", "shallow water"], ["06", "lava"], ["D4", "spikes"], ["CF", "a belt down"], ["D0", "a belt up"], ["D1", "a belt right"], ["D2", "a belt left"], ["7D", "rails across"], ["7F", "rails up and down"], ["05", "rails right and down"], ["4E", "rails left and down"], ["CD", "rails left and up"], ["D3", "rails right and up"]];
-const PAINTS = {B: [0x02], U: [0x55], O: [0x55], T: [0xAB], G: [0x20, 0xA9, 0x4F, FIELD], S: [0xC0], H: [0x55], P: [0xEF], W: [0xEB], I: [0xED], V: [0x01, 0x06], Q: [0xFC, 0xFD, 0xFE], X: [0xF2], A: [0xF4], J: [0xD5, 0xD6], L: [SUN], C: SYMBOLS, F: [0x02]};
+const PAINTS = {B: [0x02], U: [0x55], O: [0x55], T: [0xAB], G: [0x20, 0xA9, 0x4F, FIELD], S: [0xC0], H: [0x55], P: [0xEF], W: [0xEB], I: [0xED], V: [0x01, 0x06], Q: [0xFC, 0xFD, 0xFE], X: [0xF2], A: [0xF4], J: [0xD5, 0xD6], L: [SUN], C: SYMBOLS, F: [0x02], R: [SONG]};
 const LISTED = "FEY", PLAIN = "KZME";  // (what a rule does with squares, what needs none)
 const DOORS = {N: [["43", 0, 0], ["44", 1, 0]], S: [["8C", 0, 0], ["08", 1, 0]], W: [["09", 0, 0], ["0A", 0, 1]], E: [["0B", 0, 0], ["0C", 0, 1]]};
 const SHUTTERS = {N: [["35", 0, 0], ["36", 1, 0]], S: [["37", 0, 0], ["38", 1, 0]], W: [["39", 0, 0], ["3A", 0, 1]], E: [["3B", 0, 0], ["3C", 0, 1]]};
@@ -165,7 +166,7 @@ function tilesOf(r) {
 const squares = (cells) => cells.map((cell) => String(cell).padStart(2, "0")).join(".");
 function rulesText(rules) {
     let texts = 0;
-    return rules.map((rule) => rule.when + (PLAIN.includes(rule.when) ? "" : squares(rule.cells)) + (rule.trap ? "!" : "") + (rule.after ? "@" + rule.after + (rule.seconds ? "~" + rule.seconds : "") : "") + ">" +
+    return rules.map((rule) => rule.when + (PLAIN.includes(rule.when) ? "" : squares(rule.cells)) + (rule.when === "R" && rule.notes ? "*" + rule.notes + (rule.sings ? "?" : "") : "") + (rule.trap ? "!" : "") + (rule.after ? "@" + rule.after + (rule.seconds ? "~" + rule.seconds : "") : "") + ">" +
         (rule.does.filter((d) => d.kind === "M" ? cleanText(d.text) : !d.cells || d.cells.length).map((d) => d.kind === "M" ? "M" + ++texts : d.kind === "Y" ? "Y" + squares(d.cells) : d.cells ? `${d.kind}${d.number}.${squares(d.cells)}` : d.kind).join("+") || "N")).join();
 }
 // Each crystal ball, with what it turns
@@ -177,8 +178,8 @@ const cleanText = (text) => (text || "").replace(/[\u2018\u2019]/g, "'").replace
 const textsOf = (rules) => rules.flatMap((rule) => rule.does.filter((d) => d.kind === "M").map((d) => cleanText(d.text)).filter((text) => text));
 function rulesFrom(text, texts) {
     return (text ? text.split(",") : []).map((part) => {
-        const [, when, cells, trap, after, seconds, does] = part.match(/^([A-Z])([0-9.]*)(!?)(?:@(\d)(?:~(\d+))?)?>(.*)$/);
-        return {when: when, cells: cells ? cells.split(".").map(Number) : [], trap: !!trap, after: after ? +after : 0, seconds: seconds ? +seconds : 0, does: does.split("+").filter((d) => d !== "N").map((d) => {
+        const [, when, cells, notes, sings, trap, after, seconds, does] = part.match(/^([A-Z])([0-9.]*)(?:\*([UDLRB]+)(\??))?(!?)(?:@(\d)(?:~(\d+))?)?>(.*)$/);
+        return {when: when, notes: notes || "", sings: !!sings, cells: cells ? cells.split(".").map(Number) : [], trap: !!trap, after: after ? +after : 0, seconds: seconds ? +seconds : 0, does: does.split("+").filter((d) => d !== "N").map((d) => {
             if (d[0] === "M") return {kind: "M", text: texts[d[1] - 1] || ""};
             if (d[0] === "Y") return {kind: "Y", cells: d.slice(1).split(".").map(Number)};
             const [head, ...list] = d.split(".");
@@ -439,7 +440,7 @@ const partOf = ([n, part]) => { if (n === "ball") return R.room.balls.find((b) =
 function pickText() {
     if (R.pick[0] === "ball") return isHole({ball: R.pick[1]}) ? "Tap where Link comes down" : "Tap the curves and mirrors that it turns";
     const [n, part] = R.pick, rule = R.room.rules[n];
-    return part !== "when" ? (rule.does[part].kind === "Y" ? "Tap the way it goes, square by square" : "Tap the squares") : {B: "Tap where blocks have to go", U: "Tap where the buttons are", O: "Tap the buttons in their order", T: "Tap where the torches are", L: "Tap where the sun stones are", G: "Tap pots, cracked blocks, crystals or covered tiles", S: "Tap where the statue is", H: "Tap where the buttons are", P: "Tap the pads in their order", W: "Tap all the tiles", I: "Tap all the lamps", V: "Tap the pits to fill", Q: "Tap the squares with symbols", X: "Tap where the switches are", N: "Tap the upper wall where the handles are", J: "Tap where the gems are", A: "Tap where the stone is", C: "Tap the switches in their order", F: "Tap where the picture goes: its upper left square"}[rule.when];
+    return part !== "when" ? (rule.does[part].kind === "Y" ? "Tap the way it goes, square by square" : "Tap the squares") : {B: "Tap where blocks have to go", U: "Tap where the buttons are", O: "Tap the buttons in their order", T: "Tap where the torches are", L: "Tap where the sun stones are", G: "Tap pots, cracked blocks, crystals or covered tiles", S: "Tap where the statue is", H: "Tap where the buttons are", P: "Tap the pads in their order", W: "Tap all the tiles", I: "Tap all the lamps", V: "Tap the pits to fill", Q: "Tap the squares with symbols", X: "Tap where the switches are", N: "Tap the upper wall where the handles are", J: "Tap where the gems are", A: "Tap where the stone is", C: "Tap the switches in their order", F: "Tap where the picture goes: its upper left square", R: "Tap where the song tile is"}[rule.when];
 }
 // Where each hole leads
 function holeCard(b, n, all) {
@@ -452,14 +453,37 @@ function ballCard(b, n) {
     return `<div class="line8"><span>Crystal ball${R.room.balls.length > 1 ? " " + (n + 1) : ""}${many} turns</span><button data-ball8="${b.ball}" class="${chosen ? "on" : ""}${b.cells.length ? "" : " todo8"}">${b.cells.length ? `${b.cells.length} square${b.cells.length === 1 ? "" : "s"}` : "Choose"}</button></div>`;
 }
 const RULE_HINTS = {L: "On all of them at the same time.", N: "Link needs the Power Bracelet, and pulls down.", J: "Link takes them by walking or sliding over them.", P: "They flash in this order until Link starts. The wrong one: from the start.", W: "Stepping on one twice: all turn back.", I: "Stepping on a lamp switches it and those beside it.",
-    V: "Put a Floor filler (Enemies) beside the pits. Link pushes it, then steers it with the arrows.", Q: "A rolling block has to show the square's symbol on top.", C: "Tap them in their order. Write or draw it in another room. After a wrong one all go out.", M: "Two that don't match turn back.", F: "Tap the square for its upper left part.", E: "Blocks leave it 4 squares or less.", H: "With blocks on them, or Link on one.", A: "He can read it again and again.", Z: "As Link comes in."};
+    V: "Put a Floor filler (Enemies) beside the pits. Link pushes it, then steers it with the arrows.", Q: "A rolling block has to show the square's symbol on top.", C: "Tap them in their order. Write or draw it in another room. After a wrong one all go out.", M: "Two that don't match turn back.", F: "Tap the square for its upper left part.", E: "Blocks leave it 4 squares or less.", R: "With the directions, and with whichever of A and B the ocarina is not on. 3 to 8 notes.", H: "With blocks on them, or Link on one.", A: "He can read it again and again.", Z: "As Link comes in."};
+// The five notes, from the highest: as the game has them on the ocarina (patches/roomsongs.py)
+const NOTES = [["U", "\u2191", 1311], ["L", "\u2190", 1248], ["R", "\u2192", 1111], ["D", "\u2193", 971], ["B", "A/B", 830]];
+function songCard(rule, n) {
+    const notes = [...(rule.notes || "")].map((id) => { const k = NOTES.findIndex((note) => note[0] === id); return `<i class="${id === "B" ? "b" : ""}" style="top:${k * 4}px">${NOTES[k][1]}</i>`; }).join("");
+    return `<div class="song8">${notes || "<small>No notes yet</small>"}</div><div class="line8 keys8">${NOTES.map(([id, sign]) => `<button data-note8="${n},${id}" class="${id === "B" ? "b" : ""}" aria-label="${{U: "up", D: "down", L: "left", R: "right", B: "A or B"}[id]}">${sign}</button>`).join("")}</div>
+        <div class="line8"><button data-note8="${n},back"${rule.notes ? "" : " disabled"}>Take one off</button><button data-note8="${n},play"${rule.notes ? "" : " disabled"}>Hear it</button></div>
+        <label class="check8"><input type="checkbox" data-sings8="${n}"${rule.sings ? " checked" : ""}> The tile plays it first, as Link steps on it</label>`;
+}
+// About how the game's ocarina sounds
+function hear(notes) {
+    const Sound = window.AudioContext || window.webkitAudioContext;
+    if (!Sound) return;
+    R.sound = R.sound || new Sound();
+    if (R.sound.resume) R.sound.resume();
+    [...notes].forEach((id, k) => {
+        const tone = R.sound.createOscillator(), level = R.sound.createGain(), from = R.sound.currentTime + .03 + k * .33;
+        tone.type = "triangle";
+        tone.frequency.value = NOTES.find((note) => note[0] === id)[2];
+        level.gain.setValueAtTime(0, from); level.gain.linearRampToValueAtTime(.22, from + .02); level.gain.setValueAtTime(.22, from + .22); level.gain.linearRampToValueAtTime(0, from + .32);
+        tone.connect(level); level.connect(R.sound.destination);
+        tone.start(from); tone.stop(from + .34);
+    });
+}
 function ruleCard(rule, n) {
     const choose = (what, list, now) => `<select data-choose="${what}">${list.map(([id, text]) => `<option value="${id}"${String(id) === String(now) ? " selected" : ""}>${esc(text)}</option>`).join("")}</select>`;
     const pick = (part, cells) => { const on = R.pick && R.pick[0] === n && String(R.pick[1]) === String(part); return `<button data-pick8="${n},${part}" class="${on ? "on" : ""}${cells.length ? "" : " todo8"}">${cells.length ? cells.length + (cells.length === 1 ? " square" : " squares") + where(cells) : "Pick squares"}</button>`; };
     const where = (cells) => { const list = [...new Set(cells.map(on))].sort((a, b) => a - b).map((k) => k + 1); return R.room.screens.length < 2 ? "" : ` (screen ${list.join(", ")})`; };
     const usable = ([id]) => { const looks = R.kit.looks[R.kit.groups[id]]; return !looks || looks.includes(R.room.look); };
     let html = `<div class="rule8"><div class="rulehead"><b>Rule ${n + 1}</b><button data-rule8="drop" data-n="${n}" aria-label="Delete rule ${n + 1}">Delete</button></div>
-        <label>When</label><div class="line8">${choose(n + ",when", WHENS, rule.when)}${PLAIN.includes(rule.when) ? "" : pick("when", rule.cells)}</div>${RULE_HINTS[rule.when] ? `<p class="hint8">${RULE_HINTS[rule.when]}</p>` : ""}`;
+        <label>When</label><div class="line8">${choose(n + ",when", WHENS, rule.when)}${PLAIN.includes(rule.when) ? "" : pick("when", rule.cells)}</div>${RULE_HINTS[rule.when] ? `<p class="hint8">${RULE_HINTS[rule.when]}</p>` : ""}${rule.when === "R" ? songCard(rule, n) : ""}`;
     if (n) html += `<div class="line8">${choose(n + ",after", [[0, "At any time"], ...Array.from({length: n}, (_, k) => [k + 1, `Only after rule ${k + 1}`])], rule.after)}${rule.after ? choose(n + ",seconds", [[0, "No hurry"], ...[3, 5, 8, 10, 15, 20, 30, 45, 60, 90].concat([3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 0].includes(rule.seconds) ? [] : [rule.seconds]).map((s) => [s, `Within ${s} seconds`])], rule.seconds) : ""}</div>`;
     html += "<label>Then</label>" + rule.does.map((d, k) => `<div class="line8"><span>${DOES.find(([id]) => id === d.kind)[1]}</span>${d.kind === "F" ? choose(`${n},${k}`, BECOMES.filter(usable), d.number) : d.kind === "E" ? choose(`${n},${k}`, R.kit.enemies.filter((e) => e.id !== "B1" && e.id !== HANDLE).map((e) => [e.id, e.name]), d.number) : d.kind === "M" ? `<textarea data-text8="${n},${k}" rows="2" maxlength="80" placeholder="What it says">${esc(d.text)}</textarea>` : ""}${d.cells ? pick(k, d.cells) : ""}<button data-rule8="undo" data-n="${n}" data-k="${k}" aria-label="Remove this">&times;</button></div>`).join("");
     const left = DOES.filter(([id]) => "FEM".includes(id) || !rule.does.some((d) => d.kind === id));
@@ -467,9 +491,10 @@ function ruleCard(rule, n) {
         <label class="check8"><input type="checkbox" data-trap8="${n}"${rule.trap ? " checked" : ""}> A trap: the room is solved without it</label></div>`;
 }
 document.addEventListener("change", (e) => {
-    if (e.target.dataset && (e.target.dataset.trap8 || e.target.dataset.camera8) && W.page === "draw" && R.room) {
+    if (e.target.dataset && (e.target.dataset.trap8 || e.target.dataset.sings8 || e.target.dataset.camera8) && W.page === "draw" && R.room) {
         const before = snapshot();
         if (e.target.dataset.camera8) R.room.camera = e.target.checked;
+        else if (e.target.dataset.sings8) R.room.rules[+e.target.dataset.sings8].sings = e.target.checked;
         else R.room.rules[+e.target.dataset.trap8].trap = e.target.checked;
         roomChanged(before);
         return draw();
@@ -517,7 +542,7 @@ function pickSquare(x, y) {
         if (when && !"GVQJCF".includes(rule.when) && PAINTS[rule.when].includes(r.cells[cell]) && !r.rules.some((other) => other.cells.includes(cell))) r.cells[cell] = FLOOR;
         return;
     }
-    if (when && "SAF".includes(rule.when)) { for (const old of part.cells) if (r.cells[old] === PAINTS[rule.when][0]) r.cells[old] = FLOOR; part.cells = []; }
+    if (when && "SAFR".includes(rule.when)) { for (const old of part.cells) if (r.cells[old] === PAINTS[rule.when][0] && !r.rules.some((other) => other !== rule && other.cells.includes(old))) r.cells[old] = FLOOR; part.cells = []; }
     if (part.kind === "Y" && ![0x01, 0x06].includes(r.cells[cell])) r.cells[cell] = PIT;
     const most = when ? R.kit.many[rule.when] || R.kit.cells : R.kit.cells * 2;
     if (part.cells.length >= most) { W.refused = `That's the most squares: ${most}`; return; }
@@ -763,6 +788,14 @@ function roomTap(d) {
     if (d.grow8) { R.grow = d.grow8 === "1"; R.pick = null; return true; }
     if (d.more9) { const [x, y] = d.more9.split(",").map(Number); addScreen(x, y); roomChanged(before); return true; }
     if (d.less9) { if (canLose(r, R.at)) loseScreen(R.at); R.pick = null; roomChanged(before); return true; }
+    if (d.note8) {
+        const [n, id] = d.note8.split(","), rule = r.rules[+n];
+        if (id === "play") { hear(rule.notes); return true; }
+        if (id === "back") rule.notes = rule.notes.slice(0, -1);
+        else if ((rule.notes || "").length < 8) { rule.notes = (rule.notes || "") + id; hear(id); } else W.refused = "That's the most notes: 8";
+        roomChanged(before);
+        return true;
+    }
     if (d.ball8) { R.at = on(+d.ball8) + isHole({ball: +d.ball8}); R.pick = R.pick && R.pick[1] === +d.ball8 && R.pick[0] === "ball" ? null : ["ball", +d.ball8]; return true; }
     if (d.pick8) { const [n, part] = d.pick8.split(","), now = [+n, part === "when" ? part : +part]; R.pick = R.pick && R.pick.join() === now.join() ? null : now; return true; }
     if (d.rule8) {

@@ -1607,16 +1607,20 @@ def starSize(frame):
 def addStar(rom, bank):
     # 6 pictures ("+" and "x", 3 sizes), left halves only: the right half is flipped. STAR_TILES: the tile for each of the 120 frames.
     # STAR_COLORS: white, light yellow, gold
+    from patches import roomrules
     data = bytearray()
+    left_out = (True, 3) if roomrules.wanted() else None  # (the last place is the crystal's then: puzzleart.py CRYSTAL_TILE. The next size shows instead)
     for diagonal in (False, True):
         for r in (3, 4, 5):
             grid = starFrame(r, diagonal)
             rows = ["".join(grid[y][1:9]) for y in range(1, 17)]  # (the middle: column 7, row 7)
-            data += _tileData(rows, " 123")
+            if (diagonal, r) != left_out:
+                data += _tileData(rows, " 123")
     _putTiles(rom, STAR_TILE, data)
     for frame in range(120):
         shape = (frame // 12) % 2
-        bank[STAR_TILES - 0x4000 + frame] = STAR_TILE + 2 * (shape * 3 + starSize(frame) - 3)
+        picture = shape * 3 + starSize(frame) - 3
+        bank[STAR_TILES - 0x4000 + frame] = STAR_TILE + 2 * (max(3, picture - 1) if left_out and shape else picture)
     colors = [(31, 31, 31), (31, 31, 31), (31, 30, 17), (31, 27, 11)]
     for n, (r, g, b) in enumerate(colors):
         v = r | g << 5 | b << 10

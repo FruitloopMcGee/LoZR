@@ -18,7 +18,8 @@ SOLID_IN, SOLID_OUT = 0xA6, 0x05                # objects that nobody gets throu
 TIME, SHAKES = 0x78, 0x18                       # so long an enemy is ice: 8 seconds (every fourth frame). It shakes when so much is left
 ICONS = 0x7F84                                  # bank 20: free up to patches/mapbar.py COMPASS_STUB
 ICON_COLORS = {"somaria": 2, "icerod": 1}         # palettes of the inventory
-STUBS, STUBS_END = 0x7CA1, 0x7D00               # bank 2: free (then comes patches/controls.py)
+HAS_STUB, HAS_END = 0x7E26, 0x7E40              # bank 2: free, between patches/eggpath.py's stub and patches/ownrooms.py's
+SWIM_STUB, SWIM_END = 0x7CC4, 0x7CEC            # bank 2: free, between patches/wallets.py's and patches/music.py's
 WATER = 0x692B, 0x7713                          # bank 2: does he have the Flippers? (jumping in, walking in)
 SWIM = 0x4F6D                                   # bank 2: in LinkMotionSwimmingHandler, what B does
 
@@ -1624,7 +1625,8 @@ def setConstants(settings):
     assembler.const("RAFT_ITEM", 1 if settings.raft else 0)
     assembler.const("OWN_RULES", 1 if roomrules.wanted() else 0)
     assembler.const("ROOM_SWITCHES", 1 if settings.somaria and roomrules.wanted() else 0)
-    assembler.const("ROM_PICTURES", 1 if wanted(settings) or pieces else 0)
+    assembler.const("ROM_PICTURES", 1)  # (patches/roomsongs.py: in every seed)
+    assembler.const("ROM_TILES", 1 if wanted(settings) or pieces else 0)
     assembler.const("ROOM_PIECES_BANK", roompieces.BANK)
     sprites = pieceart.pool().sprites
     for name in ("somaria", "icerod", "raft"):
@@ -1720,14 +1722,11 @@ def finish(rom, settings):
     assert bank[PHYSICS - 0x4000 + SOLID_OUT] and bank[PHYSICS - 0x4000 + 0x100 + SOLID_IN]
 
 
-def _farcall(entry):
-    """asm in bank 2: what is at $4000 + entry in our bank. Somebody can be on the way back from such a call already"""
-    return "ld a, [$DE04]\npush af\nld hl, $DE01\nld a, $%02X\nld [hl+], a\nld a, $40\nld [hl+], a\nld a, $%02X\nld [hl+], a\nld [hl], $02\ncall $0BD7\npop af\nld [$DE04], a\n" % (BANK, entry)
-
-
 def _addRaft(rom, _stub):
+    from patches import controls
+    controls.addFarCall37(rom)
     # Water carries him, too, if he has the raft (outside). nz: it does
-    has = STUBS
+    has = HAS_STUB
     code = """
         ld   a, [$DB3E]
         and  a
@@ -1742,19 +1741,16 @@ def _addRaft(rom, _stub):
         xor  a
         ret
     """ % (1 << RAFT_BIT)
+    assert has + len(bytes.fromhex(ASM(code, has).decode())) <= HAS_END
     _stub(rom, 0x02, has, code)
     for at in WATER:
         rom.patch(0x02, at - 0x4000, ASM("ld a, [$DB3E]\nand a"), ASM("call $%04X\nnop" % has))
     # He swims: with the raft it is steered (Raft), and he stands on it
-    swim = has + len(bytes.fromhex(ASM(code, has).decode()))
+    swim = SWIM_STUB
     code = """
-        ld   a, [$DBA5]
-        and  a
-        jr   nz, swims
-        ld   a, [$DB6D]
-        and  $%02X
+        call $%04X                  ; (the last half of that: outside, with the raft)
         jr   z, swims
-        %s
+        call far
         ld   a, [$%04X]             ; N_RIDE
         dec  a
         jr   nz, swims
@@ -1764,7 +1760,13 @@ def _addRaft(rom, _stub):
         ldh  a, [$FFCC]
         and  $20
         ret
-    """ % (1 << RAFT_BIT, _farcall(3), STATE)
-    assert swim + len(bytes.fromhex(ASM(code, swim).decode())) <= STUBS_END
+    far:
+        ld   a, $02
+        push af
+        ld   hl, $4003
+        ld   a, $%02X
+        jp   $3FF5                  ; (patches/controls.py)
+    """ % (has + 5, STATE, BANK)
+    assert swim + len(bytes.fromhex(ASM(code, swim).decode())) <= SWIM_END
     _stub(rom, 0x02, swim, code)
     rom.patch(0x02, SWIM - 0x4000, "F0CCE6202813", ASM("call $%04X\ndb $28, $14\nnop" % swim))

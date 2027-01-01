@@ -122,7 +122,7 @@ def morePuzzles(r, tiles, free, rules):
     free, take = r.sample(free, len(free)), lambda: free.pop()
     if len(free) < 14:
         return rules
-    kind, more = r.choice("CMFEE----"), ""
+    kind, more = r.choice("CMFEER----"), ""
     if kind == "C":
         cells = [take() for _ in range(r.randint(2, 4))]
         for cell in cells:
@@ -139,6 +139,10 @@ def morePuzzles(r, tiles, free, rules):
             for part in roomdraw.PICTURE:
                 tiles[take()] = part
             more = "F%02d" % corner
+    elif kind == "R":
+        cell = take()
+        tiles[cell] = roomdraw.SONG
+        more = "R%02d*%s%s" % (cell, "".join(r.choice("UDLRB") for _ in range(r.randint(3, 8))), r.choice(("", "?")))
     elif kind == "E":
         for _ in range(r.randint(2, 4)):
             tiles[take()] = roomdraw.PUSH_BLOCK
