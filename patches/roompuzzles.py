@@ -32,6 +32,7 @@ V_TO        := V_AX + 48
 V_DROPS     := V_AX + 49        ; blocks that fell to another floor: how many bytes, then for each its screen, cell and object
 V_FALL      := V_AX + 74        ; how long the block at V_X, V_Y still falls
 V_MANY      := V_AX + 75        ; how many crystals are here
+V_CAME      := V_AX + 76        ; 1: Link just came in
 DROPS_MOST  := 24
 GRID        := $%(grid)02X
 SOLID_LIST  := $%(solid)02X      ; (high byte) how solid each object is
@@ -762,6 +763,8 @@ Lights:
 
 ; ---- The thief with the key. On its grid Link goes one square at a time. For each square that he goes, there or beside it, the thief goes one, too: to where he is farther away. In a dead end it is caught
 LoadThief:
+    ld   a, $01
+    ld   [V_CAME], a
     xor  a
     ld   [V_FALL], a
     ld   [V_MANY], a
@@ -1073,6 +1076,52 @@ Lands:
     dec  b
     dec  b
     jr   nz, .one
+    ret
+
+; He fell onto a block: he comes down beside it, where there is space. With none around the block breaks
+Beside:
+    ld   hl, V_CAME
+    ld   a, [hl]
+    and  a
+    ret  z
+    ld   [hl], $00
+    call Here
+    ld   e, a
+    call There
+    ret  nc
+    cp   PUSH_BLOCK
+    jr   z, .block
+    cp   ICE_BLOCK
+    ret  nz
+.block:
+    ld   b, $04                 ; down, up, left, right
+.way:
+    push de
+    ld   a, b
+    dec  a
+    call Next
+    push bc
+    call Open
+    pop  bc
+    jr   c, .found
+    pop  de
+    dec  b
+    jr   nz, .way
+    push de
+    call Poof
+    pop  de
+    ld   a, FLOOR
+    jp   Put
+.found:
+    ld   a, e
+    pop  de
+    call Place
+    ld   a, b
+    ldh  [$FF98], a             ; hLinkPositionX, hLinkFinalPositionX, and Y
+    ldh  [$FF9F], a
+    ld   a, c
+    ldh  [$FF99], a
+    ldh  [$FFA0], a
     ret
 
 ; V_KIND falls into the hole at e

@@ -271,6 +271,13 @@ class Drawing:
         except ValueError:
             return None
 
+    def comesDown(self, tiles, cell):
+        """Where Link lands who falls to this cell: beside it, if a block is there (patches/roompuzzles.py Beside). None: he can't"""
+        if cell is not None and tiles[cell] in (PUSH_BLOCK, ICE_BLOCK):
+            beside = (self.near(cell, step) for step in (self.wide, -self.wide, -1, 1))
+            cell = next((there for there in beside if there is not None and self.screen[there] == self.screen[cell] and tiles[there] in (*FREE, PRESSED, *BEAMS, *WARPS)), None)
+        return cell if cell is not None and tiles[cell] in WALK else None
+
     def _setBoard(self):
         """The squares of all screens as one board"""
         if len(set(self.screens)) < len(self.screens) or len(self.screens) > MOST_SCREENS:
@@ -741,8 +748,9 @@ class Drawing:
             elif tiles[cell] in WARPS:
                 stands |= self.bits[cell]
         for cell in range(len(tiles)) if HOLE in tiles else ():  # (he falls)
-            if tiles[cell] == HOLE and self.below(cell) is not None and tiles[self.below(cell)] in WALK:
-                warps.append((self.maskOf(there for there in self.around(cell) if not every or not arrows[cell - there] & self.bits[there]), self.bits[self.below(cell)]))
+            end = self.comesDown(tiles, self.below(cell)) if tiles[cell] == HOLE else None
+            if end is not None:
+                warps.append((self.maskOf(there for there in self.around(cell) if not every or not arrows[cell - there] & self.bits[there]), self.bits[end]))
         # Ice: he only stops where something is in his way, or behind it. {where he gets to: from where}
         slides, icy = {}, self.maskOf(ice)
         if ice:

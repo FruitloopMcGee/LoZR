@@ -132,6 +132,7 @@ N_HIT       := $%(hit)04X       ; a shot of its block hit this cell (+ 1), 0: no
     jp   LeavePuzzles           ; +15: as he leaves a screen of a big room
 
 Frame:
+    call Beside
     call Arrows
     call Guard
     call Cart
