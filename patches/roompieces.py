@@ -2878,6 +2878,36 @@ def _addWarps(rom):
         inc  de
         dec  b
         jr   nz, part
+        ld   a, [$D475]             ; he falls: to where the hole at $D404, $D405 (wWarp0DestinationX, Y) leads
+        and  a
+        ret  z
+        ld   a, [$D404]
+        swap a
+        and  $0F
+        ld   b, a
+        ld   a, [$D405]
+        sub  $08
+        and  $F0
+        or   b
+        ld   b, a
+    hole:
+        ld   a, [hl+]
+        cp   $FF
+        ret  z
+        cp   b
+        ld   a, [hl+]
+        jr   nz, hole
+        ld   b, a
+        swap a
+        and  $F0
+        add  a, $08
+        ldh  [$FF98], a             ; hLinkPositionX, hLinkFinalPositionX, and Y
+        ldh  [$FF9F], a
+        ld   a, b
+        and  $F0
+        add  a, $10
+        ldh  [$FF99], a
+        ldh  [$FFA0], a
         ret
     """ % (ownrooms_.HRAM + 1, WARP_LISTS, MORE + 48, MORE + roompuzzles.MORE + 9, MORE + roompuzzles.MORE + 19), 0x4000))
     bank[:len(code)] = code
@@ -2886,8 +2916,9 @@ def _addWarps(rom):
         data = b"".join(_warp(part, cell) for cell in part.drawing.warps if part.has(cell)) if part else b""
         picture = [cell for rule in part.drawing.rules if rule.when == "F" for cell in rule.cells if part.has(cell)] if part else []
         order = [cell for rule in part.drawing.rules if rule.when == "C" for cell in rule.cells if part.has(cell)] if part else []
-        if data or order or picture:
-            data += b"\xFF" + bytes(cellOf(part.local(cell)) for cell in order) + b"\xFF" + (bytes(cellOf(part.local(cell)) for cell in picture) or b"\xFF" * 4)
+        lands = [(hole, spot) for hole, spot in part.drawing.lands.items() if part.has(spot)] if part else []
+        if data or order or picture or lands:
+            data += b"\xFF" + bytes(cellOf(part.local(cell)) for cell in order) + b"\xFF" + (bytes(cellOf(part.local(cell)) for cell in picture) or b"\xFF" * 4) + bytes(cell for hole, spot in lands for cell in (part.drawing.number(hole) % 100 // 10 * 16 + part.drawing.number(hole) % 10, cellOf(part.local(spot)))) + b"\xFF"
             if data not in lists:
                 assert at + len(data) <= WARP_LISTS_TO, "too many warp tiles"
                 bank[at - 0x4000:at - 0x4000 + len(data)] = data

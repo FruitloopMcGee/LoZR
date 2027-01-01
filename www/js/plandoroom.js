@@ -39,7 +39,7 @@ const TOOL_HINTS = {"03": "Walls get their corners by themselves.", "21": "Link 
     "50": "It mirrors Link: he steps left, it steps right. It strikes when he does, and with the other button it shoots an arrow. One a room, and only in a room of one screen.",
     "72": "Each hit on a crystal ball (Light, rails) sends all of its screen up or down. Tap it again for the other color, and up or down.", "C7": "Four parts that Link pushes. For the rule: the picture is whole.",
     "8D": "Draw a line. Fire from magic powder or the Magic Rod runs along it, lights torches and sets off kegs.", "8B": "Fire sets it off. It breaks the cracked blocks beside it.",
-    "59": "It keeps away from Link and is faster, but can't see him behind blocks. Shut it in with blocks: with 4 squares or less it gives up. For the rule: the thief is caught. Only in a room of one screen.", "DA": "For big rooms: Link and blocks fall to the same place on the next screen.",
+    "59": "It keeps away from Link and is faster, but can't see him behind blocks. Shut it in with blocks: with 4 squares or less it gives up. For the rule: the thief is caught. Only in a room of one screen.", "DA": "For big rooms: Link and blocks fall to the next screen. Pick below where Link comes down.",
     "70": "Stepping on it shows how many pits are around it. Without any, those beside it open, too.", "71": "Looks like a covered tile, but Link falls. Marked here only.",
     "93": "Link can only leave it the way it points. Tap it again to turn it.", "62": "For the rule: switches in a secret order. Tap it again for another symbol.",
     "80": "Shows a symbol, for instance the order of a combination in another room. Tap it again for another one.", "6A": "Two with the same symbol each time. They turn over as Link steps on them. For the rule: all pairs are found.",
@@ -114,6 +114,9 @@ function rulesText(rules) {
 }
 // Each crystal ball, with what it turns
 const ballsOf = (r) => allCells(r).filter((cell) => r.cells[cell] === BALL).map((ball) => ({ball: ball, cells: ((r.balls.find((b) => b.ball === ball) || {}).cells || []).filter((cell) => TURNS.has(r.cells[cell]) && on(cell) === on(ball))}));
+// Each hole, with where on the next screen Link comes down (none: right below)
+const holesOf = (r) => allCells(r).filter((cell) => r.cells[cell] === HOLE && r.screens[on(cell) + 1]).map((hole) => ({ball: hole, cells: ((r.balls.find((b) => b.ball === hole) || {}).cells || []).filter((cell) => on(cell) === on(hole) + 1 && !isEdge(r, cell) && r.cells[cell] !== WALL).slice(0, 1)}));
+const isHole = (b) => R.room.cells[b.ball] === HOLE;
 const cleanText = (text) => (text || "").replace(/[\u2018\u2019]/g, "'").replace(/[^A-Za-z0-9 .,!?'-]/g, "").replace(/ +/g, " ").trim().slice(0, 80);
 const textsOf = (rules) => rules.flatMap((rule) => rule.does.filter((d) => d.kind === "M").map((d) => cleanText(d.text)).filter((text) => text));
 function rulesFrom(text, texts) {
@@ -134,7 +137,7 @@ function codeOf(r) {
     return [r.look, event, exits.map((key) => key + r.exits[key].at + (r.exits[key].only ? "!" : "")).join(), allCells(r).map((cell) => hex(tiles[cell])).join(""),
         r.enemies.map(([id, cell]) => `${id}.${cell}`).join(), r.name.trim() || "ROOM", own ? rulesText(r.rules) : "", own ? textsOf(r.rules).join("|") : "",
         r.screens.length > 1 ? r.screens.map((s) => `${s.x - left}${s.y - top}`).join(".") + (r.camera ? "C" : "") : "",
-        ballsOf(r).filter((b) => b.cells.length).map((b) => `${squares([b.ball])}:${squares(b.cells)}`).join()].join("/").replace(/\/{1,4}$/, "");
+        [...ballsOf(r), ...holesOf(r)].filter((b) => b.cells.length).map((b) => `${squares([b.ball])}:${squares(b.cells)}`).join()].join("/").replace(/\/{1,4}$/, "");
 }
 function roomFrom(code, raw) {
     const p = code.trim().split("/").map((part, n) => n !== 7 ? part.toUpperCase() : part);
@@ -250,7 +253,7 @@ function drawBoard() {  // (after each draw: js/plando.js)
         g.strokeRect(xOf(cell) * 16 + 2.5, yOf(cell) * 16 + 2.5, 11, 11);
         g.setLineDash([]);
     });
-    if (R.room.balls.length > 1) R.room.balls.forEach((b, n) => {  // (which is which)
+    for (const some of [R.room.balls.filter((b) => !isHole(b)), R.room.balls.filter(isHole)]) if (some.length > 1) some.forEach((b, n) => {  // (which is which)
         if (on(b.ball) !== R.at) return;
         g.font = "bold 8px sans-serif"; g.lineWidth = 2; g.strokeStyle = "#000"; g.fillStyle = "#fff";
         g.strokeText(n + 1, xOf(b.ball) * 16 + 6, yOf(b.ball) * 16 + 11); g.fillText(n + 1, xOf(b.ball) * 16 + 6, yOf(b.ball) * 16 + 11);
@@ -295,7 +298,9 @@ function drawPage() {
     html += `<div class="grid toolgrid">` + (R.group === "enemies" ? R.kit.enemies.filter((e) => e.id !== HANDLE).map((e) => toolButton(e.id, e.name, "e")).join("") : TOOLS[R.group].filter(([id]) => usable(id)).map(([id, name]) => toolButton(id, name, "")).join("")) + "</div>";
     html += `<p class="hint">${R.group === "enemies" ? "Tap a square to put one there, or to take it off. Dim ones can't be with those in the room. Anti-Fairies, Sparks, Spike Traps and Beamos don't have to be beaten. The Floor filler is for your own rules." :
         (TOOL_HINTS[R.tool] ? TOOL_HINTS[R.tool] + " " : "") + "Tap the outer wall for an exit: open, only a way in, none."}</p>`;
-    if (r.balls.length) html += `<div class="rule8">${r.balls.map(ballCard).join("")}<p class="hint8">Each hit turns them all once. Let two balls share a curve, and it gets tricky.</p></div>`;
+    const balls = r.balls.filter((b) => !isHole(b)), holes = r.balls.filter(isHole);
+    if (holes.length) html += `<div class="rule8">${holes.map(holeCard).join("")}<p class="hint8">Tap it to pick another square. Blocks always fall straight down.</p></div>`;
+    if (balls.length) html += `<div class="rule8">${balls.map(ballCard).join("")}<p class="hint8">Each hit turns them all once. Let two balls share a curve, and it gets tricky.</p></div>`;
     html += `<p class="here">What happens here</p><div class="switch"><button data-own8="0" class="${r.trigger === "R" ? "" : "on"}">Simple</button><button data-own8="1" class="${r.trigger === "R" ? "on" : ""}">My own rules</button></div>`;
     if (r.trigger === "R") html += r.rules.map(ruleCard).join("") + (r.rules.length < R.kit.rules ? `<div class="mix"><button data-rule8="new">Add a rule</button></div>` : "") +
         `<p class="hint">Blocks can be pushed as often as you like here. If Link leaves before all rules are done, the room starts over. Add a Reset lever (Walls) so he can do that inside, too.</p>`;
@@ -373,9 +378,14 @@ function dropLost() { const r = R.room; for (const rule of r.rules) for (const p
 // ---- Rules
 const partOf = ([n, part]) => { if (n === "ball") return R.room.balls.find((b) => b.ball === part); const rule = R.room && R.room.rules[n]; return rule && (part === "when" ? rule : rule.does[part]); };
 function pickText() {
-    if (R.pick[0] === "ball") return "Tap the curves and mirrors that it turns";
+    if (R.pick[0] === "ball") return isHole({ball: R.pick[1]}) ? "Tap where Link comes down" : "Tap the curves and mirrors that it turns";
     const [n, part] = R.pick, rule = R.room.rules[n];
     return part !== "when" ? (rule.does[part].kind === "Y" ? "Tap the way it goes, square by square" : "Tap the squares") : {B: "Tap where blocks have to go", U: "Tap where the buttons are", O: "Tap the buttons in their order", T: "Tap where the torches are", L: "Tap where the sun stones are", G: "Tap pots, cracked blocks, crystals or covered tiles", S: "Tap where the statue is", H: "Tap where the buttons are", P: "Tap the pads in their order", W: "Tap all the tiles", I: "Tap all the lamps", V: "Tap the pits to fill", Q: "Tap the squares with symbols", X: "Tap where the switches are", N: "Tap the upper wall where the handles are", J: "Tap where the gems are", A: "Tap where the stone is", C: "Tap the switches in their order", F: "Tap where the picture goes: its upper left square"}[rule.when];
+}
+// Where each hole leads
+function holeCard(b, n, all) {
+    const chosen = R.pick && R.pick[0] === "ball" && R.pick[1] === b.ball;
+    return `<div class="line8"><span>Hole${all.length > 1 ? " " + (n + 1) : ""} (screen ${on(b.ball) + 1}): Link lands</span><button data-ball8="${b.ball}" class="${chosen ? "on" : ""}">${b.cells.length ? "On your square" : "Right below"}</button></div>`;
 }
 // What each crystal ball turns
 function ballCard(b, n) {
@@ -424,6 +434,12 @@ document.addEventListener("change", (e) => {
 function pickSquare(x, y) {
     if (R.pick[0] === "ball") {
         const cell = R.at * 100 + x + y * WIDE, cells = partOf(R.pick).cells, n = cells.indexOf(cell);
+        if (isHole({ball: R.pick[1]})) {  // (the same again: right below)
+            if (on(cell) !== on(R.pick[1]) + 1) W.refused = `That has to be on screen ${on(R.pick[1]) + 2}`;
+            else if (isEdge(R.room, cell) || R.room.cells[cell] === WALL) W.refused = "Not on a wall";
+            else cells.splice(0, 1, ...(n >= 0 || cell === R.pick[1] + 100 ? [] : [cell]));
+            return;
+        }
         if (n >= 0) { cells.splice(n, 1); return; }
         if (CURVES[R.room.cells[cell]]) R.room.cells[cell] = CURVES[R.room.cells[cell]];
         if (!TURNS.has(R.room.cells[cell])) W.refused = "It turns curves of rails and turning mirrors";
@@ -489,7 +505,7 @@ function roomState() {
 function openRoom(r, back) { R.room = r; R.pick = null; R.back = back; R.check = null; R.history = []; R.askedOf = ""; R.at = 0; R.grow = false; W.page = "draw"; window.scrollTo(0, 0); askRoom(); }
 function roomChanged(before) {
     if (before) { R.history.push(before); if (R.history.length > 100) R.history.shift(); }
-    if (R.room) R.room.balls = ballsOf(R.room);
+    if (R.room) R.room.balls = [...ballsOf(R.room), ...holesOf(R.room)];
     keepRoom();
     askRoom();
 }
@@ -668,7 +684,7 @@ function roomTap(d) {
     if (d.grow8) { R.grow = d.grow8 === "1"; R.pick = null; return true; }
     if (d.more9) { const [x, y] = d.more9.split(",").map(Number); addScreen(x, y); roomChanged(before); return true; }
     if (d.less9) { if (canLose(r, R.at)) loseScreen(R.at); R.pick = null; roomChanged(before); return true; }
-    if (d.ball8) { R.at = on(+d.ball8); R.pick = R.pick && R.pick[1] === +d.ball8 && R.pick[0] === "ball" ? null : ["ball", +d.ball8]; return true; }
+    if (d.ball8) { R.at = on(+d.ball8) + isHole({ball: +d.ball8}); R.pick = R.pick && R.pick[1] === +d.ball8 && R.pick[0] === "ball" ? null : ["ball", +d.ball8]; return true; }
     if (d.pick8) { const [n, part] = d.pick8.split(","), now = [+n, part === "when" ? part : +part]; R.pick = R.pick && R.pick.join() === now.join() ? null : now; return true; }
     if (d.rule8) {
         R.pick = null;

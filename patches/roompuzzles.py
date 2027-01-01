@@ -32,7 +32,7 @@ V_HOPTO     := V_AX + 48
 V_DROPS     := V_AX + 49        ; blocks that fell to another floor: how many bytes, then for each its screen, cell and object
 V_FALL      := V_AX + 74        ; how long the block at V_X, V_Y still falls
 V_MANY      := V_AX + 75        ; how many crystals are here
-V_CAME      := V_AX + 76        ; 1: Link just came in
+V_CAME      := V_AX + 76        ; 1: Link just came in, 2: he fell
 DROPS_MOST  := 24
 V_PHASE     := $B930            ; what the thief thinks about now: 0: nothing yet, 1: how far Link has to everywhere, 2, 3: where it can go, 4: the way there
 V_QIN       := $B931            ; its queue: where the next one goes, where the next one is
@@ -787,7 +787,12 @@ Lights:
 ; ---- The thief with the key. It stays away from Link: as he has 4 squares or less to go to it, it runs, faster than he does, to where he has the longest way, if it
 ; gets past him. Else it rests, and goes to another corner now and then. Where blocks leave it only 4 squares it gives up
 LoadThief:
+    ld   a, [$D475]             ; (not 0: he falls there from above)
+    and  a
     ld   a, $01
+    jr   z, .walked
+    inc  a
+.walked:
     ld   [V_CAME], a
     xor  a
     ld   [V_FALL], a
@@ -1505,6 +1510,73 @@ Lands:
     jr   nz, .one
     ret
 
+; e: floor -> carry: from there he gets to a door, or to the next screen, if he pushes what can be pushed. Not if it is one square only. Or there are 12
+; squares or more (an exit that leads nowhere is a wall in the game). Keeps e
+WayOut:
+    push de
+    ld   hl, FAR + $10
+    call Think.clear
+    xor  a
+    ld   [V_QIN], a
+    ld   [V_QOUT], a
+    call Think.far
+    ld   [hl], $00
+    call Think.push
+    ld   d, $00                 ; how many squares he gets to
+.cell:
+    call Think.pop
+    jr   z, .none
+    ld   b, $04
+.way:
+    push de
+    ld   a, b
+    dec  a
+    call Next
+    call There
+    jr   nc, .closed
+    cp   $03
+    jr   z, .closed
+    sub  $21                    ; (walls)
+    cp   $0C
+    jr   c, .closed
+    call Inside
+    jr   nc, .out
+    call Flags
+    rra
+    jr   c, .open
+    ld   a, d
+    and  a
+    jr   z, .closed
+    call There
+    cp   PUSH_BLOCK
+    jr   z, .open
+    cp   ICE_BLOCK
+    jr   nz, .closed
+.open:
+    call Think.far
+    ld   a, [hl]
+    inc  a
+    jr   nz, .closed
+    ld   [hl], a
+    call Think.push
+.closed:
+    pop  de
+    dec  b
+    jr   nz, .way
+    inc  d
+    jr   .cell
+.out:
+    pop  de
+    pop  de
+    scf
+    ret
+.none:
+    ld   a, d
+    pop  de
+    cp   $0C
+    ccf
+    ret
+
 ; ---- Who falls onto a block, or between blocks with no floor around, is on top of them: he walks over them until there is floor, and hops down
 Top:
     ld   a, [V_CAME]
@@ -1515,28 +1587,11 @@ Top:
     call Flags
     bit  2, a
     jr   nz, .lands
-    ldh  a, [$FFA2]             ; hLinkPositionZ: did he fall?
-    and  a
-    jr   z, .not
-    ld   bc, $0400              ; floor: is there nothing but blocks around it?
-.around:
-    push de
-    ld   a, b
-    dec  a
-    call Next
-    call Flags
-    pop  de
-    bit  0, a
+    ld   a, [V_CAME]            ; did he fall?
+    cp   $02
     jr   nz, .not
-    bit  2, a
-    jr   z, .wall
-    inc  c
-.wall:
-    dec  b
-    jr   nz, .around
-    ld   a, c
-    and  a
-    jr   nz, .lands
+    call WayOut                 ; floor: can he get away from there?
+    jr   nc, .lands
 .not:
     xor  a
     ld   [V_CAME], a
@@ -1633,15 +1688,44 @@ Top:
     bit  2, a
     jr   nz, .same
     rra
+    jr   nc, .no
+    push bc
+    push de
+    call WayOut
+    pop  de
+    pop  bc
+    jr   nc, .same              ; (he walks over that, too)
     pop  hl
-    ret  nc
     ld   a, e
     ld   [V_HOPTO], a
     ld   a, $01
     ld   [V_HOP], a
     ret
-.same:
+.no:
     pop  de
+    ret
+.same:                          ; he gets as near to a wall as on the floor
+    pop  de
+    push de
+    ld   hl, .nearest
+    ld   a, c
+    add  a, a
+    add  a, l
+    ld   l, a
+    jr   nc, .here
+    inc  h
+.here:
+    ld   a, [hl+]
+    add  a, d
+    ld   d, a
+    ld   a, [hl]
+    add  a, e
+    ld   e, a
+    call CellOf
+    call Flags
+    pop  de
+    and  $05
+    ret  z
 .at:
     ld   a, d
     ldh  [$FF98], a
@@ -1650,6 +1734,8 @@ Top:
     ldh  [$FF99], a
     ldh  [$FFA0], a
     ret
+.nearest:
+    db   $03, $00, $FC, $00, $00, $FE, $00, $07
 .middle:                        ; a: a cell
     call Place
     ld   d, b

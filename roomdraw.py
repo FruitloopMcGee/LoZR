@@ -9,7 +9,7 @@ TILES   the 80 objects, 2 digits each: rows of 10. The outer ones are walls. Exi
 ENEMIES a number of the game's (ENEMIES) and its cell, 0-79
 SCREENS a big room: where each of its screens is (x and y, a digit each: 00.10.11), C at the end: with the free camera. Then TILES has those of each screen,
         one after the other, a cell of the second screen has 100 more, of the third 200..., and its exits have the screen in front: 1N4
-BALLS   each crystal ball, and what turns as the sword hits it: 34:45.46,61:46.52
+BALLS   each crystal ball, and what turns as the sword hits it: 34:45.46,61:46.52. Or a hole, and where on the next screen Link comes down (else right below): 25:134
 
 Here a big room is one board (Drawing.wide squares across): a cell is x + y * wide. Drawing.cell and Drawing.number turn the text's numbers into these and back.
 
@@ -102,6 +102,7 @@ FREE = (FLOOR, FLOOR_2, MARK, BUTTON, 0xFC, 0xFD, 0xFE)  # a block can go there 
 THIEF_GOES = (*FREE, PRESSED, THIEF)               # where the thief goes
 TOPS = (BLOCK, PUSH_BLOCK, ICE_BLOCK, CRACKED_BLOCK)  # what Link is on top of, if he falls there from above
 GAPS = {*PITS, LAVA, SPIKES, HIDDEN_PIT, FIELD_PIT, HOLE, *RAILS}      # (spikes can be walked on, but not for free)
+_CLOSED = {*GAPS, *WALLS, OUTSIDE, BLOCK, PUSH_BLOCK, ICE_BLOCK, CRACKED_BLOCK, POT, CRYSTAL, STATUE, UNLIT, LIT, CHEST, LEVER, DEEP, SWITCH, BALL, STONE, KEG, CART, TWIN, SUN, *SYMBOLS, *LIGHTS, *MIRRORS, *DICE, *PICTURE, *COLORED[::2]}  # for certain no floor
 TILES = {OUTSIDE, *WALLS, *WALK, *GAPS, DEEP, POT, BLOCK, PUSH_BLOCK, CRACKED_BLOCK, CRYSTAL, STATUE, UNLIT, LIT, CHEST, LEVER, *LATER} - {STEPPED, RAFT}
 RULE_TILES = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, PITS[1], DEEP, LAVA, SPIKES, BLOCK, PUSH_BLOCK, POT, ICE, *TRACKS.values()}  # what a rule can put somewhere
 # Some tiles share a place in the video memory: a room can have those of one group. {group: its animated tiles}
@@ -233,6 +234,7 @@ class Drawing:
             raise Problem("This is not a room")
         try:
             self.balls = {self.cell(int(ball)): [self.cell(int(cell)) for cell in cells.split(".")] for ball, cells in (entry.split(":") for entry in parts[9].split(",") if entry)}
+            self.lands = {hole: self.balls.pop(hole)[0] for hole in list(self.balls) if self.tiles[hole] == HOLE}  # {a hole: where Link comes down}
         except ValueError:
             raise Problem("This is not a room")
         for ball in [cell for cell, tile in enumerate(self.tiles) if tile == BALL]:  # (it turns all colored blocks there, too)
@@ -272,17 +274,47 @@ class Drawing:
         except ValueError:
             return None
 
+    def _beside(self, cell):
+        return [there for there in self.around(cell) if self.screen[there] == self.screen[cell]]
+
+    def _atEdge(self, cell):
+        number = self.number(cell) % 100
+        return number % 10 in (0, 9) or number // 10 in (0, 7)
+
+    def _wayOut(self, tiles, cell, sure):
+        """Does he get from this floor to a door or the next screen, if he pushes what can be pushed? (patches/roompuzzles.py WayOut. sure: only over what is floor
+        for certain. Else it says yes if in doubt)"""
+        goes = (lambda tile: tile in THIEF_GOES) if sure else lambda tile: tile not in _CLOSED
+        found = [cell]
+        for n, spot in enumerate(found):
+            for there in self._beside(spot):
+                if self._atEdge(there):
+                    if tiles[there] not in WALLS and tiles[there] != OUTSIDE or there in self.doors:
+                        return True
+                elif there not in found and (goes(tiles[there]) or n and tiles[there] in (PUSH_BLOCK, ICE_BLOCK)):
+                    found.append(there)
+        return not sure and len(found) >= 12
+
     def comesDown(self, tiles, cell):
-        """Where Link can get down who falls to this cell. On blocks, or between them, he walks over them until there is floor (patches/roompuzzles.py Top)"""
-        beside = lambda cell: [there for there in self.around(cell) if self.screen[there] == self.screen[cell]]
+        """Where Link can get down who falls to this cell. On blocks, or where blocks shut him in, he walks over them until there is a way out (patches/roompuzzles.py Top)"""
         if cell is None or tiles[cell] not in WALK and tiles[cell] not in TOPS:
             return []
-        if tiles[cell] in WALK and not all(there in self.border or tiles[there] in TOPS for there in beside(cell)):
+        if tiles[cell] in WALK and self._wayOut(tiles, cell, False):
             return [cell]
-        found = [cell]
-        for block in found:
-            found += [there for there in beside(block) if tiles[there] in TOPS and there not in found and there not in self.border]
-        return sorted({there for block in found for there in beside(block) if tiles[there] in THIEF_GOES and there not in self.border} - {cell})
+        found, ends = [cell], set()
+        for spot in found:
+            for there in self._beside(spot):
+                if there in found or self._atEdge(there):
+                    continue
+                if tiles[there] in TOPS or tiles[there] in THIEF_GOES and not self._wayOut(tiles, there, False):
+                    found.append(there)
+                elif tiles[there] in THIEF_GOES and self._wayOut(tiles, there, True):
+                    ends.add(there)
+        return sorted(ends)
+
+    def landing(self, hole):
+        """Where Link comes down who falls here"""
+        return self.lands.get(hole, self.below(hole))
 
     def _setBoard(self):
         """The squares of all screens as one board"""
@@ -430,12 +462,16 @@ class Drawing:
             raise Problem("There are no holes to another floor with the free camera", holes)
         changed = {cell for rule in self.rules for _, cells in rule.changes() for cell in cells}
         wrong = [cell for cell in holes if self.below(cell) is None or self.tiles[self.below(cell)] not in (*FREE, FIELD) or self.below(cell) in changed]
+        wrong = [cell for cell in wrong if cell not in self.lands or self.below(cell) is None]  # (blocks do not get through there then)
         if wrong:
             raise Problem("A hole leads to the same place on the next screen: there has to be floor", wrong)
+        wrong = [spot for hole, spot in self.lands.items() if self.screen[spot] != self.screen[hole] + 1 or spot in self.border or self.tiles[spot] not in (*WALK, *TOPS) or spot in changed]
+        if wrong:
+            raise Problem("Link has to come down on floor, on the next screen", wrong)
         if holes and not any(rule.changes() for rule in self.rules):
             # (as if he could get everything out of his way)
             clear = tuple(FLOOR if tile in (PUSH_BLOCK, ICE_BLOCK, CRACKED_BLOCK, POT, CRYSTAL, *MIRRORS, *DICE, *PICTURE, *COLORED) else tile for tile in self.tiles)
-            shut = [cell for cell in holes if not (down := self.comesDown(self.tiles, self.below(cell))) or
+            shut = [cell for cell in holes if not (down := self.comesDown(self.tiles, self.landing(cell))) or
                     all(self.reach(clear, down, frozenset().union(*SETS)).isdisjoint(cells) for cells in self.openings.values())]
             if shut:
                 raise Problem("Who falls down this hole can't get out any more", shut)
@@ -757,7 +793,7 @@ class Drawing:
             elif tiles[cell] in WARPS:
                 stands |= self.bits[cell]
         for cell in range(len(tiles)) if HOLE in tiles else ():  # (he falls)
-            end = self.comesDown(tiles, self.below(cell)) if tiles[cell] == HOLE else ()
+            end = self.comesDown(tiles, self.landing(cell)) if tiles[cell] == HOLE else ()
             if end:
                 warps.append((self.maskOf(there for there in self.around(cell) if not every or not arrows[cell - there] & self.bits[there]), self.maskOf(end)))
         # Ice: he only stops where something is in his way, or behind it. {where he gets to: from where}
