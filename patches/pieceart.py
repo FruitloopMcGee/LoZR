@@ -45,9 +45,7 @@ STRIKE = {"down": ((0x12, 0, 0, ((-16, 0, 6, 0), (-8, 0, 8, 0))), (0x13, 0, 0, (
           "left": ((0x16, 0, 0, ((0, -16, 4, FLIP_Y),)), (0x17, 0, 0, ((-13, -13, 10, 0), (-5, -13, 12, 0))), (0x10, -3, 0, ((-19, 0, 6, 0), (-11, 0, 8, 0))))}
 STATUE_SLOTS = (0xF2, 0xF4, 0xF0, 0xFE)          # its two halves, the sword (nothing else has these while it strikes, but the shot of the Ice Rod)
 # {object: (what it looks like, the object with the same colors, how solid it is)}. These numbers are only free in rooms that players drew (patches/roomrules.py drawnLists)
-EXTRA = {roomdraw.ICE_BLOCK: ("ice", 0xA7, 0x01), **{number: ("warp", (0xAA, 0xA7, 0x0D)[n], 0x00) for n, number in enumerate(roomdraw.WARPS)}, roomdraw.TWIN: ("floor", roomdraw.FLOOR, 0x00),
-         **{number: ("half", (color, n), 0x00) for color, halves in roomdraw.WARP_HALVES.items() for n, number in enumerate(halves)}}
-
+EXTRA = {roomdraw.ICE_BLOCK: ("ice", 0xA7, 0x01), **{number: ("warp", (0xAA, 0xA7, 0x0D)[n], 0x00) for n, number in enumerate(roomdraw.WARPS)}, roomdraw.TWIN: ("floor", roomdraw.FLOOR, 0x00)}
 # Their own colors, with the LoZR core: 0-3 as tiles, 1-3 as sprites
 ICE_BLOCK_COLORS = (31, 31, 31), (21, 28, 31), (12, 21, 30), (4, 8, 20)
 ICE_SPRITE_COLORS = (4, 8, 20), (12, 21, 30), (23, 29, 31)
@@ -188,20 +186,10 @@ def _bytes(rows):
     return b"".join(bytes((sum((int(color) & 1) << 7 - x for x, color in enumerate(row)), sum((int(color) >> 1) << 7 - x for x, color in enumerate(row)))) for row in rows)
 
 
-def half(side):
-    """[(quarter of the square, quarter of the warp tile there)], if that is between this square and the one to the right, left, below, above (0-3)"""
-    return (((1, 0), (3, 2)), ((0, 1), (2, 3)), ((2, 0), (3, 1)), ((0, 2), (1, 3)))[side]
-
-
 def ownPicture(rom, number):
     """For the room builder: 16 rows of 16 colors (None: what is below)"""
     if number == roomdraw.ICE_BLOCK:
         return [[ICE_BLOCK_COLORS[int(color)] for color in row] for row in _halves(ICE_BLOCK_ART.replace(".", "3"))]
-    for color, halves in roomdraw.WARP_HALVES.items():
-        if number in halves:
-            whole, n = ownPicture(rom, color), halves.index(number)
-            dx, dy = ((8, 0), (-8, 0), (0, 8), (0, -8))[n]
-            return [[whole[y - dy][x - dx] if 0 <= y - dy < 16 and 0 <= x - dx < 16 else None for x in range(16)] for y in range(16)]
     if number in roomdraw.WARPS:
         half = _halves(WARP_ART)
         return [[WARP_COLORS[number][int(color)] for color in row] for row in half + half[::-1]]

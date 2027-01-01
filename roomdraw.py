@@ -75,21 +75,18 @@ BALL = SWITCHED                                  # a crystal ball: as a switch t
 # Only in drawn rooms these numbers mean this (patches/roomrules.py drawnLists): an ice block that slides until something stops it (the game's own number for
 # one: its code melts it with the Magic Rod), warp tiles (two of each), a statue that goes the other way than Link
 ICE_BLOCK, WARPS, TWIN = 0x8A, (0x75, 0x76, 0x77), 0x50
-# A warp tile between two squares (as the exits are): each has half of it, and goes on to the right, left, down, up
-WARP_HALVES = {0x75: (0x6A, 0x6B, 0x6C, 0x6D), 0x76: (0x70, 0x71, 0x78, 0x79), 0x77: (0x8D, 0x8B, 0x8F, 0xAD)}
-WARP_TILES = {*WARPS, *(half for halves in WARP_HALVES.values() for half in halves)}
 RAILS = {number: ends for some in (TRACKS, POINTS) for ends, number in some.items()}
 LATER = {STEP: FLOOR, LAMP: FLOOR, PAD: FLOOR, ICE: FLOOR, SWITCH: BLOCK, STONE: BLOCK, **dict.fromkeys(DICE, BLOCK), **dict.fromkeys(TARGETS, FLOOR), GEM: FLOOR, ICE_GEM: FLOOR, HIDDEN_FLOOR: PITS[0], HIDDEN_PIT: FLOOR,
          **dict.fromkeys((*LIGHTS, *MIRRORS, TURN_SLASH, TURN_BACK, SUN, CART), BLOCK), **dict.fromkeys((*TRACKS.values(), *POINTS.values()), PITS[0]),
-         STATION: FLOOR, BALL: BLOCK, ICE_BLOCK: BLOCK, **dict.fromkeys(WARP_TILES, FLOOR), TWIN: BLOCK}  # {what a room can have of them: what it is in the ROM}
-PIECES = {*LIGHTS, *MIRRORS, TURN_SLASH, TURN_BACK, SUN, *TRACKS.values(), *POINTS.values(), STATION, CART, BALL, ICE_BLOCK, *WARP_TILES, TWIN}
+         STATION: FLOOR, BALL: BLOCK, ICE_BLOCK: BLOCK, **dict.fromkeys(WARPS, FLOOR), TWIN: BLOCK}  # {what a room can have of them: what it is in the ROM}
+PIECES = {*LIGHTS, *MIRRORS, TURN_SLASH, TURN_BACK, SUN, *TRACKS.values(), *POINTS.values(), STATION, CART, BALL, ICE_BLOCK, *WARPS, TWIN}
 DRAWN = {GEM, ICE_GEM, CART, ICE_BLOCK, TWIN}          # a screen with one of these has the drawer
-ALONE = {PUSH_BLOCK, CONVEYORS[0], *CONVEYORS, ICE, ICE_GEM, CRUMBLES, *(PIECES - {*WARP_TILES, TWIN}), *DICE, *TARGETS}  # what can't be together with the statue
+ALONE = {PUSH_BLOCK, CONVEYORS[0], *CONVEYORS, ICE, ICE_GEM, CRUMBLES, *(PIECES - {*WARPS, TWIN}), *DICE, *TARGETS}  # what can't be together with the statue
 MOST_TURNED = 16                                 # by a ball
 MOST_LIGHTS, MOST_ROLLING = 4, 7                 # on a screen (the second: rolling blocks and mirrors to push)
 FILLER = 0xB1                                    # Turtle Rock's thing that turns pits and lava into floor. As an enemy, but it is none
 WALK = {FLOOR, FLOOR_2, CRUMBLES, SHALLOW, *CONVEYORS, MARK, BUTTON, STEP, STEPPED, LAMP, PAD, RAFT, *TARGETS, GEM, HIDDEN_FLOOR, STATION}
-SEEN_THROUGH = {*WALK, DEEP, ICE, ICE_GEM, PRESSED, LAMP_LIT, PAD_LIT, *BEAMS, *PIT_BEAMS, *PITS, LAVA, SPIKES, HIDDEN_PIT, *RAILS, *WARP_TILES}  # light goes on over these
+SEEN_THROUGH = {*WALK, DEEP, ICE, ICE_GEM, PRESSED, LAMP_LIT, PAD_LIT, *BEAMS, *PIT_BEAMS, *PITS, LAVA, SPIKES, HIDDEN_PIT, *RAILS, *WARPS}  # light goes on over these
 FREE = (FLOOR, FLOOR_2, MARK, BUTTON, 0xFC, 0xFD, 0xFE)  # a block can go there (the last: TARGETS)
 GAPS = {*PITS, LAVA, SPIKES, HIDDEN_PIT, *RAILS}      # (spikes can be walked on, but not for free)
 TILES = {OUTSIDE, *WALLS, *WALK, *GAPS, DEEP, POT, BLOCK, PUSH_BLOCK, CRACKED_BLOCK, CRYSTAL, STATUE, UNLIT, LIT, CHEST, LEVER, *LATER} - {STEPPED, RAFT}
@@ -236,25 +233,13 @@ class Drawing:
         self.__ways, self.__bests, self.player, self.trouble = {}, {}, None, None  # (trouble: what check() has to say. The logic of a finished seed goes on with what it has)
 
     def _setWarps(self):
-        """The warp tiles: where each leads, all squares of each (one, or two if it is between them), and its color (0-2)"""
-        self.warp_pairs, self.warps, self.warp_ends, self.warp_color, pairs = [], {}, {}, {}, {}
-        self.warp_trouble = []  # (half ones without the other half)
+        """The warp tiles: where each leads"""
+        pairs = {}
         for cell, tile in enumerate(self.tiles):
-            for color, halves in WARP_HALVES.items():
-                if tile == color:
-                    pairs.setdefault((self.screen[cell], color), []).append((cell,))
-                elif tile in halves:
-                    side = halves.index(tile)
-                    other = self.near(cell, (1, -1, self.wide, -self.wide)[side])
-                    if other is None or self.tiles[other] != halves[side ^ 1]:
-                        self.warp_trouble.append(cell)
-                    elif side in (0, 2):
-                        pairs.setdefault((self.screen[cell], color), []).append((cell, other))
-        for (_, color), ends in pairs.items():
-            self.warp_pairs.append(ends)
-            for one, other in (ends, ends[::-1]) if len(ends) == 2 else ():
-                for n, cell in enumerate(one):
-                    self.warps[cell], self.warp_ends[cell], self.warp_color[cell] = other[min(n, len(other) - 1)], one, WARPS.index(color)
+            if tile in WARPS:
+                pairs.setdefault((self.screen[cell], tile), []).append(cell)
+        self.warp_pairs = list(pairs.values())
+        self.warps = {one: other for pair in self.warp_pairs if len(pair) == 2 for one, other in (pair, pair[::-1])}
 
     def _setBoard(self):
         """The squares of all screens as one board"""
@@ -360,7 +345,7 @@ class Drawing:
                 raise Problem("This is not a room")
             dx, dy = STEPS[side[-1]]
             cells = [cell - dx - dy * self.wide for cell in self.openings[side]]
-            if not any(self.tiles[cell] in WALK or self.tiles[cell] in (ICE, *WARP_TILES) for cell in cells) or any(self.tiles[cell] in WALLS or self.tiles[cell] == OUTSIDE for cell in cells):
+            if not any(self.tiles[cell] in WALK or self.tiles[cell] in (ICE, *WARPS) for cell in cells) or any(self.tiles[cell] in WALLS or self.tiles[cell] == OUTSIDE for cell in cells):
                 raise Problem("Something is in the way behind an exit", cells)
         if all(side in self.only_in for side in self.exits):
             raise Problem("Link needs a way out")
@@ -381,11 +366,8 @@ class Drawing:
             there += [cell for cell, tile in enumerate(self.tiles) if tile in DRAWN and self.screen[cell] == screen]
             if there and len(self.enemiesOn(screen, self.allEnemies())) >= MOST_ENEMIES:
                 raise Problem("With %s a room can have %d enemies" % ({CART: "a cart", ICE_BLOCK: "ice blocks", TWIN: "a mirror statue"}.get(self.tiles[there[0]], "gems"), MOST_ENEMIES - 1), there)
-        if self.warp_trouble:
-            raise Problem("This is not a room", self.warp_trouble)
-        for ends in self.warp_pairs:
-            pair = [cell for end in ends for cell in end]
-            if len(ends) != 2:
+        for pair in self.warp_pairs:
+            if len(pair) != 2:
                 raise Problem("A screen has two warp tiles of a color, or none", pair)
             beside = [cell for cell in pair if any(tile in (ICE, ICE_GEM, STATION, CART) for there in self.around(cell) for other, tile in self._allTiles() if other == there)]
             if beside:
@@ -458,7 +440,7 @@ class Drawing:
     def isWide(self, side):
         """Is there floor behind the first square of this exit? (A bomb wall opens only that one)"""
         dx, dy = STEPS[side[-1]]
-        return self.tiles[self.openings[side][0] - dx - dy * self.wide] in (*WALK, *WARP_TILES, ICE)
+        return self.tiles[self.openings[side][0] - dx - dy * self.wide] in (*WALK, *WARPS, ICE)
 
     def inRom(self):
         """Its tiles as the ROM has them. (With hidden floor, no pit shows where it begins. With the free camera, no torch makes it dark:
@@ -660,11 +642,11 @@ class Drawing:
         return {POT: POWER_BRACELET, CRACKED_BLOCK: BOMB, CRYSTAL: PEGASUS_BOOTS, DEEP: FLIPPERS}.get(tile) in items
 
     def stands(self, tiles, cell, items):
-        return tiles[cell] in WALK or tiles[cell] in WARP_TILES or tiles[cell] == DEEP and FLIPPERS in items or cell in self.doors
+        return tiles[cell] in WALK or tiles[cell] in WARPS or tiles[cell] == DEEP and FLIPPERS in items or cell in self.doors
 
     def leads(self, tiles, cell):
         """Does Link come out at the other end, if he steps on the warp tile here? (Nothing may be on either)"""
-        return all(tiles[one] in WARP_TILES for end in (cell, self.warps[cell]) for one in self.warp_ends[end])
+        return tiles[cell] in WARPS and tiles[self.warps[cell]] in WARPS
 
     @staticmethod
     def falls(tile):
@@ -692,8 +674,8 @@ class Drawing:
         warps = []
         for cell, other in self.warps.items():
             if self.leads(tiles, cell):
-                warps.append((self.maskOf(self.around(cell)) & ~self.maskOf(self.warp_ends[cell]), self.maskOf(self.warp_ends[other])))
-            elif tiles[cell] in WARP_TILES:
+                warps.append((self.maskOf(self.around(cell)), self.bits[other]))
+            elif tiles[cell] in WARPS:
                 stands |= self.bits[cell]
         # {how far: the cells with only floor that far back}. So a few steps go through a whole row
         ways = []

@@ -10,12 +10,9 @@ const WIDE = 10, HIGH = 8, WALL = 0x03, PIT = 0x01, FLOOR = 0x0D, CHEST = 0xA0, 
 // The big pieces. Those that turn when they are tapped again (after the last one: gone), rails by the sides they lead to, and what rails can end at
 const TURNING = [[0xF6, 0xF7, 0xF8, 0xF9, 0xFA, 0xFB], [0xC5, 0x99, 0xC6, 0x90], [0x86, 0x87], [0xCE, 0x5F], [0xE6, 0xE7, 0xE8, 0xE9]];
 const RAILS = {EW: 0x7D, NS: 0x7F, ES: 0x05, SW: 0x4E, NW: 0xCD, EN: 0xD3}, RAIL = RAILS.EW, SUN = 0x52, CART = 0xEA, STATION = 0x7C, BALL = 0xF3, ICE_BLOCK = 0x8A, WARPS = [0x75, 0x76, 0x77], TWIN = 0x50;
-// A warp tile between two squares: what each has, by its color (it goes on to the right, left, down, up), and how far the other one is
-const HALVES = {0x75: [0x6A, 0x6B, 0x6C, 0x6D], 0x76: [0x70, 0x71, 0x78, 0x79], 0x77: [0x8D, 0x8B, 0x8F, 0xAD]}, HALF_STEPS = [1, -1, 10, -10];
-const warpAt = (tile) => { const color = WARPS.find((c) => c === tile || HALVES[c].includes(tile)); return color && {color, side: HALVES[color].indexOf(tile)}; };
 const LEADS = {...Object.fromEntries(Object.entries(RAILS).map(([ends, tile]) => [tile, ends])), 0xE6: "ES", 0xE7: "SW", 0xE8: "NW", 0xE9: "EN"}, STOPS = [STATION, CART];
 const TURNS = new Set([...TURNING[3], ...TURNING[4]]), CURVES = {0x05: 0xE6, 0x4E: 0xE7, 0xCD: 0xE8, 0xD3: 0xE9};  // what a crystal ball can turn. Fixed curves, and the same as one of these
-const PIECES = new Set([BALL, ...TURNING.slice(1).flat(), ...Object.values(RAILS), SUN, CART, STATION, ICE_BLOCK, ...WARPS, ...Object.values(HALVES).flat(), TWIN]);
+const PIECES = new Set([BALL, ...TURNING.slice(1).flat(), ...Object.values(RAILS), SUN, CART, STATION, ICE_BLOCK, ...WARPS, TWIN]);
 const SOLID = new Set([WALL, 0x21, 0x22, 0x23, 0x24, CHEST, LEVER, SUN, CART, BALL, ICE_BLOCK, TWIN, ...TURNING.slice(0, 4).flat()]);  // no enemy there
 const TOOLS = {
     floor: [["0D", "Floor"], ["0F", "Other floor"], ["DF", "Crumbling floor"], ["01", "Pit"], ["0E", "Deep water"], ["1B", "Shallow water"], ["06", "Lava"], ["D4", "Spikes"], ["CF", "Belt down"], ["D0", "Belt up"], ["D1", "Belt right"], ["D2", "Belt left"], ["55", "Button"], ["02", "Target square"], ["F1", "Ice"], ["EB", "Step-once tile"], ["ED", "Lamp"], ["EF", "Flashing pad"], ["66", "Hidden floor"], ["D8", "Hidden pit"]],
@@ -32,7 +29,7 @@ const TOOL_HINTS = {"03": "Walls get their corners by themselves.", "21": "Link 
     "66": "Looks like a pit, but Link can walk there. Marked here only.", "D8": "Looks like floor, but Link falls. Marked here only.", "D5": "For the rule: all gems are taken. They can lie on ice, too.",
     "C5": "It shines straight on. Tap it again to turn it.", "86": "Link pushes it, and it sends light around the corner. Tap it again to turn it.", "CE": "A hit with the sword turns it. Tap it again to turn it here.", "52": "For the rule: light shines on all sun stones.",
     "7D": "Draw a line with your finger. Rails lie over a pit: only a cart gets across.", "E6": "A hit with the sword turns it. Tap it again to turn it here.", "7C": "Where a cart stops. It needs floor beside it.", "EA": "Link pushes against it, gets in and rides to the next station.",
-    "8A": "Link pushes it, and it slides on until something stops it. The Magic Rod melts it.", "75": "Two of a color belong together: Link and blocks go in at one and come out at the other. Three pairs a screen. Tap it again to put it between two squares, as the exits are.",
+    "8A": "Link pushes it, and it slides on until something stops it. The Magic Rod melts it.", "75": "Two of a color belong together: Link and blocks go in at one and come out at the other. Three pairs a screen.",
     "50": "It mirrors Link: he steps left, it steps right. It strikes when he does, and with the other button it shoots an arrow. One a room, and only in a room of one screen.",
     "F3": "A hit with the sword turns the curves and mirrors that you choose below.",
     "e69": "In the upper wall, with two squares of floor below it. Link pulls it with the Power Bracelet.", "F2": "One hit with the sword.", "F4": "Link reads it from below. The rule has the text.", "F6": "It rolls as Link pushes it. Tap it again to turn it.", "FC": "A rolling block has to show this on top here.",
@@ -532,12 +529,11 @@ function paint(x, y, first) {
     const tile = parseInt(R.tool, 16);
     const turns = first && TURNING.find((some) => some[0] === tile);
     if (turns && turns.includes(r.cells[cell])) { r.cells[cell] = s.tile = turns[turns.indexOf(r.cells[cell]) + 1] || FLOOR; return; }
-    if (tile === RAIL) { dropWarp(cell); paintRails(cell, first); return; }
+    if (tile === RAIL) { paintRails(cell, first); return; }
     if (first && tile === GEM && r.cells[cell] === ICE_GEM) { r.cells[cell] = s.tile = ICE; return; }
     if (first) s.tile = tile !== FLOOR && r.cells[cell] === tile ? FLOOR : tile;  // (the same once more: off)
     if (s.tile === CHEST || s.tile === TWIN) { if (!first) return; r.cells = r.cells.map((t) => t === s.tile ? FLOOR : t); }
     if (tile === WARPS[0]) { if (first) paintWarp(cell); return; }
-    dropWarp(cell);
     if (tile === LEVER) {  // (one, on a wall)
         if (!first) return;
         const was = r.cells[cell] === LEVER, wall = was || r.cells[cell] === WALL;
@@ -549,28 +545,11 @@ function paint(x, y, first) {
     r.cells[cell] = s.tile === GEM && r.cells[cell] === ICE ? ICE_GEM : s.tile;
     if (SOLID.has(s.tile)) r.enemies = r.enemies.filter((e) => e[1] !== cell);
 }
-// Takes the warp tile off this square, and off the other one if it is between two: {color, side, its first square}
-function dropWarp(cell) {
-    const r = R.room, was = warpAt(r.cells[cell]);
-    if (!was) return null;
-    const other = was.side < 0 ? cell : cell + HALF_STEPS[was.side];
-    r.cells[cell] = r.cells[other] = FLOOR;
-    return {...was, at: Math.min(cell, other)};
-}
-// One more of the color that has only one, or of the next. One that is there: between it and the square to the right, then the one below, then gone
+// One more of the color that has only one, or of the next. One that is there: gone
 function paintWarp(cell) {
-    const r = R.room, was = dropWarp(cell);
-    if (was) {
-        const side = [0, 2].find((way) => (was.side < 0 || was.side < 2 && way === 2) && !isEdge(r, was.at + HALF_STEPS[way]) && r.cells[was.at + HALF_STEPS[way]] === FLOOR);
-        if (side === undefined) return;
-        r.cells[was.at] = HALVES[was.color][side];
-        r.cells[was.at + HALF_STEPS[side]] = HALVES[was.color][side + 1];
-        return;
-    }
-    const here = (color) => r.cells.filter((t, n) => (t === color || t === HALVES[color][0] || t === HALVES[color][2]) && on(n) === R.at).length;
-    const color = WARPS.find((c) => here(c) === 1) || WARPS.find((c) => !here(c));
-    if (!color) { W.refused = "A screen can have three pairs of warp tiles"; return; }
-    r.cells[cell] = color;
+    const r = R.room, here = (color) => r.cells.filter((t, n) => t === color && on(n) === R.at).length;
+    const color = WARPS.includes(r.cells[cell]) ? FLOOR : WARPS.find((c) => here(c) === 1) || WARPS.find((c) => !here(c));
+    if (color) r.cells[cell] = color; else W.refused = "A screen can have three pairs of warp tiles";
 }
 // Rails along the finger's way. Each leads to the one before and the next. The first and the last: to what is beside them already
 function paintRails(cell, first) {

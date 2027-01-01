@@ -90,7 +90,7 @@ def read(text, where=int):
 
 def check(drawing):
     """Raises Problem if the rules don't fit the room. (Can they be done? See Player)"""
-    from roomdraw import BUTTON, CHEST, CONVEYORS, CRACKED_BLOCK, CRYSTAL, DICE, ENEMIES, FILLER, FLOOR, FLOOR_2, FREE, GEM, HANDLE, ICE_BLOCK, ICE_GEM, LAMP, LAVA, PAD, PITS, POT, Problem, PUSH_BLOCK, RULE_TILES, STATUE, STEP, STONE, SUN, SWITCH, TARGETS, UNLIT, WALK, TWIN, WARP_TILES
+    from roomdraw import BUTTON, CHEST, CONVEYORS, CRACKED_BLOCK, CRYSTAL, DICE, ENEMIES, FILLER, FLOOR, FLOOR_2, FREE, GEM, HANDLE, ICE_BLOCK, ICE_GEM, LAMP, LAVA, PAD, PITS, POT, Problem, PUSH_BLOCK, RULE_TILES, STATUE, STEP, STONE, SUN, SWITCH, TARGETS, UNLIT, WALK, TWIN, WARPS
     rules = drawing.rules
     if not rules:
         raise Problem("There is no rule yet")
@@ -157,7 +157,7 @@ def check(drawing):
         if rule.when in "BH" and wanted > blocks + 1 + bool(drawing.freezes(rule.cells)):
             raise Problem("Rule %d needs %d block%s to push" % (n + 1, wanted, "s" if wanted > 1 else ""), rule.cells)
         for tile, cells in rule.tiles + ([(None, rule.path)] if rule.path else []):
-            wrong = [cell for cell in cells if cell in taken or drawing.tiles[cell] in (CHEST, UNLIT, STATUE, TWIN, *WARP_TILES)]
+            wrong = [cell for cell in cells if cell in taken or drawing.tiles[cell] in (CHEST, UNLIT, STATUE, TWIN, *WARPS)]
             if wrong:
                 raise Problem("Rule %d can't change this square" % (n + 1), wrong)
     if sum(rule.chest for rule in rules) > 1:
@@ -650,7 +650,7 @@ class Player:
     def _pushes(self, tiles, region, ice=False, shut=False):
         """What he can do with blocks (only with those of ice. shut: he can't stand in the doors): (the square it comes from, the tiles then, where he is, the square where it is now)"""
         from locations.items import MAGIC_ROD, SOMARIA
-        from roomdraw import BLOCK, FLOOR, FREE, ICE_BLOCK, PUSH_BLOCK, WARP_TILES
+        from roomdraw import BLOCK, FLOOR, FREE, ICE_BLOCK, PUSH_BLOCK, WARPS
         near, over, border, warps = self.drawing.near, self.drawing.over, self.drawing.border, self.drawing.warps
         for cell in self._blocks(tiles):
             tile = tiles[cell]
@@ -686,8 +686,8 @@ class Player:
                     continue
                 if tiles[there] in FREE:
                     now[there] = rolled(tile, step)
-                elif tile == PUSH_BLOCK and there in warps and tiles[there] in WARP_TILES and warps[there] != spot:
-                    there = warps[there] if now[warps[there]] in WARP_TILES else there
+                elif tile == PUSH_BLOCK and there in warps and tiles[there] in WARPS and warps[there] != spot:
+                    there = warps[there] if now[warps[there]] in WARPS else there
                     now[there] = tile
                 else:
                     continue
@@ -695,15 +695,15 @@ class Player:
 
     def _slid(self, tiles, cell, step, link):
         """The squares an ice block slides over, which Link pushed from there. The last one is where it stays"""
-        from roomdraw import FREE, WARP_TILES
-        warps, colors, way, taken = self.drawing.warps, self.drawing.warp_color, [], set()
+        from roomdraw import FREE, WARPS
+        warps, way, taken = self.drawing.warps, [], set()
         while True:
             cell = self.drawing.near(cell, step)
-            if cell is None or cell in self.drawing.border or cell == link or tiles[cell] not in FREE and tiles[cell] not in WARP_TILES:
+            if cell is None or cell in self.drawing.border or cell == link or tiles[cell] not in FREE and tiles[cell] not in WARPS:
                 return way
             other = warps.get(cell)
-            if other is not None and colors[cell] not in taken and other != link and tiles[other] in WARP_TILES:
-                taken.add(colors[cell])
+            if other is not None and cell not in taken and other != link and tiles[other] in WARPS:
+                taken |= {cell, other}
                 cell = other
             way.append(cell)
 
@@ -1004,18 +1004,18 @@ class TwinPlayer(Player):
 
     def _mirrored(self, tiles, here, there, twin):
         """Where the statue is once he went from here to there. None: they meet halfway"""
-        from roomdraw import FREE, WARP_TILES
+        from roomdraw import FREE, WARPS
         border = self.drawing.border
         if here in border or there in border:
             return twin
         to = self.drawing.near(twin, here - there)
-        if to is None or to in border or tiles[to] not in FREE and tiles[to] not in WARP_TILES:
+        if to is None or to in border or tiles[to] not in FREE and tiles[to] not in WARPS:
             return twin
         return to if to != there else None
 
     def _steps(self, link, twin, state):
         from locations.items import BOW, SWORD
-        from roomdraw import FLOOR, LEDGES, WARP_TILES
+        from roomdraw import FLOOR, LEDGES, WARPS
         drawing, items = self.drawing, self.items
         tiles, done, marks, alive, free = state
         result = []
@@ -1030,16 +1030,15 @@ class TwinPlayer(Player):
                 to = self._mirrored(tiles, link, there, twin)
                 if to is None:
                     continue
-                leads = there in drawing.warps and link not in drawing.warp_ends[there] and drawing.leads(tiles, there) and to not in (*drawing.warp_ends[there], *drawing.warp_ends[drawing.warps[there]])
-                for end in drawing.warp_ends[drawing.warps[there]] if leads else (there,):
-                    result += self._there(end, to, state, True)
+                leads = there in drawing.warps and drawing.leads(tiles, there) and to not in (there, drawing.warps[there])
+                result += self._there(drawing.warps[there] if leads else there, to, state, True)
             elif drawing.opens(tile, items):
                 now = tuple(FLOOR if cell == there else other for cell, other in enumerate(tiles))
                 result += self._there(link, twin, (now, done, marks | {there}, alive, free))
             elif tile in LEDGES and LEDGES[tile][0] + LEDGES[tile][1] * drawing.wide == step:
                 over = drawing.near(there, step)
                 to = self._mirrored(tiles, link, there, twin)
-                if to is None or over is None or to == over or not drawing.stands(tiles, over, ()) or tiles[over] in WARP_TILES:
+                if to is None or over is None or to == over or not drawing.stands(tiles, over, ()) or tiles[over] in WARPS:
                     continue
                 to = self._mirrored(tiles, there, over, to)
                 result += self._there(over, to, state, True) if to is not None else []

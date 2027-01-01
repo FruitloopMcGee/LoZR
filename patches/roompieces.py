@@ -85,9 +85,9 @@ V_SWUNG     := V_ICE + 19       ; not 0: this blow of its sword hit something al
 V_ARROW     := V_ICE + 20       ; the slot of its arrow + 1, 0: none
 P_AT        := V_ICE + 21       ; (two) only within Draw
 V_UNDER     := V_ICE + 32       ; 8 times: the cell of an ice block or the statue ($FF: none), and what is under it
-V_WARPS     := V_ICE + 48       ; up to 12 cells with warp tiles. WARP_SIZE bytes each: the cell ($FF: no more), where that leads, its object, its color (bit 0-2; 4, 5: it goes on across, up or down),
-                                ; the other cell if this one is between two (else the same), the middle as hLinkPositionX, Y, not 0: what is on it stays
-WARP_SIZE   := $08
+V_WARPS     := V_ICE + 48       ; up to 6 warp tiles. WARP_SIZE bytes each: the cell ($FF: no more), where that leads, its object, its color (a bit), not 0: what is
+                                ; on it stays
+WARP_SIZE   := $05
 LOOKS       := $%(looks)04X     ; for each way the statue can look (0-3) 5 times 4 sprites: two with its legs, three with its sword. Then where the pictures for each are
 LOOKS_AT    := LOOKS + 336
 STATUE_BANK := $%(statue_bank)02X
@@ -1346,9 +1346,7 @@ Leads:
     ld   a, [hl+]
     ld   e, a
     inc  l
-    ld   a, [hl]
-    and  $07
-    ld   d, a
+    ld   d, [hl]
     call Warp
     call c, Bare
     pop  bc
@@ -1367,7 +1365,7 @@ Warps:
     pop  hl
     jr   nc, .full
     ld   a, l
-    add  a, $07
+    add  a, $04
     ld   e, a
     ld   d, h
     xor  a
@@ -1399,7 +1397,7 @@ Warps:
     pop  hl
     push hl
     ld   a, l
-    add  a, $07
+    add  a, $04
     ld   l, a
     ld   a, [hl]
     and  a
@@ -1416,7 +1414,7 @@ Warps:
     jr   z, .same
     call Warp
     ld   a, l
-    add  a, $07
+    add  a, $04
     ld   l, a
     ld   [hl], $01
     ld   a, PUSH_BLOCK
@@ -1439,107 +1437,49 @@ Warps:
     ld   [V_WARPED], a
     ret
 .on:
-    push hl
-    ld   a, l
-    add  a, $04
-    ld   l, a
-    ld   a, [V_WARPED]          ; did he come out here?
-    dec  a
-    cp   e
-    jr   z, .stays
+    ld   hl, V_WARPED           ; did he come out here?
+    inc  a
     cp   [hl]
-    jr   z, .stays
-    xor  a
-    ld   [V_WARPED], a
-    dec  l                      ; well on it? Between two squares it counts from the middle of each
-    ld   a, [hl]
-    ld   d, a
-    inc  l
-    inc  l
-    ldh  a, [$FF98]
-    sub  [hl]
-    inc  l
-    bit  4, d
-    call .on2
-    jr   nc, .stays
+    ret  z
+    ld   [hl], $00
+    ldh  a, [$FF98]             ; well on it?
+    sub  $04
+    and  $0F
+    cp   $09
+    ret  nc
     ldh  a, [$FF99]
-    sub  [hl]
-    bit  5, d
-    call .on2
-    jr   nc, .stays
-    pop  hl
-    push de
-    call Whole                  ; nothing on either of them
-    jr   nc, .not
-    inc  l
-    ld   e, [hl]
-    call Warp
-    jr   nc, .not
-    push hl
-    call Whole
-    pop  hl
-.not:
-    pop  de
+    add  a, $04
+    and  $0F
+    cp   $09
+    ret  nc
+    call Leads
     jr   c, .through
-    ld   a, e                   ; (then he has to step off this one first, too)
+    ld   a, e                   ; (something is on the other one: then he has to step off this one first, too)
     inc  a
     ld   [V_WARPED], a
     ret
 .through:
-    ld   a, [hl]
+    ld   a, e
     inc  a
     ld   [V_WARPED], a
-    push hl
+    push de
     call Cloud
-    pop  hl
-    ld   a, l
-    add  a, $05
-    ld   l, a
-    ld   a, [hl+]
+    pop  de
+    ld   a, e
+    call Place
+    ld   a, b
     ldh  [$FF98], a
     ldh  [$FF9F], a             ; hLinkFinalPositionX, Y: where a wall puts him back to
     ld   [V_LX], a
-    ld   a, [hl]
+    ld   a, c
     ldh  [$FF99], a
     ldh  [$FFA0], a
     ld   [V_LY], a
     xor  a
-    ld   [V_AWAKE], a
     ldh  [$FF9A], a
     ldh  [$FF9B], a
     call Cloud
     jp   Sound
-.stays:
-    pop  hl
-    ret
-.on2:                           ; a: how far he is from its middle, nz: that much further is fine, too -> carry: near enough
-    jr   z, .narrow
-    bit  7, a
-    jr   z, .right
-    add  a, $04
-    jr   .narrow
-.right:
-    sub  $04
-.narrow:
-    add  a, $05
-    cp   $0B
-    ret
-
-; hl: one of V_WARPS -> carry: nothing is on it, nor on its other half. Keeps hl
-Whole:
-    push hl
-    call Bare
-    pop  hl
-    ret  nc
-    push hl
-    ld   a, l
-    add  a, $04
-    ld   l, a
-    ld   e, [hl]
-    call Warp
-    call c, Bare
-    pop  hl
-    ret
 
 Cloud:
     ldh  a, [$FF98]
@@ -2559,7 +2499,7 @@ def addCode(rom):
     from patches import ownrooms
     from patches.roomrules import PHYSICS
     from patches import newitems
-    names = {"bank": BANK, "looks": LOOKS, "statue_bank": banks.ROOM_STATUE, "drawn_map": DRAWN_MAP, "pressed": roomdraw.PRESSED, "more": MORE, "ice_block": roomdraw.ICE_BLOCK, "warps": ", ".join(map(str, sorted(roomdraw.WARP_TILES))), "twin": roomdraw.TWIN, "free": ", ".join(map(str, roomdraw.FREE)), "ice_sprite": pieceart.pool().sprites["ice block"], "platform": newitems.PLATFORM, "hit": newitems.HIT, "ride": newitems.STATE, "sprite_bank": banks.NEW_ITEMS, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
+    names = {"bank": BANK, "looks": LOOKS, "statue_bank": banks.ROOM_STATUE, "drawn_map": DRAWN_MAP, "pressed": roomdraw.PRESSED, "more": MORE, "ice_block": roomdraw.ICE_BLOCK, "warps": ", ".join(map(str, roomdraw.WARPS)), "twin": roomdraw.TWIN, "free": ", ".join(map(str, roomdraw.FREE)), "ice_sprite": pieceart.pool().sprites["ice block"], "platform": newitems.PLATFORM, "hit": newitems.HIT, "ride": newitems.STATE, "sprite_bank": banks.NEW_ITEMS, "tiles": TILES, "kind": KIND >> 8, "pass": PASS >> 8, "state": STATE, "floor": roomdraw.FLOOR, "block": roomdraw.BLOCK, "push": roomdraw.PUSH_BLOCK, "mirror": roomdraw.MIRROR_SLASH,
              "turn_slash": roomdraw.TURN_SLASH, "turn_back": roomdraw.TURN_BACK, "sun": roomdraw.SUN, "sun_lit": roomdraw.SUN_LIT, "beam": roomdraw.BEAMS[0], "pit_beam": roomdraw.PIT_BEAMS[0],
              "light_down": roomdraw.LIGHT_DOWN, "light_up": roomdraw.LIGHT_UP, "light_left": roomdraw.LIGHT_LEFT, "light_right": roomdraw.LIGHT_RIGHT,
              "ends": ENDS >> 8, "solid": SOLIDS >> 8, "points": roomdraw.POINTS["ES"], "station": roomdraw.STATION, "cart": roomdraw.CART, "balls": BALLS, "ball": roomdraw.BALL, "ball_hit": roomdraw.SWITCH, "own_map": 0xFF00 | ownrooms.HRAM & 0xFF, "sets": SETS, "set_size": SET_SIZE, "vram": VRAM, "sprites": SPRITES, "first": pieceart.FIRST_TILE, "count": len(pieceart.pool().tiles)}
@@ -2628,7 +2568,7 @@ def _addWarps(rom):
         ld   [de], a
         inc  a
         ret  z
-        ld   b, $08
+        ld   b, $05
     byte:
         ld   a, [hl+]
         ld   [de], a
@@ -2654,10 +2594,7 @@ def _addWarps(rom):
 def _warp(part, cell):
     """What V_WARPS has for this cell"""
     drawing = part.drawing
-    end = drawing.warp_ends[cell]
-    places = [divmod(part.local(one), 10) for one in end]
-    return bytes((cellOf(part.local(cell)), cellOf(part.local(drawing.warps[cell])), drawing.tiles[cell], 1 << drawing.warp_color[cell] | (0 if len(end) == 1 else 0x10 if end[1] == end[0] + 1 else 0x20), cellOf(part.local(end[-1] if cell == end[0] else end[0])),
-                  sum(x for _, x in places) * 16 // len(end) + 8, sum(y for y, _ in places) * 16 // len(end) + 16, 1))
+    return bytes((cellOf(part.local(cell)), cellOf(part.local(drawing.warps[cell])), drawing.tiles[cell], 1 << roomdraw.WARPS.index(drawing.tiles[cell]), 1))
 
 
 def cellOf(cell):
