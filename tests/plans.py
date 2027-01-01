@@ -47,6 +47,8 @@ def drawRoom(r):
             enemies = ",".join(some)
         if r.random() < .4:
             puzzles(r, tiles, [n for n in inside if tiles[n] == roomdraw.FLOOR])
+        if r.random() < .5:
+            raised(r, tiles, [n for n in inside if tiles[n] == roomdraw.FLOOR])
         if event == "R" and rules and r.random() < .4:
             rules = morePuzzles(r, tiles, [n for n in inside if tiles[n] == roomdraw.FLOOR], rules)
         turning, balls = [n for n in range(80) if tiles[n] in roomdraw.TURNS and tiles[n] not in roomdraw.COLORED], []
@@ -97,6 +99,21 @@ def puzzles(r, tiles, free):
         tiles[take()] = roomdraw.ICE_BLOCK
     for tile in roomdraw.WARPS[:r.choice((0, 1, 1, 2, 3))]:
         tiles[take()] = tiles[take()] = tile
+
+
+def raised(r, tiles, free):
+    """A raised floor with stairs"""
+    import roomdraw
+    wide, high = r.randint(1, 4), r.randint(1, 2)
+    x, y = r.randint(2, 8 - wide), r.randint(2, 6 - high)
+    rim = {cx + cy * 10: {(0, 0): 0x2C, (1, 0): 0x22, (2, 0): 0x2B, (0, 1): 0x24, (2, 1): 0x23, (0, 2): 0x2A, (1, 2): 0x21, (2, 2): 0x29}.get(
+        ((cx >= x) + (cx >= x + wide), (cy >= y) + (cy >= y + high)), roomdraw.FLOOR_2) for cx in range(x - 1, x + wide + 1) for cy in range(y - 1, y + high + 1)}
+    if all(cell in free for cell in rim):
+        edges = [cell for cell, tile in rim.items() if tile in roomdraw.LEDGES]
+        for cell in r.sample(edges, r.choice((0, 1, 1, 2))):
+            rim[cell] = roomdraw.STAIRS if rim[cell] in (0x21, 0x22) else roomdraw.STAIRS_SIDE
+        for cell, tile in rim.items():
+            tiles[cell] = tile
 
 
 def morePuzzles(r, tiles, free, rules):

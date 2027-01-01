@@ -14,20 +14,22 @@ const RAILS = {EW: 0x7D, NS: 0x7F, ES: 0x05, SW: 0x4E, NW: 0xCD, EN: 0xD3}, RAIL
 // Covered tiles (the second over a pit), arrows, switches with symbols, these symbols on the floor, cards with them that lie face down
 const FIELD = 0x70, FIELD_PIT = 0x71, WAY_TILES = TURNING[5], SYMBOLS = TURNING[6], PLATES = TURNING[7], CARDS = [0x6A, 0x6B, 0x6C, 0x6D, 0x6E, 0x6F];
 // Blocks that go up and down (red, blue: each up, down), the four parts of a picture, a trail of powder, a keg, the thief and its grid, a hole to the next screen
-const COLORED = TURNING[8], PICTURE = [0xC7, 0xC8, 0xC9, 0xCA], TRAIL = 0x8D, KEG = 0x8B, THIEF = 0x59, HOLE = 0xDA;
+const COLORED = TURNING[8], PICTURE = [0xC7, 0xC8, 0xC9, 0xCA], TRAIL = 0x8D, KEG = 0x8B, THIEF = 0x59, HOLE = 0xDA, STAIRS = 0x97, STAIRS_SIDE = 0x7E;
 const LEADS = {...Object.fromEntries(Object.entries(RAILS).map(([ends, tile]) => [tile, ends])), 0xE6: "ES", 0xE7: "SW", 0xE8: "NW", 0xE9: "EN"}, STOPS = [STATION, CART];
 const TURNS = new Set([...TURNING[3], ...TURNING[4]]), CURVES = {0x05: 0xE6, 0x4E: 0xE7, 0xCD: 0xE8, 0xD3: 0xE9};  // what a crystal ball can turn. Fixed curves, and the same as one of these
 const PIECES = new Set([BALL, ...TURNING.slice(1).flat(), ...Object.values(RAILS), SUN, CART, STATION, ICE_BLOCK, ...WARPS, TWIN, FIELD, FIELD_PIT, ...CARDS, ...PICTURE, TRAIL, KEG, THIEF, HOLE]);
 const SOLID = new Set([WALL, 0x21, 0x22, 0x23, 0x24, CHEST, LEVER, SUN, CART, BALL, ICE_BLOCK, TWIN, KEG, THIEF, 0x72, 0x78, ...PICTURE, ...SYMBOLS, ...TURNING.slice(0, 4).flat()]);  // no enemy there
 const TOOLS = {
     floor: [["0D", "Floor"], ["0F", "Other floor"], ["DF", "Crumbling floor"], ["01", "Pit"], ["0E", "Deep water"], ["1B", "Shallow water"], ["06", "Lava"], ["D4", "Spikes"], ["CF", "Belt down"], ["D0", "Belt up"], ["D1", "Belt right"], ["D2", "Belt left"], ["55", "Button"], ["02", "Target square"], ["F1", "Ice"], ["EB", "Step-once tile"], ["ED", "Lamp"], ["EF", "Flashing pad"], ["66", "Hidden floor"], ["D8", "Hidden pit"]],
-    walls: [["03", "Wall"], ["21", "Ledge down"], ["22", "Ledge up"], ["23", "Ledge right"], ["24", "Ledge left"], ["C3", "Reset lever"], ["e69", "Pull handle"]],
+    walls: [["03", "Wall"], ["21", "Ledge down"], ["22", "Ledge up"], ["23", "Ledge right"], ["24", "Ledge left"], ["UP", "Raised floor"], ["97", "Stairs"], ["C3", "Reset lever"], ["e69", "Pull handle"]],
     things: [["A0", "Chest"], ["20", "Pot"], ["A6", "Block"], ["A7", "Block to push"], ["A9", "Cracked block"], ["4F", "Crystal"], ["AC", "Torch"], ["AB", "Unlit torch"], ["C0", "Statue"], ["F2", "Sword switch"], ["F4", "Stone to read"], ["D5", "Gem"], ["F6", "Rolling block"], ["FC", "Symbol 1"], ["FD", "Symbol 2"], ["FE", "Symbol 3"]],
     big: [["C5", "Lamp"], ["86", "Mirror to push"], ["CE", "Turning mirror"], ["52", "Sun stone"], ["7D", "Rails"], ["E6", "Turning curve"], ["7C", "Station"], ["EA", "Cart"], ["F3", "Crystal ball"]],
     puzzles: [["8A", "Ice block"], ["75", "Warp tile"], ["50", "Mirror statue"], ["70", "Covered tile"], ["71", "Covered pit"], ["93", "Arrow"], ["62", "Symbol switch"], ["80", "Symbol"], ["6A", "Cards"],
         ["72", "Color block"], ["C7", "Picture"], ["8D", "Powder trail"], ["8B", "Powder keg"], ["59", "Key thief"], ["DA", "Hole"]]};
 const GROUPS = [["floor", "Floor"], ["walls", "Walls"], ["things", "Things"], ["big", "Light, rails"], ["puzzles", "Puzzles"], ["enemies", "Enemies"]];
-const TOOL_HINTS = {"03": "Walls get their corners by themselves.", "21": "Link can jump down a ledge, but not back up.", "22": "Link can jump down a ledge, but not back up.", "23": "Link can jump down a ledge, but not back up.",
+const TOOL_HINTS = {
+    "UP": "Draw the squares that are higher up: the edges come by themselves. Link hops down from them. He gets up by stairs, so put some on an edge.", "97": "On an edge of raised floor, or anywhere. There, tap again to turn them. Blocks can't be pushed onto them.",
+    "03": "Walls get their corners by themselves.", "21": "Link can jump down a ledge, but not back up.", "22": "Link can jump down a ledge, but not back up.", "23": "Link can jump down a ledge, but not back up.",
     "24": "Link can jump down a ledge, but not back up.", "A0": "One chest a room. Link opens it from below.", "20": "The Power Bracelet lifts pots.", "A9": "A bomb breaks it.", "4F": "Only the Pegasus Boots break it.",
     "AB": "Unlit torches make the room dark. Magic powder lights them.", "C0": "It can want an arrow in its eye (see below).", "A7": "Pushing one can open the doors or bring the chest (see below).", "0E": "Link needs the Flippers.",
     "DF": "It breaks away once Link stood on it.", "01": "Roc's Feather jumps over one square, with the Pegasus Boots over three.", "D4": "They hurt.", "C3": "Put it on a wall with floor below. Link pulls it, and the room starts over.", "55": "Your own rules say what it does (see below).", "02": "Only shows where something goes.", "F1": "Link slides on until something stops him.",
@@ -78,7 +80,7 @@ const screenAt = (r, x, y) => r.screens.findIndex((s) => s.x === x && s.y === y)
 const beyond = (r, n, side) => screenAt(r, r.screens[n].x + SIDES[side][0], r.screens[n].y + SIDES[side][1]);  // (-1: none)
 const cellsOn = (n) => Array.from({length: WIDE * HIGH}, (_, k) => n * 100 + k);
 const allCells = (r) => r.screens.flatMap((_, n) => cellsOn(n));
-const rawOf = (r) => allCells(r).map((cell) => hex(r.cells[cell])).join("");
+const rawOf = (r) => allCells(r).map((cell) => hex(r.cells[cell])).join("") + ((r.up || []).length ? "^" + r.up.join(".") : "");
 // The sides of this cell where the room ends
 const edgesOf = (r, cell) => { const x = xOf(cell), y = yOf(cell); return [["N", y === 0], ["S", y === HIGH - 1], ["W", x === 0], ["E", x === WIDE - 1]].filter(([side, there]) => there && beyond(r, on(cell), side) < 0).map(([side]) => side); };
 const isEdge = (r, cell) => edgesOf(r, cell).length > 0;
@@ -89,9 +91,61 @@ function looker(r) {
     return (x, y) => { const n = where.get(Math.floor(x / WIDE) + "," + Math.floor(y / HIGH)); return n === undefined ? undefined : r.cells[n * 100 + (x % WIDE + WIDE) % WIDE + (y % HIGH + HIGH) % HIGH * WIDE]; };
 }
 
+// ---- Raised floor. r.up: the squares that are higher up. -> Map {a square around them: what is there}: an edge that Link hops off, a corner, or the stairs on it
+const CORNERS = [[1, 1, 0x2C], [-1, 1, 0x2B], [1, -1, 0x2A], [-1, -1, 0x29]], INNER = {nw: 0x25, ne: 0x26, sw: 0x27, se: 0x28};
+function rimOf(r) {
+    const rim = new Map();
+    if (!r.up || !r.up.length) return rim;
+    const where = new Map(r.screens.map((s, n) => [s.x + "," + s.y, n])), up = new Set(r.up), cellAt = (x, y) => {
+        const n = where.get(Math.floor(x / WIDE) + "," + Math.floor(y / HIGH));
+        return n === undefined ? -1 : n * 100 + (x % WIDE + WIDE) % WIDE + (y % HIGH + HIGH) % HIGH * WIDE;
+    };
+    for (let again = true; again;) {
+        again = false;
+        rim.clear();
+        for (const cell of [...up]) {
+            const x = r.screens[on(cell)].x * WIDE + xOf(cell), y = r.screens[on(cell)].y * HIGH + yOf(cell);
+            for (let dy = -1; dy < 2; dy++) for (let dx = -1; dx < 2; dx++) {
+                const there = cellAt(x + dx, y + dy), isUp = (ax, ay) => up.has(cellAt(x + dx + ax, y + dy + ay));
+                if (there < 0 || up.has(there) || rim.has(there) || isEdge(r, there) || [WALL, LEVER].includes(r.cells[there])) continue;
+                const key = (isUp(0, -1) ? "n" : "") + (isUp(0, 1) ? "s" : "") + (isUp(-1, 0) ? "w" : "") + (isUp(1, 0) ? "e" : ""), beside = CORNERS.filter(([ax, ay]) => isUp(ax, ay));
+                const far = {n: isUp(-1, 1) || isUp(1, 1), s: isUp(-1, -1) || isUp(1, -1), w: isUp(1, -1) || isUp(1, 1), e: isUp(-1, -1) || isUp(-1, 1)}[key];
+                const look = key ? key.length === 1 && !far ? {s: 0x22, n: 0x21, e: 0x24, w: 0x23}[key] : INNER[key] : beside.length === 1 ? beside[0][2] : 0;
+                if (!look) { up.add(there); again = true; }  // (too narrow for an edge: it is up, too)
+                else rim.set(there, LEDGE[look] && [STAIRS, STAIRS_SIDE].includes(r.cells[there]) ? "ns".includes(key) ? STAIRS : STAIRS_SIDE : look);
+            }
+        }
+    }
+    rim.up = [...up];
+    return rim;
+}
+// As something changed: what is narrow goes up, and nothing but stairs is on an edge
+function fixRaised(r) {
+    r.up = (r.up || []).filter((cell) => on(cell) < r.screens.length && !isEdge(r, cell) && ![WALL, LEVER].includes(r.cells[cell]));
+    const rim = rimOf(r);
+    if (rim.up) r.up = rim.up.sort((a, b) => a - b);
+    for (const [cell, look] of rim) { r.cells[cell] = [STAIRS, STAIRS_SIDE].includes(look) ? look : FLOOR; r.enemies = r.enemies.filter((e) => e[1] !== cell); }
+}
+// A room that came as text: which squares are up? Only if the same text comes out again
+function findRaised(r, tiles) {
+    const rims = (t) => t >= 0x21 && t <= 0x2C || t === WALL || t === LEVER || t === STAIRS || t === STAIRS_SIDE, up = new Set();
+    const near = (cell) => [[0, -1], [0, 1], [-1, 0], [1, 0]].map(([dx, dy]) => xOf(cell) + dx < 0 || xOf(cell) + dx >= WIDE || yOf(cell) + dy < 0 || yOf(cell) + dy >= HIGH ? -1 : cell + dx + dy * WIDE);
+    for (const cell of allCells(r)) if (LEDGE[tiles[cell]] && !isEdge(r, cell)) { const [dx, dy] = LEDGE[tiles[cell]], from = cell - dx - dy * WIDE; if (!rims(tiles[from])) up.add(from); }
+    for (const cell of up) for (const there of near(cell)) if (there >= 0 && !rims(tiles[there])) up.add(there);
+    if (!up.size || up.size > 200) return;
+    const now = Object.assign({}, r, {up: [...up], cells: r.cells.slice()});
+    for (const cell of allCells(r)) if (tiles[cell] >= 0x25 && tiles[cell] <= 0x2C && !isEdge(r, cell)) now.cells[cell] = FLOOR;  // (its corners)
+    const rim = rimOf(now);
+    for (const cell of rim.keys()) if (![STAIRS, STAIRS_SIDE].includes(now.cells[cell])) now.cells[cell] = FLOOR;
+    for (const cell of allCells(r)) if (tiles[cell] >= 0x25 && tiles[cell] <= 0x2C && !rim.has(cell)) now.cells[cell] = WALL;
+    const again = tilesOf(now);
+    if (rim.up.length === up.size && allCells(r).every((cell) => again[cell] === tiles[cell])) { r.up = now.up; r.cells = now.cells; }
+}
+
 // ---- A room as text (roomdraw.py), and back. r.cells: what was painted. The text has the walls' corners and the pits' edges as well (tilesOf)
 function tilesOf(r) {
-    const at = looker(r), floor = (x, y) => at(x, y) !== undefined && at(x, y) !== WALL && at(x, y) !== LEVER && !LEDGE[at(x, y)];
+    const rim = rimOf(r), up = new Set(rim.up), seen = Object.assign({}, r, {cells: rim.size ? r.cells.map((tile, cell) => LEDGE[rim.get(cell)] || rim.get(cell) >= 0x25 && rim.get(cell) < 0x2D ? 0x21 : tile) : r.cells});
+    const at = looker(seen), floor = (x, y) => at(x, y) !== undefined && at(x, y) !== WALL && at(x, y) !== LEVER && !LEDGE[at(x, y)];
     const pit = (x, y) => at(x, y) === PIT || at(x, y) === VEIL, found = [];
     for (const cell of allCells(r)) found[cell] = ((tile) => {
         const x = r.screens[on(cell)].x * WIDE + xOf(cell), y = r.screens[on(cell)].y * HIGH + yOf(cell);
@@ -99,6 +153,8 @@ function tilesOf(r) {
             const up = pit(x, y - 1), down = pit(x, y + 1);
             return up && down ? 0x01 : down ? 0xAF : up ? 0xB0 : 0xAE;
         }
+        if (rim.has(cell)) return rim.get(cell);
+        if (up.has(cell) && tile === FLOOR) return 0x0F;  // (the game's raised floors have the other one, too)
         if (tile !== WALL) return tile;
         const [n_, s, w, e] = [floor(x, y - 1), floor(x, y + 1), floor(x - 1, y), floor(x + 1, y)], key = (n_ ? "n" : "") + (s ? "s" : "") + (w ? "w" : "") + (e ? "e" : "");
         if (key) return {s: 0x21, n: 0x22, e: 0x23, w: 0x24, se: 0x29, sw: 0x2A, ne: 0x2B, nw: 0x2C}[key] || (isEdge(r, cell) ? WALL : 0xA6);  // (too thin for a wall: a block)
@@ -154,9 +210,11 @@ function roomFrom(code, raw) {
     let rules;
     try { rules = rulesFrom(p[6] || "", (p[7] || "").split("|")); } catch (e) { return null; }
     for (const e of p[2] ? p[2].split(",") : []) exits[e.replace(/\d!?$/, "")] = {at: +e.replace("!", "").slice(-1), only: e.endsWith("!")};
-    return {id: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), look: +p[0], trigger: p[1] === "-" ? null : p[1][0], shuts: p[1].slice(1).includes("D"), appears: p[1].slice(1).includes("C"), exits: exits,
-        screens: screens, camera: !!p[8] && p[8].endsWith("C"), cells: raw ? read(raw) : cells, enemies: p[4] ? p[4].split(",").map((e) => [e.slice(0, 2), +e.slice(3)]) : [], name: p[5], rules: rules,
+    const room = {id: Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), look: +p[0], trigger: p[1] === "-" ? null : p[1][0], shuts: p[1].slice(1).includes("D"), appears: p[1].slice(1).includes("C"), exits: exits,
+        screens: screens, camera: !!p[8] && p[8].endsWith("C"), cells: raw ? read(raw.split("^")[0]) : cells, enemies: p[4] ? p[4].split(",").map((e) => [e.slice(0, 2), +e.slice(3)]) : [], name: p[5], rules: rules,
         balls: p[9] ? p[9].split(",").map((entry) => { const [ball, list] = entry.split(":"); return {ball: +ball, cells: list.split(".").map(Number)}; }) : []};
+    if (raw && raw.includes("^")) room.up = raw.split("^")[1].split(".").map(Number); else if (!raw) findRaised(room, tiles);
+    return room;
 }
 const blankRoom = () => roomFrom(`3/-/N4,S4/${Array.from({length: 80}, (_, n) => n < 10 || n >= 70 || n % 10 === 0 || n % 10 === 9 ? "03" : "0D").join("")}//`);
 
@@ -277,7 +335,7 @@ const waitKit = () => { askRoomKit(); return `<div class="wait"><p>Getting the p
 function toolButton(id, name, kind) {
     if (id[0] === "e") { kind = "e"; id = id.slice(1); }
     const on = R.tool === kind + id, sprite = kind ? `<i class="foe" style="background-position:${-R.enemy[id].n * 80 - 12}px -18px"></i>` :
-        `<i class="tl" style="background-position:${R.col[id === "03" ? "21" : id === "01" ? "AE" : id] / (R.kit.tiles.length - 1) * 100}% ${(R.room.look - 1) / 7 * 100}%"></i>`;
+        `<i class="tl" style="background-position:${R.col[id === "03" ? "21" : id === "01" ? "AE" : id === "UP" ? "0F" : id] / (R.kit.tiles.length - 1) * 100}% ${(R.room.look - 1) / 7 * 100}%"></i>`;
     return `<button data-tool="${kind}${id}" class="${on ? "on" : ""}${kind && !canJoin(id) ? " none" : ""}">${sprite}${esc(name)}</button>`;
 }
 // Is there space for this enemy's pictures beside those of the others?
@@ -367,6 +425,7 @@ function loseScreen(gone) {
     r.enemies = r.enemies.filter((e) => stays(e[1])).map(([id, cell]) => [id, now(cell)]);
     for (const rule of r.rules) for (const part of [rule, ...rule.does.filter((d) => d.cells)]) part.cells = part.cells.filter(stays).map(now);
     r.balls = r.balls.filter((b) => stays(b.ball)).map((b) => ({ball: now(b.ball), cells: b.cells.map(now)}));
+    r.up = (r.up || []).filter(stays).map(now);
     for (const cell of allCells(r)) if (isEdge(r, cell) && r.cells[cell] !== LEVER) { r.cells[cell] = WALL; r.enemies = r.enemies.filter((e) => e[1] !== cell || e[0] === HANDLE); }
     if (r.screens.length < 2) r.camera = false;
     dropLost();
@@ -505,6 +564,7 @@ function roomState() {
 function openRoom(r, back) { R.room = r; R.pick = null; R.back = back; R.check = null; R.history = []; R.askedOf = ""; R.at = 0; R.grow = false; W.page = "draw"; window.scrollTo(0, 0); askRoom(); }
 function roomChanged(before) {
     if (before) { R.history.push(before); if (R.history.length > 100) R.history.shift(); }
+    if (R.room) fixRaised(R.room);
     if (R.room) R.room.balls = [...ballsOf(R.room), ...holesOf(R.room)];
     keepRoom();
     askRoom();
@@ -560,7 +620,26 @@ function paint(x, y, first) {
         if (hereCount() < R.kit.most) r.enemies.push([id, cell]); else W.refused = `A ${r.screens.length > 1 ? "screen" : "room"} can have ${R.kit.most} enemies.`;
         return;
     }
-    const tile = parseInt(R.tool, 16);
+    if (R.tool === "UP") {
+        r.up = r.up || [];
+        if (first) s.lifts = !r.up.includes(cell);
+        const stairs = [...rimOf(r)].filter(([, look]) => [STAIRS, STAIRS_SIDE].includes(look)).map(([c]) => c);
+        if (s.lifts !== r.up.includes(cell)) r.up = s.lifts ? [...r.up, cell] : r.up.filter((c) => c !== cell);
+        const rim = rimOf(r);
+        for (const c of stairs) if (![STAIRS, STAIRS_SIDE].includes(rim.get(c))) r.cells[c] = FLOOR;  // (they led up there)
+        if (s.lifts && [WALL, LEVER, STAIRS, STAIRS_SIDE].includes(r.cells[cell])) r.cells[cell] = FLOOR;
+        return;
+    }
+    const tile = parseInt(R.tool, 16), edge = (r.up || []).length ? rimOf(r).get(cell) : 0;
+    if (tile === STAIRS) {
+        if (!first) return;
+        if ([STAIRS, STAIRS_SIDE].includes(edge)) r.cells[cell] = FLOOR;
+        else if (LEDGE[edge]) r.cells[cell] = STAIRS;
+        else if (edge) W.refused = "Not on a corner";
+        else r.cells[cell] = {[STAIRS]: STAIRS_SIDE, [STAIRS_SIDE]: FLOOR}[r.cells[cell]] || STAIRS;
+        return;
+    }
+    if (edge) { if (first) W.refused = "That is an edge of the raised floor"; return; }
     const turns = first && TURNING.find((some) => some[0] === tile);
     if (turns && turns.includes(r.cells[cell])) { r.cells[cell] = s.tile = turns[turns.indexOf(r.cells[cell]) + 1] || FLOOR; return; }
     if (tile === RAIL) { paintRails(cell, first); return; }

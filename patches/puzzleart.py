@@ -109,6 +109,7 @@ LOOKS = {
     **{tile: (switch(n), ORANGE, 0x01) for n, tile in enumerate(roomdraw.SYMBOLS_LIT)},
     **{tile: ((RAISED, LOWERED)[n % 2], STONE, 1 - n % 2) for n, tile in enumerate(roomdraw.COLORED)},
     **{tile: (piece(n), STONE, 0x01) for n, tile in enumerate(roomdraw.PICTURE)},
+    roomdraw.STAIRS_SIDE: (draw(lambda x, y: 3 if x % 8 in (1, 2, 5, 6) else 0), roomdraw.STAIRS, 0x0A),
     roomdraw.TRAIL: (TRAIL, GROUND, 0x00), roomdraw.FIRE: (FIRE, GROUND, 0x00), roomdraw.KEG: (KEG, GROUND, 0x01), roomdraw.HOLE: (HOLE, STONE, 0x51),
 }
 # What has colors of its own, with the LoZR core: (its objects, colors 0-3; None: as the floor). They share no tiles with others
