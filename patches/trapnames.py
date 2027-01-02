@@ -1,4 +1,4 @@
-"""A trap in a shop or on a minigame's table gives itself away: its name is the one of what it looks like, with a small mistake in it. Real items never have one.
+"""A trap (or a chest full of Zols) in a shop or on a minigame's table gives itself away: its name is the one of what it looks like, with a small mistake in it. Real items never have one.
 
 Each word of the items' names has some versions here, a letter or so off. A seed picks VERSIONS of each item's name by chance, and which of these Link reads
 depends on the item and the room."""
@@ -149,7 +149,7 @@ Nothing?: Nathing? Nothang? Nuthing? Nothong?
 """.strip().splitlines())}
 BANK = banks.TRAP_NAMES                         # the code, and how a trap is called in a shop: {item: VERSIONS names}
 PRIZES, HALF = banks.PRIZE_NAMES, 0x60          # two banks: what is on a minigame's table, as a whole text, for the items up to HALF and for the others: {item: its name, VERSIONS names of a trap}
-POINTERS = 0x4080
+POINTERS = 0x4100
 UNKNOWN = 0xFE                                  # the place of "???" (mystery items)
 
 # c: an item -> b: 0: it is none of the traps, or 1 to VERSIONS: which version, c: the item it looks like (as patches/bank3e.asm/chest.asm .trap and MinusLook)
@@ -167,7 +167,21 @@ Looks:
     jr   z, .trap
     sub  $77
     cp   $08
+    jr   c, .trap
+    ld   a, c
+    sub  $51                    ; a chest full of Zols looks like something, too
+    cp   $06
     ret  nc
+    ld   hl, .zols
+    add  a, l
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   c, [hl]
+    jr   .version
+.zols:
+    db   $1B, $1C, $1D, $20, $10, $A5
 .trap:
     call $27D0                  ; EnableSRAM
     ldh  a, [$FFF6]             ; hMapRoom
@@ -256,8 +270,9 @@ Start:
 """
 
 
-def setConstants():
+def setConstants(on):
     import assembler
+    assembler.const("TRAP_NAMES", 1 if on else 0)
     assembler.const("TRAP_NAMES_BANK", BANK)
     assembler.const("PRIZE_NAMES_BANK", PRIZES)
     assembler.const("PRIZE_NAMES_HALF", HALF)
@@ -278,7 +293,7 @@ def versions(name):
     return [" ".join([*words[:n], wrong, *words[n + 1:]]) for n, word in enumerate(words) for wrong in WORDS.get(word, ())]
 
 
-def addNames(rom, seed, traps):
+def addNames(rom, seed):
     from assembler import Assembler
     from locations.constants import MINUS_FIRST
     from utils import formatText
@@ -303,8 +318,7 @@ def addNames(rom, seed, traps):
                 at += len(text)
             pointers += places[text].to_bytes(2, "little")
         bank[POINTERS - 0x4000:POINTERS - 0x4000 + len(pointers)] = pointers
-    if traps:
-        store(BANK, CODE % {"minus": MINUS_FIRST, "versions": VERSIONS, "pointers": POINTERS}, [[formatText(name) for name in wrong.get(item, ["???"] * VERSIONS)] for item in range(max(names) + 1)])
+    store(BANK, CODE % {"minus": MINUS_FIRST, "versions": VERSIONS, "pointers": POINTERS}, [[formatText(name) for name in wrong.get(item, ["???"] * VERSIONS)] for item in range(max(names) + 1)])
     prize = lambda name: formatText('PRIZE "%s"' % name)
     rows = [[prize(name) for name in (names.get(item, "???"), *wrong.get(item, ["???"] * VERSIONS))] for item in range(0x100)]
     store(PRIZES, PRIZE_CODE % POINTERS, rows[:HALF])

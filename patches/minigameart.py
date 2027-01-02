@@ -71,7 +71,7 @@ DRAPE = "21223223 " * 8, "21223223 21223223 21223223 22223223 22222223 33333333 
 # Two of the wall behind the counter, two of what is behind the targets (one with a rail), and the colors of each two
 BRICK = ("00000000 " * 7 + "11111111", "00000001 " * 7 + "11111111"), ((16, 10, 5), (12, 7, 3), (7, 4, 1), (0, 0, 0))
 BACK = ("00000000 00000000 00010000 00000000 00000000 00000000 00000000 00000000", "00000000 00000100 00000000 00000000 00000000 00000000 11111111 22222222"), ((2, 11, 6), (6, 17, 9), (1, 7, 4), (0, 0, 0))
-HOST, SHY_GUY = 0xC4, 0x58      # the sheets of the game with who runs the games, and with the Shy Guy
+HOST, SHY_GUY, BEAR = 0xC4, 0x58, 0x69  # the sheets of the game with the rabbit who runs the gallery, with the Shy Guy, and with the bear
 BOO = (0x97, 12)                # the sheet of the game with him, and which of its sprites he is
 
 

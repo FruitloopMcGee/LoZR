@@ -2,7 +2,7 @@
 runs it: it stands there, takes the rupees, and the game is its own doing, too.
 
 A game's sprites are 8 pictures of 8x16, which the LoZR core takes straight from the ROM in the place of the sprites $F0 to $FF (patches/roompieces.py Pictures asks GamePictures)."""
-from patches import banks, minigameart
+from patches import banks, lensgame, minigameart
 
 BANK, CODE = banks.MINIGAMES, 0x5000
 SPRITES_BANK = banks.MINIGAME_SPRITES           # the sprites' pictures, sets of $100 (and the next two banks)
@@ -79,6 +79,8 @@ Entity:
     jp   c, Hall
     cp   $%(gallery)02X - $%(hall)02X
     jp   z, Gallery
+    cp   $%(lens)02X - $%(hall)02X
+    jp   z, Lens
     ret
 
 ; z: the game runs (no text, no menu, the room does not change)
@@ -185,6 +187,18 @@ Sprites:
     ld   a, $03
     ld   [G_SHOWN], a
     ld   a, $02                 ; wBlockItemUsage: no items here
+    ld   [$C50A], a
+    ret
+
+; He has the prize, and no game runs: he can use his items again (what he took may be an ambush)
+Items:
+    ld   a, [G_STEP]
+    and  a
+    ret  nz
+    call Status
+    bit  4, [hl]
+    ret  z
+    xor  a
     ld   [$C50A], a
     ret
 
@@ -380,7 +394,12 @@ AtTable:
     ld   d, a
     ldh  a, [$FF98]
     ld   e, a
+    ldh  a, [$FFF6]             ; (the bear's is higher)
+    cp   $%(lens)02X
     ldh  a, [$FF99]
+    jr   nz, .rabbits
+    add  a, %(table)d - %(lens_table)d
+.rabbits:
     ld   h, a
     ld   a, d
     and  a
@@ -439,6 +458,7 @@ One:
     ret
 .looks:
     db   $F4, $09, $FE, $0B, $FA, $08, $FC, $08, $FC, $48, $F0, $0A, $F0, $2A, $6A, $22, $68, $22, $6E, $22, $6C, $22, $68, $02, $6A, $02, $6C, $02, $6E, $02
+    db   $F2, $0F, $F4, $0C, %(rupees)s, $F6, $0A ; (patches/lensgame.py)
 ; Two beside each other: a: which of PAIRS
 Two:
     push hl
@@ -462,7 +482,7 @@ Two:
     pop  hl
     ret
 .looks:
-    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C, $6A, $22, $68, $22, $6E, $22, $6C, $22, $7C, $00, $7E, $00, $F6, $08, $F8, $08, $68, $02, $6A, $02, $6C, $02, $6E, $02, $FA, $0E, $FA, $2E
+    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C, $6A, $22, $68, $22, $6E, $22, $6C, $22, $7C, $00, $7E, $00, $F6, $08, $F8, $08, $68, $02, $6A, $02, $6C, $02, $6E, $02, $FA, $0E, $FA, $2E, $F0, $0E, $F0, $2E
 
 ; ---- The shooting gallery
 Gallery:
@@ -502,6 +522,7 @@ Gallery:
     dec  e
     jr   nz, .step
     call Sprites
+    call Items
     call GalleryDraws
     call $3D8A                  ; CopyEntityPositionToActivePosition
     ld   a, [G_PAN]
@@ -1656,16 +1677,18 @@ def addCode(rom, rooms, doors):
     from assembler import Assembler
     from utils import formatText
     listed = [n for screen in doors for x, room in (*screen, *((0, None),) * (3 - len(screen))) for n in (x, (room or 0) & 0xFF)]
+    text_ids, texts = {**TEXT_IDS, **lensgame.TEXT_IDS}, {**TEXTS, **lensgame.TEXTS}
     asm = Assembler()
-    asm.process(CODE_ASM % {"hall": 0x6C, "gallery": rooms["gallery"] & 0xFF, "door_y": 0x44, "doors": ", ".join(map(str, listed)), "price": PRICE, "nearly": 99 - PRICE, "played": PLAYED, "beaten": BEATEN, "good_text": list(TEXT_IDS).index("good"),
-                            "texts": ", ".join(str(n) for number in TEXT_IDS.values() for n in (number & 0xFF, number >> 8)),
-                            **{name: n for n, name in enumerate(TEXT_IDS) if name != "good"},
+    asm.process((CODE_ASM + lensgame.CONSTANTS + lensgame.CODE) % {**lensgame.names(), "lens": rooms["lens"] & 0xFF, "rupees": ", ".join("$F6, $%02X" % (8 | n) for n in lensgame.RUPEES),
+                            "hall": 0x6C, "gallery": rooms["gallery"] & 0xFF, "door_y": 0x44, "doors": ", ".join(map(str, listed)), "price": PRICE, "nearly": 99 - PRICE, "played": PLAYED, "beaten": BEATEN, "good_text": list(text_ids).index("good"),
+                            "texts": ", ".join(str(n) for number in text_ids.values() for n in (number & 0xFF, number >> 8)),
+                            **{name: n for n, name in enumerate(text_ids) if name != "good"},
                             "arrows": ARROWS, "perfect": PERFECT, "good": GOOD, "good_prize": GOOD_PRIZE,
                             "apart": APART, "boo_step": BOO_STEP, "sets": HARD_ARROWS + 1, "hard_arrows": HARD_ARROWS, "hard_prize": HARD_PRIZE, "table": TABLE, "front": FRONT, "front_looks": FRONT_LOOKS, "boo_stays": BOO_STAYS, "boo_prize": BOO_PRIZE,
                             "boo_fades": BOO_FADES, "above": ABOVE, "above_looks": ABOVE_LOOKS, "solid": SOLID, "pictures": 0x4400}, base_address=CODE, bank=BANK)
     asm.link()
     code, bank = list(asm.getSections())[0].data, rom.banks[BANK]
-    assert not any(bank[CODE - 0x4000:]) and CODE + len(code) <= 0x8000
+    assert not any(bank[CODE - 0x4000:lensgame.PAGES - 0x4000]) and CODE + len(code) <= lensgame.PAGES
     bank[CODE - 0x4000:CODE - 0x4000 + len(code)] = code
     assert not any(any(rom.banks[SPRITES_BANK + n]) for n in range(3)), "in use"
     target, burst, arrow, marks, mark = (minigameart.sprite(text) for text in minigameart.GALLERY_SPRITES)
@@ -1675,9 +1698,11 @@ def addCode(rom, rooms, doors):
             n = look * (HARD_ARROWS + 1) + left
             page = rom.banks[SPRITES_BANK + n // 0x40]
             page[n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = target + burst + arrow + minigameart.boo(rom, look % 8) + (table if look == 8 else marks) + mark + minigameart.sprite(minigameart.number(left))
-    for name, number in TEXT_IDS.items():
+    n = lensgame.TABLE_SET
+    rom.banks[SPRITES_BANK + n // 0x40][n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = lensgame.sprites()
+    for name, number in text_ids.items():
         assert bytes(rom.texts[number]) in (b"", b"\xFF"), "text %03X is in use" % number
-        text, ask = TEXTS[name]
+        text, ask = texts[name]
         rom.texts[number] = formatText(text, ask=ask)
     rom.banks[0x20][ENTITY * 3:ENTITY * 3 + 3] = bytes((CODE & 0xFF, CODE >> 8, BANK))
     for table in (0x0000, 0x00FB, 0x01F6, 0x02F1, 0x03EC):  # by entity: physics, hitbox, what hits it, options

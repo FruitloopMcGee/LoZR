@@ -150,7 +150,7 @@ MessageAddSpace:
 
 ShopNameFar:
     ; a = an item: what the shop calls it, as ItemNameFar: a trap is what it looks like, with a mistake in its name (patches/trapnames.py)
-#IF TRAPS
+#IF TRAP_NAMES
     push bc
     call TrapLooksFar
     ld   a, b
@@ -167,7 +167,7 @@ ShopNameFar:
 #ENDIF
     jr   ShopItemNameFar
 
-#IF TRAPS
+#IF TRAP_NAMES
 TrapLooksFar:
     ; a = an item -> b = 0: no trap, c = it, or 1-4: the version of the name of c, which it looks like
     ld   c, a
@@ -187,7 +187,7 @@ PrizeMessage:
 #IF MYSTERY_ITEMS
     ld   c, $FE
 #ELSE
-#IF TRAPS
+#IF TRAP_NAMES
     call TrapLooksFar
 #ENDIF
 #ENDIF

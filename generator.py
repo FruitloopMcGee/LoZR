@@ -145,7 +145,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     patches.wallets.setConstants(settings)
     patches.rupees.setConstants()
     patches.traps.setConstants(settings)
-    patches.trapnames.setConstants()
+    patches.trapnames.setConstants(settings.traps or patches.minigames.games(settings))
     patches.nothing.setConstants(settings)
     patches.runstats.setConstants()
     patches.pickups.setConstants()
@@ -558,7 +558,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.traps.addTraps(rom, settings)
         patches.traps.addTrapLooks(rom, item_list, seed, settings)
     if settings.traps or patches.minigames.games(settings):
-        patches.trapnames.addNames(rom, seed, bool(settings.traps))
+        patches.trapnames.addNames(rom, seed)
     if settings.mysteryitems:
         patches.mystery.addMysteryItems(rom)
     if settings.skipfishing:

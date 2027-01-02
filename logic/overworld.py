@@ -2,7 +2,7 @@ from .requirements import *
 from .location import Location
 from locations.all import *
 import patches.bombcaves
-from patches.minigames import checks
+from patches.minigames import checks, needs
 import worldSetup
 
 
@@ -324,8 +324,8 @@ class World:
         mermaid_statue.add(TradeSequenceItem(0x297, TRADING_ITEM_MAGNIFYING_GLASS))
         self._addEntrance("animal_phone", animal_village, self._createShopSanity(options, 7, 0x2E3), None)
         minigames = Location("Minigames") if checks(options) else None
-        for room in checks(options):  # (he lends what it takes, and a game costs next to nothing)
-            Location().add(Minigame(room)).connect(minigames, None)
+        for room in checks(options):
+            Location().add(Minigame(room)).connect(minigames, needs(room, options, r))
         self._addEntrance("animal_house1", animal_village, minigames, None)
         self._addEntrance("animal_house2", animal_village, None, None)
         self._addEntrance("animal_house3", animal_village, goathouse, None)
