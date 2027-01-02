@@ -108,7 +108,7 @@ def addHall(rom, chosen):
     for name, layout in (("gallery", GALLERY),):
         if name in behind_doors:
             room, column = behind_doors[name]
-            _store(rom, room, layout, [(8, 6, minigamecode.ENTITY)], [ObjectWarp(1, MAP, HALL[column // 10] & 0xFF, column % 10 * 16 + 8, 0x42)])
+            _store(rom, room, layout, [(8, 6, minigamecode.ENTITY), (minigamecode.MARKS // 16, 6, minigamecode.ENTITY)], [ObjectWarp(1, MAP, HALL[column // 10] & 0xFF, column % 10 * 16 + 8, 0x42)])
             rom.banks[PALETTE_OF[0]][PALETTE_OF[1] + (room & 0xFF)] = GALLERY_SET
             rom.room_sprite_data_indoor[room - 0x100] = bytes([0xFF, minigameart.HOST, minigameart.SHY_GUY, minigameart.BOO[0]])
     minigamecode.addCode(rom, ROOMS,
@@ -183,15 +183,17 @@ def _addGallery(rom):
     def look(number):  # an object's four tiles and their attributes
         return (list(rom.banks[OBJECT_TILES[0]][OBJECT_TILES[1] + number * 4:OBJECT_TILES[1] + number * 4 + 4]), list(looks[ATTRIBUTES[1] + number * 4:ATTRIBUTES[1] + number * 4 + 4]))
     back, curtain = ([0x0A, 0x0A, 0x0B, 0x0B], [7, 0x27, 7, 0x27]), ([4, 4, 6, 6], [SLOTS["red"][0]] * 4)
-    for y, what in enumerate((curtain, back, back, look(BRICK))):
-        for x, (tiles, attributes) in enumerate([look(0x23), *[what] * 8, look(0x24)]):
-            for n in range(4):
-                cell = (y * 2 + n // 2) * 32 + x * 2 + n % 2
-                bank[minigamecode.ABOVE - 0x4000 + cell], bank[minigamecode.ABOVE_LOOKS - 0x4000 + cell] = tiles[n], attributes[n]
-    for row in range(2, 6):  # the drapes are in front of the sprites ($80): what comes and goes there does so behind them
-        for column, flip in ((2, 0), (17, 0x20)):
-            bank[minigamecode.ABOVE - 0x4000 + row * 32 + column] = 7 if row == 5 else 5
-            bank[minigamecode.ABOVE_LOOKS - 0x4000 + row * 32 + column] = SLOTS["red"][0] | 0x80 | flip
+    def draw(at, looks_at, rows, drapes):  # drapes: {row: tile}: they are in front of the sprites ($80): what comes and goes does so behind them
+        for y, row in enumerate(rows):
+            for x, (tiles, attributes) in enumerate(row):
+                for n in range(4):
+                    cell = (y * 2 + n // 2) * 32 + x * 2 + n % 2
+                    bank[at - 0x4000 + cell], bank[looks_at - 0x4000 + cell] = tiles[n], attributes[n]
+        for y, tile in drapes.items():
+            for column, flip in ((2, 0), (17, 0x20)):
+                bank[at - 0x4000 + y * 32 + column], bank[looks_at - 0x4000 + y * 32 + column] = tile, SLOTS["red"][0] | 0x80 | flip
+    draw(minigamecode.ABOVE, minigamecode.ABOVE_LOOKS, [[look(0x23), *[what] * 8, look(0x24)] for what in (curtain, back, back, look(BRICK))], {y: 5 for y in range(2, 8)})
+    draw(minigamecode.FRONT, minigamecode.FRONT_LOOKS, [[look(number) for number in row] for row in GALLERY[:4]], {0: 5, 1: 5, 2: 5, 3: 7})
     plays = [[0x23, *[what] * 8, 0x24] for what in (BRICK,) * 6 + (DOOR, 0x0D)]
     for n, row in enumerate(plays + GALLERY):
         bank[minigamecode.SOLID - 0x4000 + n * 16:minigamecode.SOLID - 0x4000 + n * 16 + 16] = bytes([0xFF, *row, *[0xFF] * 5])
