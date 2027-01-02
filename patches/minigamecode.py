@@ -479,7 +479,7 @@ Two:
     pop  hl
     ret
 .looks:
-    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C, $6A, $22, $68, $22, $6E, $22, $6C, $22, $7C, $00, $7E, $00, $F6, $08, $F8, $08, $68, $02, $6A, $02, $6C, $02, $6E, $02, $FA, $0E, $FA, $2E
+    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C, $6A, $22, $68, $22, $6E, $22, $6C, $22, $7C, $00, $7E, $00, $F6, $08, $F8, $08, $68, $02, $6A, $02, $6C, $02, $6E, $02, $F0, $0E, $F0, $2E
 
 ; ---- The shooting gallery
 Gallery:
@@ -1690,11 +1690,11 @@ def addCode(rom, rooms, doors):
     assert not any(any(rom.banks[SPRITES_BANK + n]) for n in range(3)), "in use"
     target, burst, arrow, marks, mark = (minigameart.sprite(text) for text in minigameart.GALLERY_SPRITES)
     table = minigameart.sprite(minigameart.TABLE)
-    for look in range(9):  # (BooLooks. 8: with the table in the place of the marks)
+    for look in range(9):  # (BooLooks. 8: while one sees the table: that, the arrows, and what of the new items may lie on it)
         for left in range(HARD_ARROWS + 1):
             n = look * (HARD_ARROWS + 1) + left
             page = rom.banks[SPRITES_BANK + n // 0x40]
-            page[n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = target + burst + arrow + minigameart.boo(rom, look % 8) + (table if look == 8 else marks) + mark + minigameart.sprite(minigameart.number(left))
+            page[n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = (table + burst + arrow + burst + minigameart.newItems() if look == 8 else target + burst + arrow + minigameart.boo(rom, look) + marks + mark) + minigameart.sprite(minigameart.number(left))
     n = lensgame.SPRITE_SET
     rom.banks[SPRITES_BANK + n // 0x40][n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = lensgame.sprites()
     for name, number in text_ids.items():

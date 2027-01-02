@@ -1,4 +1,5 @@
 """The pictures over the doors of the minigames' hall (patches/minigames.py), and the doorway. 16x16 each: . the wall, 1 and 2 the picture's own colors, 3 black"""
+from patches import pieceart
 RED, BROWN, BLUE = ((31, 31, 31), (30, 4, 4)), ((29, 19, 8), (18, 8, 2)), ((18, 26, 31), (6, 10, 26))  # the colors 1 and 2
 ICONS = {
     "gallery": ("red", """
@@ -96,6 +97,11 @@ def boo(rom, look):
         low, high = data[n * 2] & stays, data[n * 2 + 1] & stays
         found += bytes([low, high]) if look > 4 else bytes([low | high, 0])
     return bytes(found)
+
+
+def newItems():
+    """The cane, the Ice Rod and the raft, as sprites at the places where they are in all rooms (patches/pieceart.py)"""
+    return b"".join(sprite(art) for art in (pieceart.SOMARIA_SPRITE, pieceart.ICE_ROD_SPRITE, "\n".join(row[:8] for row in pieceart.RAFT_ITEM.split())))
 
 
 # 8 wide, 16 high: 1 black, 2 the color, 3 light. Half a target, half of it as it bursts (1 gold, 2 red, 3 black), an arrow, two marks for hit ones, the upper one of these

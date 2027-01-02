@@ -5,7 +5,7 @@ It is all one room of the game, LENS. The others are only drawn: the background 
 one that was drawn last (patches/minigamecode.py has the gallery, and what both use)."""
 from patches import minigameart
 
-HOST, EASEL = (0x70, 0x48), (0x88, 0x50)  # where the painter of Animal Village is, and his easel next to him, as in his house. The prize is painted on it: Link reads it from below
+HOST, EASEL = (0x68, 0x48), (0x84, 0x58)  # where the painter of Animal Village is, and his easel next to him, as in his house (but larger: 24x40, there are things that are 16 wide). The prize is painted on it: Link reads it from below
 AMOUNTS = (1, 5, 10, 20, 50)    # what is in the wrong chest of each room
 AGAIN = 100                     # the last chest, once the prize is gone
 COLORS = {"green": ((18, 28, 18), (3, 18, 8), (1, 10, 5)), "blue": ((18, 25, 31), (5, 13, 28), (2, 6, 16)), "red": ((31, 25, 21), (28, 4, 6), (15, 1, 4)),
@@ -16,7 +16,7 @@ STAR = ((31, 31, 31), (31, 31, 26), (31, 28, 10), (0, 0, 0))  # the sparkle has 
 GOLD_FLOOR = ((31, 31, 21), (25, 18, 5), (21, 14, 2), (11, 7, 1))
 CHEST = ((31, 31, 17), (23, 0, 5), (8, 0, 4), (0, 0, 0))
 EASEL_TILES, FLOOR_TILES = (0x32, 0x0E60), (0x2D, 0x0E00)  # the game's easel: the left half, 8x32. And the floor of a house, 16x16
-EASEL_COLORS = ((29, 23, 11), (31, 31, 31), (21, 13, 5), (0, 0, 0))  # of the easel in the room (the gold floor's, until the last room)
+EASEL_COLORS = ((31, 31, 31), (29, 23, 11), (21, 13, 5), (0, 0, 0))  # of the easel in the room (the gold floor's, until the last room)
 CHEST_TILES = 0x2D, (0x0400, 0x0420, 0x0500)  # the game's chest: the left half of its lid, closed and open, and of what is below
 CHEST_X, CHEST_Y = (3, 6), 3    # the chests' squares
 SHOUT = {"lost": 0xE1, "won": 0xE2, "left": 0xE3}  # G_STEP as he comes back to the painter
@@ -44,7 +44,7 @@ PAGES = 0x7000                  # $100 each: the tiles of the front room, of a r
                                 # front room, of the rooms with the carpet in palette 6, in 7, and of the last one
 SOLID = 0x7E00                  # $80 each, of these three
 PICTURES = 0x4500
-EASEL_TILE = 9                  # its four tiles there
+EASEL_TILE = 9                  # its tiles there: the left side, the middle (the other side is as the left one)
 
 CONSTANTS = """
 L_ROOM      := G_STEP + 20      ; which room he is in: 0: the painter's, 1 to 6
@@ -66,6 +66,16 @@ Lens:
     ldh  a, [$FFEE]             ; hActiveEntityPosX
     cp   %(easel_x)d
     jp   z, LensEasel
+    cp   $88                    ; (the easel as it comes)
+    jr   nz, .host
+    ld   hl, $C200
+    add  hl, bc
+    ld   [hl], %(easel_x)d
+    ld   hl, $C210
+    add  hl, bc
+    ld   [hl], %(easel_y)d
+    ret
+.host:
     ld   hl, $C290              ; wEntitiesStateTable
     add  hl, bc
     ld   a, [hl]
@@ -153,7 +163,7 @@ LensBack:
     ldh  [$FFBC], a             ; hContinueMusicAfterWarp
     ld   a, $10
     ld   [$D402], a
-    ld   a, $58
+    ld   a, $50
     ld   [$D404], a
     ld   a, $58
     ld   [$D405], a
@@ -224,7 +234,16 @@ LensEasel:
     bit  4, [hl]
     jr   nz, .empty
     ld   a, [G_PAN]
-    add  a, %(easel_y)d - 9
+    add  a, %(easel_y)d - 13
+    ld   e, a
+    ld   hl, $C3B0              ; wEntitiesSpriteVariantTable: what it is
+    add  hl, bc
+    ld   a, [hl]
+    cp   $A7                    ; (three hearts: a small one, in the lower half)
+    ld   a, e
+    jr   nz, .high
+    sub  $04
+.high:
     cp   $81
     jr   nc, .empty
     ldh  [$FFEC], a
@@ -235,7 +254,17 @@ LensEasel:
     ld   a, [G_PAN]
     and  a
     ret  nz
-    call LensSolid
+    ldh  a, [$FF98]             ; hLinkPositionX: he does not walk into it (it is larger than an entity)
+    sub  %(easel_x)d - 17
+    cp   $23
+    jr   nc, .beside
+    ldh  a, [$FF99]
+    sub  %(easel_y)d - 38
+    cp   $2E
+    jr   nc, .beside
+    call $0CBE                  ; CopyLinkFinalPositionToPosition
+    call $0CB6                  ; ResetPegasusBoots
+.beside:
     call Runs
     ret  nz
     ld   a, [G_STEP]
@@ -1022,17 +1051,24 @@ def names():
 
 
 def easel(rom):
-    """The left half of the easel, 8x32, as background: with the floor behind it, and a white canvas"""
+    """Tiles of the easel as background: with the floor behind it, and a white canvas. The left side: its top, the canvas, the canvas' end, then the middle: its top, the canvas' end;
+    what is below: the left side, the middle"""
     def pixels(number, at, rows):
         data = rom.banks[number][at:at + rows * 2]
         return [[data[y * 2] >> 7 - x & 1 | (data[y * 2 + 1] >> 7 - x & 1) * 2 for x in range(8)] for y in range(rows)]
     number, at = FLOOR_TILES
-    floor = [*pixels(number, at, 8), *pixels(number, at + 0x20, 8)] * 2
-    found = ""
-    for y, (row, below) in enumerate(zip(pixels(*EASEL_TILES, 32), floor)):
+    floor = [[*pixels(number, at + n, 8), *pixels(number, at + n + 0x20, 8)] for n in (0, 0x10)]
+    left = pixels(*EASEL_TILES, 32)
+    middle = [[row[7]] * 8 if y < 26 else [0] * 8 for y, row in enumerate(left)]  # (its legs are at the sides)
+    def tile(part, first):
         # its colors: 1 black, 2 orange (the canvas: rows 8 to 21), 3 light. The floor's: 0 light, 1 the wood, 2 dark
-        found += "".join(str({0: {0: 1, 1: 0, 2: 2, 3: 3}[under], 1: 3, 2: 1 if 8 <= y < 22 else 2, 3: 2}[color]) for color, under in zip(row, below)) + " "
-    return minigameart.small(found)
+        behind = floor[part is left]
+        canvas = first in (8, 16)  # (the floor's lightest color is the white there)
+        return "".join(str({0: max(under, 1) if canvas else under, 1: 3, 2: 0 if 8 <= y < 22 else 2, 3: 2}[color])
+                       for y in range(first, first + 8) for color, under in zip(part[y], behind[y % 8 + 8 * (first in (8, 16))]))
+    def eight(text):
+        return " ".join(text[n:n + 8] for n in range(0, 64, 8))
+    return b"".join(minigameart.small(eight(tile(part, first))) for part, first in ((left, 0), (left, 8), (left, 16), (middle, 0), (middle, 16), (left, 24), (middle, 24)))
 
 
 def addRooms(rom, bank, frame, look):
@@ -1082,9 +1118,13 @@ def addRooms(rom, bank, frame, look):
             data[(4 + n // 2) * 32 + 9 + n % 2] = tile
         return data
     first = frameOf((0x2D, 0x2E), (0xC1, 0xC2))
-    for y in (0, 1):  # the easel
-        first[EASEL[1] // 16 - 2 + y][EASEL[0] // 16] = [EASEL_TILE + y * 2] * 2 + [EASEL_TILE + y * 2 + 1] * 2, [3, 0x23] * 2
     pages = [cells(first, 0), cells(carpets(6), 0), middle(cells(last, 0), chest[0]), cells(first, 1), cells(carpets(6), 1), cells(carpets(7), 1), middle(cells(last, 1), chest[1])]
+    white = 0x7F                # (a tile with color 0 only)
+    top, canvas, end, middle_top, middle_end, legs, middle_legs = range(EASEL_TILE, EASEL_TILE + 7)
+    for y, (left, middle) in enumerate(((top, middle_top), (canvas, white), (canvas, white), (end, middle_end), (legs, middle_legs))):
+        for x, tile in enumerate((left, middle, left)):
+            at = (EASEL[1] // 8 - 5 + y) * 32 + EASEL[0] // 8 - 1 + x
+            pages[0][at], pages[3][at] = tile, (0x20 if x == 2 else 0) | (0 if y in (0, 4) else 3)  # (the floor's colors, or those with white)
     for n, data in enumerate(pages):
         bank[PAGES - 0x4000 + n * 0x200:PAGES - 0x4000 + n * 0x200 + 0x200] = data
     solid, floor = 0xDE, 0x0D
@@ -1098,4 +1138,4 @@ def addRooms(rom, bank, frame, look):
 
 
 def sprites():
-    return (bytes(0x20) + minigameart.sprite(STAR_SPRITE)).ljust(0x100, b"\0")
+    return ((bytes(0x20) + minigameart.sprite(STAR_SPRITE)).ljust(0x80, b"\0") + minigameart.newItems()).ljust(0x100, b"\0")
