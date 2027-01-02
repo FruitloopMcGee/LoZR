@@ -14,13 +14,13 @@ CONTENTS = {1: 14, 5: 12, 10: 7, 20: 5, 50: 1}  # {rupees: in so many chests}
 AGAIN = 300                                     # once he has the prize
 ITEMS = {1: 0x73, 5: 0x74, 10: 0x74, 20: 0x1C, 50: 0x1B, AGAIN: 0x1E}  # how the game shows them
 TEXT_IDS = {"chest_hello": 0x14C}
-TEXTS = {"chest_hello": ("Welcome, traveler, to my royal pool! One of these chests holds a grand prize. The first costs a mere 5 {RUPEES}, and the price rises like the tide. Do dive in!", None)}
+TEXTS = {"chest_hello": ("Mweep! Water you waiting for? One of these chests has a whale of a prize! It's 5 {RUPEES} a chest, but the price rises like the tide!", None)}
 SHORT = {                                       # (up to 5 lines: these are in our own bank)
-    "chest_more": "Still fishing for the prize? It is here somewhere, I assure you.",
-    "chest_poor": "Alas, your purse has run dry. Do return with the tide!",
-    "chest_found": "Splendid! You have fished out the grand prize! Now, kindly drift along.",
-    "chest_stays": "Ahem. You may drift along now. Mweep.",
-    "chest_back": "Ah, the tide brings you back! This time, one chest holds 300 {RUPEES}.",
+    "chest_more": "Mweep. Nothing yet? There are plenty more chests in the sea!",
+    "chest_poor": "Mweep! No {RUPEES}? Sounds fishy to me. Come back when you have more!",
+    "chest_found": "Mweep?! Holy mackerel, you found it! Okay, now swim along!",
+    "chest_stays": "Mweep! Still here? Don't be so shellfish!",
+    "chest_back": "Mweep! Long time no sea! One of these chests has 300 {RUPEES} in it!",
 }
 SPRITE_SETS = 145                               # by how the king looks (3), then by the price (4). Then the same with the new items in the place of the price
 TILES = 0x4B00                                  # the room's own 16 tiles: 4 and 5 a chest's lid, closed and open, 6 what is below, 7 on the table
