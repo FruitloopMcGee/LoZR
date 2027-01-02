@@ -17,6 +17,7 @@ import patches.tilecolors
 import patches.enemydrops
 import patches.pickups
 import patches.traps
+import patches.trapnames
 import patches.minigames
 import patches.newitems
 import patches.nothing
@@ -144,6 +145,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     patches.wallets.setConstants(settings)
     patches.rupees.setConstants()
     patches.traps.setConstants(settings)
+    patches.trapnames.setConstants()
     patches.nothing.setConstants(settings)
     patches.runstats.setConstants()
     patches.pickups.setConstants()
@@ -249,7 +251,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.maptweaks.tweakMap(rom)
         patches.maptweaks.tweakBirdKeyRoom(rom)
     patches.chest.fixChests(rom)        
-    patches.shop.fixShop(rom, allow_both=settings.shopsanity != '', shopsanity=settings.shopsanity != '')
+    patches.shop.fixShop(rom, allow_both=settings.shopsanity != '', shopsanity=settings.shopsanity != '' or bool(settings.traps))  # (a trap's name depends on what it looks like)
     if settings.evilshop != '':
         patches.evilshop.addEvilShop(rom)
     patches.rooster.patchRooster(rom)
@@ -436,7 +438,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         re.entities.append((1, 6, 0x80))
         re.objects.append(roomEditor.Object(1, 6, 0xA6))
         re.store(rom)
-    if settings.shopsanity != '' or logic.world_setup.shop_prices:
+    if settings.shopsanity != '' or logic.world_setup.shop_prices or settings.traps:
         # After the other shop patches: the shopsanity messages read the prices from here too
         patches.shop.setShopPrices(rom, logic.world_setup.shop_prices or {})
     if logic.world_setup.medicine_price:  # (after the texts: Crazy Tracy says her price)
@@ -555,6 +557,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if settings.traps:
         patches.traps.addTraps(rom, settings)
         patches.traps.addTrapLooks(rom, item_list, seed, settings)
+    if settings.traps or patches.minigames.games(settings):
+        patches.trapnames.addNames(rom, seed, bool(settings.traps))
     if settings.mysteryitems:
         patches.mystery.addMysteryItems(rom)
     if settings.skipfishing:

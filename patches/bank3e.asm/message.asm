@@ -82,7 +82,7 @@ OverrideShopMessage:
 DoShopMessage1:
     call GetRoomItem
     ldh  a, [$FFF1]
-    call ShopItemNameFar
+    call ShopNameFar
     call MessagePad
     ld   hl, ShopMessageOnly
     call MessageCopyString
@@ -102,7 +102,7 @@ DoShopMessage2:
     ldh  a, [hMapRoom]
     ld   e, a
     call $29ED ; Get chest item (in A)
-    call ShopItemNameFar
+    call ShopNameFar
     call MessagePad
     ld   hl, ShopMessageOnly
     call MessageCopyString
@@ -147,6 +147,64 @@ MessageAddSpace:
     ld   a, $ff
     ld   [de], a
     ret
+
+ShopNameFar:
+    ; a = an item: what the shop calls it, as ItemNameFar: a trap is what it looks like, with a mistake in its name (patches/trapnames.py)
+#IF TRAPS
+    push bc
+    call TrapLooksFar
+    ld   a, b
+    and  a
+    ld   a, c
+    jr   z, .right
+    ld   hl, $4003
+    ld   a, TRAP_NAMES_BANK
+    call FarBank
+    pop  bc
+    ret
+.right:
+    pop  bc
+#ENDIF
+    jr   ShopItemNameFar
+
+#IF TRAPS
+TrapLooksFar:
+    ; a = an item -> b = 0: no trap, c = it, or 1-4: the version of the name of c, which it looks like
+    ld   c, a
+    ld   hl, $4000
+    ld   a, TRAP_NAMES_BANK
+    jp   FarBank
+#ENDIF
+
+#IF MINIGAMES
+PrizeMessage:
+    ; rst 8 $4E: what is on a minigame's table (patches/minigamecode.py). Keeps bc
+    push bc
+    call GetRoomItem
+    ldh  a, [$FFF1]
+    ld   c, a
+    ld   b, $00
+#IF MYSTERY_ITEMS
+    ld   c, $FE
+#ELSE
+#IF TRAPS
+    call TrapLooksFar
+#ENDIF
+#ENDIF
+    ld   hl, $4000
+    ld   a, c
+    sub  PRIZE_NAMES_HALF
+    jr   c, .first
+    ld   c, a
+    ld   a, PRIZE_NAMES_BANK + 1
+    jr   .show
+.first:
+    ld   a, PRIZE_NAMES_BANK
+.show:
+    call FarBank
+    pop  bc
+    ret
+#ENDIF
 
 ItemNameFar:
     ; a = an item: put its name into wCustomMessage, de = its end (the $FF). itemnames.asm: c = the item, b = 0: name, 1: shop name.

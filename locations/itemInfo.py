@@ -62,7 +62,9 @@ class ItemInfo:
         if getattr(options, "silverarrows", "") and "BOW" in self.OPTIONS:
             self.OPTIONS += ["SILVER_ARROWS"]
 
-        # Traps can go wherever junk can (not in shops)
+        # Traps can go wherever junk can, and into the shops that do not only have important items
+        if type(self).__name__ == "ShopItem" and getattr(options, "traps", "") and "RUPEES_20" in self.OPTIONS:
+            self.OPTIONS += ["TRAP_DAMAGE"] + list(RUPOORS) + ([MINUS_DROP] if getattr(options, "trapminus", False) else [])
         if "GEL" in self.OPTIONS and type(self).__name__ != "ShopItem":
             self.OPTIONS += ["TRAP_DAMAGE"] + list(RUPOORS)
             if getattr(options, "trapminus", False):

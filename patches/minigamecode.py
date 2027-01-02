@@ -22,7 +22,7 @@ TEXTS = {
     "business": ("C'mon kid, don't put me out of business...", None),
     "no": ("Too bad. Maybe later.", None),
     "poor": ("Thanks kid!\n...\nWait a sec... you don't have enough {RUPEES}! Come back later with some more money, kid.", None),
-    "won": ("WOW! Nice shooting, kid! Here's your prize!", None),
+    "won": ("WOW! Nice shooting, kid! Take your prize!", None),
     "aww": ("Aww man! Here's your prize...", None),                             # the hard game
     "full": ("Aww man! Here's your prize...\nWait a sec, you can't carry all this! Take your 20 {RUPEES} back and we'll call it even!", None),
     "good": ("So close, kid! Here's 30 {RUPEES} for trying!", None),
@@ -1485,16 +1485,22 @@ GalleryTable:
     ld   a, [G_STEP]
     and  a
     jr   nz, GalleryArrows
-    call Status
-    ld   a, [hl]
-    and  $30
-    cp   $20
-    ret  nz
     call AtTable
     ret  nc
     ldh  a, [$FFCC]             ; A
     and  $10
     ret  z
+    call Status
+    ld   a, [hl]
+    and  $30
+    cp   $20
+    jr   z, .takes
+    bit  4, a
+    ret  nz                     ; (the table is empty)
+    ld   a, $4E                 ; PrizeMessage (patches/bank3e.asm/message.asm): what it is. Not once he has won: he takes it
+    rst  8
+    ret
+.takes:
     ld   hl, $C290
     add  hl, bc
     ld   a, [hl]

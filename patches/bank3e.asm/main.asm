@@ -94,7 +94,14 @@ MainJumpTable:
 #ENDIF
 #IF NEW_ITEMS
         dw   UseNewItem                           ; 4D (patches/newitems.py: c: the item)
+#ELSE
+        dw   $0000                                ; 4D
+#ENDIF
+#IF MINIGAMES
+        dw   PrizeMessage                         ; 4E (message.asm: what is on a minigame's table)
+#ENDIF
 
+#IF NEW_ITEMS
 UseNewItem:
         ld   hl, $4006
         ld   a, NEW_ITEMS_BANK
