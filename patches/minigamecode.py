@@ -399,6 +399,26 @@ Prize:
     pop  bc
     ret
 
+; What came out of a chest is his now: it says what it is
+GivesPrize:
+    call Status
+    set  4, [hl]
+    ld   a, [hl]
+    ldh  [$FFF8], a             ; hRoomStatus
+    push bc
+    ld   a, $0E                 ; GiveItemAndMessageForRoom (patches/bank3e.asm/chest.asm)
+    rst  8
+    pop  bc
+    ret
+; -> a: the item that this room has
+RoomItem:
+    push bc
+    ld   a, $12                 ; GetRoomItem
+    rst  8
+    pop  bc
+    ldh  a, [$FFF1]
+    ret
+
 ; -> carry: Link stands at the table and looks at it, from the left or from above
 AtTable:
     ldh  a, [$FF9E]             ; hLinkDirection

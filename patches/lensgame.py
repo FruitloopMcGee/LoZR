@@ -52,7 +52,7 @@ L_RIGHT     := G_STEP + 21      ; 0: the left chest has the key, 1: the right on
 L_TIME      := G_STEP + 22
 L_HALF      := G_STEP + 23      ; the half of the background that is in view: 0: the upper one, $80: the lower one
 L_OPEN      := G_STEP + 24      ; bit 0, 1: this chest is open, 2: the door
-L_FLOATS    := G_STEP + 25      ; what comes out of a chest: 0: nothing, 1: a key, 2: rupees. Where it is
+L_FLOATS    := G_STEP + 25      ; what comes out of a chest: 0: nothing, 1: a key, 2: rupees, 3: the prize, 4: and he has got it. Where it is
 L_X         := G_STEP + 26
 L_Y         := G_STEP + 27
 L_BACK      := G_STEP + 28      ; he was brought back here: SHOUT
@@ -507,12 +507,16 @@ LensChests:
     call LensChanged
     call Status
     bit  4, [hl]
-    jp   z, Prize
+    push af
     ld   a, $50
     ld   [L_X], a
     ld   a, $2C
     ld   [L_Y], a
+    pop  af
     ld   a, $02
+    jr   nz, .again
+    inc  a
+.again:
     ld   [L_FLOATS], a
     ld   a, $04
     ld   [G_STEP], a
@@ -520,6 +524,9 @@ LensChests:
     ld   [L_TIME], a
     ld   a, $01                 ; JINGLE_TREASURE_FOUND
     ldh  [$FFF2], a
+    ld   a, [L_FLOATS]
+    cp   $03
+    ret  z
     ld   a, %(lens_again)d
     jp   Gets
 
@@ -531,12 +538,21 @@ LensOpens:
     dec  [hl]
     jr   z, .out
     ld   a, [hl]
-    cp   $1C
+    cp   $24                    ; (up to right above it)
     ret  c
     ld   hl, L_Y
     dec  [hl]
     ret
 .out:
+    ld   hl, L_FLOATS
+    ld   a, [hl]
+    cp   $03
+    jr   nz, .over
+    inc  [hl]                   ; (it is there until the text is over)
+    ld   a, $0C
+    ld   [L_TIME], a
+    jp   GivesPrize
+.over:
     xor  a
     ld   [G_STEP], a
     ld   a, [L_ROOM]
@@ -951,6 +967,12 @@ LensDraws:
     dec  a
     ld   a, %(key)d
     jr   z, .item
+    ld   a, [L_FLOATS]
+    cp   $03
+    jr   c, .amount
+    call RoomItem
+    jr   .item
+.amount:
     ld   a, [L_ROOM]
     ld   e, a
     ld   d, $00
@@ -966,9 +988,9 @@ LensDraws:
     ld   a, [$C123]
     ld   c, a
     ld   b, $00
-    ld   hl, $C340              ; wEntitiesPhysicsFlagsTable: one sprite
+    ld   hl, $C340              ; wEntitiesPhysicsFlagsTable: up to two sprites
     add  hl, bc
-    ld   [hl], $81
+    ld   [hl], $82
     ldh  a, [$FFEB]             ; hActiveEntityType
     push af
     ld   a, $07                 ; ENTITY_CHEST_WITH_ITEM

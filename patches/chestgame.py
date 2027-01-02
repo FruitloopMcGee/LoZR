@@ -43,7 +43,7 @@ K_RIGHT     := G_STEP + 21      ; where this screen is: 0 or $A0, 0 or $80
 K_BOTTOM    := G_STEP + 22
 K_COUNT     := G_STEP + 23      ; how many are open
 K_AT        := G_STEP + 24      ; the closed chest he is at ($FF: none)
-K_STEP      := G_STEP + 25      ; 1: something comes out of a chest
+K_STEP      := G_STEP + 25      ; something comes out of a chest: 1: rupees, 2: the prize, 3: and he has got it
 K_TIME      := G_STEP + 26
 K_ITEM      := G_STEP + 27      ; what it is, where (on this screen)
 K_X         := G_STEP + 28
@@ -512,9 +512,14 @@ ChestOpens:
     jr   nz, .rupees
     ld   a, [$DA00 + %(chest_main)d]
     bit  4, a
-    jp   z, Prize
     ld   a, $01                 ; JINGLE_TREASURE_FOUND
     ldh  [$FFF2], a
+    jr   nz, .big
+    call RoomItem
+    ld   [K_ITEM], a
+    ld   a, $02
+    jr   .comes
+.big:
     ld   a, %(chest_again)d / 2     ; (more than a byte holds)
     call Gets
     ld   e, %(chest_big)d
@@ -526,6 +531,7 @@ ChestOpens:
     ld   a, e
     ld   [K_ITEM], a
     ld   a, $01
+.comes:
     ld   [K_STEP], a
     ld   a, $28
     ld   [K_TIME], a
@@ -541,15 +547,23 @@ ChestFloats:
     dec  [hl]
     jr   z, .out
     ld   a, [hl]
-    cp   $14
+    cp   $1B                    ; (up to right above it: farther up there is another chest)
     ret  c
     ld   hl, K_Y
     dec  [hl]
     ret
 .out:
-    xor  a
-    ld   [K_STEP], a
+    ld   hl, K_STEP
+    ld   a, [hl]
+    cp   $02
+    jr   z, .his
+    ld   [hl], $00
     ret
+.his:
+    inc  [hl]                   ; (it is there until the text is over)
+    ld   a, $0C
+    ld   [K_TIME], a
+    jp   GivesPrize
 
 ; He reads what is on the table, from below or from above
 ChestTable:
@@ -800,10 +814,14 @@ ChestDraws:
     ld   a, [K_X]
     ldh  [$FFEE], a
     ld   a, [K_Y]
+    and  a
+    jr   nz, .high
+    inc  a                      ; (a sprite at 0 is not shown)
+.high:
     ldh  [$FFEC], a
-    ld   hl, $C340              ; wEntitiesPhysicsFlagsTable: one sprite
+    ld   hl, $C340              ; wEntitiesPhysicsFlagsTable: up to two sprites
     add  hl, bc
-    ld   [hl], $81
+    ld   [hl], $82
     ldh  a, [$FFEB]             ; hActiveEntityType
     push af
     ld   a, $07                 ; ENTITY_CHEST_WITH_ITEM
