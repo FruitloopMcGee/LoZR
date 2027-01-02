@@ -114,6 +114,8 @@ First:
     ld   [hl+], a
     dec  e
     jr   nz, .none
+    ld   a, $05                 ; (all its pictures)
+    ld   [G_LOAD], a
     ldh  a, [$FFBF]             ; hNextDefaultMusicTrack: that of the other minigames
     cp   $02
     jr   z, .music
@@ -394,12 +396,7 @@ AtTable:
     ld   d, a
     ldh  a, [$FF98]
     ld   e, a
-    ldh  a, [$FFF6]             ; (the bear's is higher)
-    cp   $%(lens)02X
     ldh  a, [$FF99]
-    jr   nz, .rabbits
-    add  a, %(table)d - %(lens_table)d
-.rabbits:
     ld   h, a
     ld   a, d
     and  a
@@ -458,7 +455,7 @@ One:
     ret
 .looks:
     db   $F4, $09, $FE, $0B, $FA, $08, $FC, $08, $FC, $48, $F0, $0A, $F0, $2A, $6A, $22, $68, $22, $6E, $22, $6C, $22, $68, $02, $6A, $02, $6C, $02, $6E, $02
-    db   $F2, $0F, $F4, $0C, %(rupees)s, $F6, $0A ; (patches/lensgame.py)
+    db   $F2, $0F               ; (patches/lensgame.py)
 ; Two beside each other: a: which of PAIRS
 Two:
     push hl
@@ -482,7 +479,7 @@ Two:
     pop  hl
     ret
 .looks:
-    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C, $6A, $22, $68, $22, $6E, $22, $6C, $22, $7C, $00, $7E, $00, $F6, $08, $F8, $08, $68, $02, $6A, $02, $6C, $02, $6E, $02, $FA, $0E, $FA, $2E, $F0, $0E, $F0, $2E
+    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C, $6A, $22, $68, $22, $6E, $22, $6C, $22, $7C, $00, $7E, $00, $F6, $08, $F8, $08, $68, $02, $6A, $02, $6C, $02, $6E, $02, $FA, $0E, $FA, $2E
 
 ; ---- The shooting gallery
 Gallery:
@@ -1679,7 +1676,7 @@ def addCode(rom, rooms, doors):
     listed = [n for screen in doors for x, room in (*screen, *((0, None),) * (3 - len(screen))) for n in (x, (room or 0) & 0xFF)]
     text_ids, texts = {**TEXT_IDS, **lensgame.TEXT_IDS}, {**TEXTS, **lensgame.TEXTS}
     asm = Assembler()
-    asm.process((CODE_ASM + lensgame.CONSTANTS + lensgame.CODE) % {**lensgame.names(), "lens": rooms["lens"] & 0xFF, "rupees": ", ".join("$F6, $%02X" % (8 | n) for n in lensgame.RUPEES),
+    asm.process((CODE_ASM + lensgame.CONSTANTS + lensgame.CODE) % {**lensgame.names(), "lens": rooms["lens"] & 0xFF,
                             "hall": 0x6C, "gallery": rooms["gallery"] & 0xFF, "door_y": 0x44, "doors": ", ".join(map(str, listed)), "price": PRICE, "nearly": 99 - PRICE, "played": PLAYED, "beaten": BEATEN, "good_text": list(text_ids).index("good"),
                             "texts": ", ".join(str(n) for number in text_ids.values() for n in (number & 0xFF, number >> 8)),
                             **{name: n for n, name in enumerate(text_ids) if name != "good"},
@@ -1698,7 +1695,7 @@ def addCode(rom, rooms, doors):
             n = look * (HARD_ARROWS + 1) + left
             page = rom.banks[SPRITES_BANK + n // 0x40]
             page[n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = target + burst + arrow + minigameart.boo(rom, look % 8) + (table if look == 8 else marks) + mark + minigameart.sprite(minigameart.number(left))
-    n = lensgame.TABLE_SET
+    n = lensgame.SPRITE_SET
     rom.banks[SPRITES_BANK + n // 0x40][n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = lensgame.sprites()
     for name, number in text_ids.items():
         assert bytes(rom.texts[number]) in (b"", b"\xFF"), "text %03X is in use" % number

@@ -116,8 +116,8 @@ def addHall(rom, chosen):
     behind_doors = {name: (ROOMS[name], column) for column, name in doors.items() if name in ROOMS}
     _addGallery(rom)
     _addLens(rom)
-    places = {"gallery": ((8, 6), (8, minigamecode.TABLE // 16 - 1)), "lens": ((7, 5), (8, lensgame.TABLE // 16 - 1))}  # the host, the table
-    for name, layout, colors, sheets in (("gallery", GALLERY, GALLERY_SET, (0xFF, minigameart.HOST, minigameart.SHY_GUY, minigameart.BOO[0])), ("lens", LENS, LENS_SET, (0xFF, 0xFF, 0xFF, minigameart.BEAR))):
+    places = {"gallery": ((8, 6), (8, minigamecode.TABLE // 16 - 1)), "lens": ((6, 3), (8, lensgame.EASEL[1] // 16 - 1))}  # the host, the table or the easel
+    for name, layout, colors, sheets in (("gallery", GALLERY, GALLERY_SET, (0xFF, minigameart.HOST, minigameart.SHY_GUY, minigameart.BOO[0])), ("lens", LENS, LENS_SET, (0xFF, *minigameart.PAINTER, 0xFF))):
         if name in behind_doors:
             room, column = behind_doors[name]
             _store(rom, room, layout, [(*place, minigamecode.ENTITY) for place in places[name]], [ObjectWarp(1, MAP, HALL[column // 10] & 0xFF, column % 10 * 16 + 8, 0x42)])
@@ -232,7 +232,7 @@ def _addColors(rom, number, place, own):
 def _addLens(rom):
     lensgame.addRooms(rom, rom.banks[BANK], rom.banks[FRAME[0]][FRAME[1]:FRAME[1] + 64], lambda number: _look(rom, number))
     carpet = lambda name: (*lensgame.COLORS[name], (0, 0, 0))
-    _addColors(rom, LENS_SET, LENS_COLORS, {3: lensgame.GOLD_FLOOR, 5: lensgame.WOOD, 6: carpet("green"), 7: carpet("blue")})
+    _addColors(rom, LENS_SET, LENS_COLORS, {3: lensgame.EASEL_COLORS, 5: lensgame.CHEST, 6: carpet("green"), 7: carpet("blue")})
 
 
 def tileset(room):

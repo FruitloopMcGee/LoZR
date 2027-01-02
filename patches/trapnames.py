@@ -152,6 +152,108 @@ PRIZES, HALF = banks.PRIZE_NAMES, 0x60          # two banks: what is on a miniga
 POINTERS = 0x4100
 UNKNOWN = 0xFE                                  # the place of "???" (mystery items)
 
+# What the painter's picture shows (patches/lensgame.py): an item, as in locations/constants.py CHEST_ITEMS. Which dungeon it is for he does not know
+PAINTINGS = {item: text for text, items in (line.split(": ") for line in """
+a bracelet: POWER_BRACELET
+a shield: SHIELD
+a bow: BOW
+a hookshot: HOOKSHOT
+a magic rod: MAGIC_ROD
+a pair of boots: PEGASUS_BOOTS
+an ocarina: OCARINA
+a feather: FEATHER
+a shovel: SHOVEL
+some powder: POWDER_10 MAGIC_POWDER
+some bombs: BOMBS_10 BOMB
+a sword: SWORD
+some flippers: FLIPPERS
+a boomerang: BOOMERANG
+a slimy key: SLIME_KEY
+some medicine: MEDICINE
+a tail key: TAIL_KEY
+an angler key: ANGLER_KEY
+a key with a face: FACE_KEY
+a bird key: BIRD_KEY
+a golden leaf: GOLD_LEAF
+a map: MAP*
+a compass: COMPASS*
+a beak: STONE_BEAK*
+a nightmare key: NIGHTMARE_KEY*
+a small key: KEY*
+a ring of keys: KEYRING*
+a rupee: RUPEES_1 RUPEES_5 RUPEES_20 RUPEES_50 RUPEES_100 RUPEES_200 RUPEES_500 RUPEES_999
+a pile of rupees: MAX_RUPEES
+a seashell: SEASHELL
+nothing at all: MESSAGE NOTHING NO_CHECK
+a toadstool: TOADSTOOL
+a hammer: HAMMER
+an open cave: TAIL_CAVE_OPENED KEY_CAVERN_OPENED ANGLER_TUNNEL_OPENED
+an open shrine: FACE_SHRINE_OPENED
+an open gate: CASTLE_GATE_OPENED
+an open tower: EAGLE_TOWER_OPENED
+a soul: BOSS_SOUL*
+a triforce piece: TRIFORCE_PIECE
+a wallet: WALLET
+some silver arrows: SILVER_ARROWS
+a piece of heart: HEART_PIECE
+a bowwow: BOWWOW
+some arrows: ARROWS_10
+an arrow: SINGLE_ARROW
+a big powder bag: MAX_POWDER_UPGRADE
+a big bomb bag: MAX_BOMBS_UPGRADE
+a big quiver: MAX_ARROWS_UPGRADE
+a red tunic: RED_TUNIC
+a blue tunic: BLUE_TUNIC
+a big heart: HEART_CONTAINER
+a broken heart: BAD_HEART_CONTAINER
+a melody: SONG*
+a cello: INSTRUMENT1
+a conch horn: INSTRUMENT2
+a bell: INSTRUMENT3
+a harp: INSTRUMENT4
+a marimba: INSTRUMENT5
+a triangle: INSTRUMENT6
+an organ: INSTRUMENT7
+a drum: INSTRUMENT8
+a rooster: ROOSTER
+a doll: TRADING_ITEM_YOSHI_DOLL
+a ribbon: TRADING_ITEM_RIBBON
+some dog food: TRADING_ITEM_DOG_FOOD
+some bananas: TRADING_ITEM_BANANAS
+a stick: TRADING_ITEM_STICK
+a honeycomb: TRADING_ITEM_HONEYCOMB
+a pineapple: TRADING_ITEM_PINEAPPLE
+a hibiscus: TRADING_ITEM_HIBISCUS
+a letter: TRADING_ITEM_LETTER
+a broom: TRADING_ITEM_BROOM
+a fishing hook: TRADING_ITEM_FISHING_HOOK
+a necklace: TRADING_ITEM_NECKLACE
+a scale: TRADING_ITEM_SCALE
+a magnifying lens: TRADING_ITEM_MAGNIFYING_GLASS MAGNIFYING_LENS
+some hearts: HEARTS_3
+a red cane: SOMARIA
+an ice rod: ICE_ROD
+a raft: SEA_RAFT
+""".strip().splitlines()) for item in items.split()}
+# Words that only these have
+WORDS.update({word: wrong.split() for word, wrong in (line.split(": ") for line in """
+slimy: slimey slima slimi slymy
+pair: pear pier poir pait
+keys: kays koys kees kiys
+face: fece foce fuce fake
+pile: pale pole pule pele
+rupee: rupea repee ropee rupie
+rupees: rupeas repees ropees rupies
+nothing: nathing nothang nuthing nothong
+open: opan apen opon opun
+shrine: shrone shrane shrene shrina
+big: beg bag bog bug
+quiver: quaver quivor quever quivar
+broken: brokon braken brokan brekon
+melody: maledy molody meledy melady
+golden: goldan galden goldin geldan
+""".strip().splitlines())})
+
 # c: an item -> b: 0: it is none of the traps, or 1 to VERSIONS: which version, c: the item it looks like (as patches/bank3e.asm/chest.asm .trap and MinusLook)
 CODE = """
     jp   Looks                  ; +0
@@ -275,6 +377,7 @@ def setConstants(on):
     assembler.const("TRAP_NAMES", 1 if on else 0)
     assembler.const("TRAP_NAMES_BANK", BANK)
     assembler.const("PRIZE_NAMES_BANK", PRIZES)
+    assembler.const("PAINTINGS_BANK", banks.PAINTINGS)
     assembler.const("PRIZE_NAMES_HALF", HALF)
 
 
@@ -290,7 +393,23 @@ def itemNames():
 def versions(name):
     """All there are: each has a mistake in one word"""
     words = name.split(" ")
-    return [" ".join([*words[:n], wrong, *words[n + 1:]]) for n, word in enumerate(words) for wrong in WORDS.get(word, ())]
+    return [" ".join([*words[:n], wrong, *words[n + 1:]]) for n, word in enumerate(words) for wrong in _wrong(word)]
+
+
+def _wrong(word):
+    found = WORDS.get(word, ())
+    return found or [wrong.lower() for wrong in WORDS.get(word.capitalize(), ())] if word.islower() else found
+
+
+def paintings():
+    """{chest item: what its picture shows}"""
+    from locations.constants import CHEST_ITEMS
+    found = {}
+    for name, number in CHEST_ITEMS.items():
+        text = PAINTINGS.get(name) or PAINTINGS.get(name.rstrip("0123456789") + "*")
+        if text:
+            found[number] = text
+    return found
 
 
 def addNames(rom, seed):
@@ -323,3 +442,8 @@ def addNames(rom, seed):
     rows = [[prize(name) for name in (names.get(item, "???"), *wrong.get(item, ["???"] * VERSIONS))] for item in range(0x100)]
     store(PRIZES, PRIZE_CODE % POINTERS, rows[:HALF])
     store(PRIZES + 1, PRIZE_CODE % POINTERS, rows[HALF:])
+    pictures = paintings()
+    painting = lambda what: formatText("A painting of " + what)
+    rows = [[painting(what) for what in ((pictures[item], *rnd.sample(versions(pictures[item]), VERSIONS)) if item in pictures else ["a question mark"] * (VERSIONS + 1))] for item in range(0x100)]
+    store(banks.PAINTINGS, PRIZE_CODE % POINTERS, rows[:HALF])
+    store(banks.PAINTINGS + 1, PRIZE_CODE % POINTERS, rows[HALF:])

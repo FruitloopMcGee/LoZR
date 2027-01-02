@@ -191,16 +191,20 @@ PrizeMessage:
     call TrapLooksFar
 #ENDIF
 #ENDIF
+    ld   d, PRIZE_NAMES_BANK
+    ldh  a, [hMapRoom]
+    cp   $78                ; the painter's picture
+    jr   nz, .prize
+    ld   d, PAINTINGS_BANK
+.prize:
     ld   hl, $4000
     ld   a, c
     sub  PRIZE_NAMES_HALF
     jr   c, .first
     ld   c, a
-    ld   a, PRIZE_NAMES_BANK + 1
-    jr   .show
+    inc  d
 .first:
-    ld   a, PRIZE_NAMES_BANK
-.show:
+    ld   a, d
     call FarBank
     pop  bc
     ret

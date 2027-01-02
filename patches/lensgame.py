@@ -5,51 +5,49 @@ It is all one room of the game, LENS. The others are only drawn: the background 
 one that was drawn last (patches/minigamecode.py has the gallery, and what both use)."""
 from patches import minigameart
 
-HOST, TABLE = (0x80, 0x68), 0x50  # where the bear is, and the height of his table above him (a text at the top covers neither)
+HOST, EASEL = (0x70, 0x48), (0x88, 0x50)  # where the painter of Animal Village is, and his easel next to him, as in his house. The prize is painted on it: Link reads it from below
 AMOUNTS = (1, 5, 10, 20, 50)    # what is in the wrong chest of each room
 AGAIN = 100                     # the last chest, once the prize is gone
 COLORS = {"green": ((18, 28, 18), (3, 18, 8), (1, 10, 5)), "blue": ((18, 25, 31), (5, 13, 28), (2, 6, 16)), "red": ((31, 25, 21), (28, 4, 6), (15, 1, 4)),
           "purple": ((28, 22, 31), (17, 7, 25), (9, 2, 14)), "gold": ((31, 31, 21), (29, 22, 4), (19, 12, 1))}
 ROOMS = ("green", "blue", "blue", "red", "purple", "gold")
-RUPEES = (0, 3, 3, 2, 5)        # the sprite palettes of these rupees. 5 gets the purple of PURPLE
-PURPLE = ((31, 31, 31), (0, 0, 0), (20, 6, 28), (31, 23, 17))
-STAR = ((31, 31, 31), (31, 31, 26), (31, 28, 10), (0, 0, 0))  # the sparkle has 7
+KEY, RUPEES = 0x1A, (0x73, 0x74, 0x74, 0x1C, 0x1B, 0x1D)  # what comes out of the chests, as the game shows it: a key, 1, 5 (10 looks the same), 20, 50 and 100 rupees
+STAR = ((31, 31, 31), (31, 31, 26), (31, 28, 10), (0, 0, 0))  # the sparkle has the sprite palette 7
 GOLD_FLOOR = ((31, 31, 21), (25, 18, 5), (21, 14, 2), (11, 7, 1))
-WOOD = ((29, 19, 8), (18, 8, 2), (8, 3, 1), (0, 0, 0))
+CHEST = ((31, 31, 17), (23, 0, 5), (8, 0, 4), (0, 0, 0))
+EASEL_TILES, FLOOR_TILES = (0x32, 0x0E60), (0x2D, 0x0E00)  # the game's easel: the left half, 8x32. And the floor of a house, 16x16
+EASEL_COLORS = ((29, 23, 11), (31, 31, 31), (21, 13, 5), (0, 0, 0))  # of the easel in the room (the gold floor's, until the last room)
+CHEST_TILES = 0x2D, (0x0400, 0x0420, 0x0500)  # the game's chest: the left half of its lid, closed and open, and of what is below
 CHEST_X, CHEST_Y = (3, 6), 3    # the chests' squares
-SHOUT = {"lost": 0xE1, "won": 0xE2, "left": 0xE3}  # G_STEP as he comes back to the bear
+SHOUT = {"lost": 0xE1, "won": 0xE2, "left": 0xE3}  # G_STEP as he comes back to the painter
 
 TEXT_IDS = {"lens_hello": 0x144, "lens_more": 0x145, "lens_paid": 0x146, "lens_no": 0x147, "lens_poor": 0x148, "lens_lost": 0x149, "lens_won": 0x14A, "lens_leaves": 0x14B}
 TEXTS = {
-    "lens_hello": ("Mmm, hello, little one! Five rooms, two chests in each. Pick the right ones, and my treasure is yours! 20 {RUPEES}! Hungry for it?", "Yes  No"),
-    "lens_more": ("Mmm, back for seconds? 20 {RUPEES}!", "Yes  No"),
-    "lens_paid": ("Yum, thank you! The door is open. Follow your nose!", None),
-    "lens_no": ("No? More honey for me, then.", None),
-    "lens_poor": ("Ohh... your purse is as empty as my belly. Come back with more {RUPEES}!", None),
-    "lens_lost": ("Aww, that was a bad apple! Cheer up, little one.", None),
-    "lens_won": ("Mmm! What a nose you have!", None),
-    "lens_leaves": ("Ohh? You don't want your treat?", None),
+    "lens_hello": ("Bonjour, mon ami! Would you like to try my little game? Only 20 {RUPEES}!", "Yes  No"),
+    "lens_more": ("Ah, mon ami! Care to play again?", "Yes  No"),
+    "lens_paid": ("Magnifique! One chest holds a key, the other some {RUPEES}. Find 5 keys in a row, and win this prize I've painted a picture of! Bonne chance!", None),
+    "lens_no": ("I see, I see. C'est la vie!", None),
+    "lens_poor": ("Oh, pardon, mon ami, but it seems you don't have enough {RUPEES}. Come back later with more money!", None),
+    "lens_lost": ("Ah, quel dommage! Talk to me if you want to play again, mon ami.", None),
+    "lens_won": ("Sacrebleu! You did it! Say... you don't happen to have a fancy lens or anything... do you...?", None),
+    "lens_leaves": ("Attendez! You don't want your prize?", None),
 }
-# 8x8 each: the left half of a chest: its closed and its open lid, and what is below. The front of the platform, its stairs
+# 8x8 each: the front of the platform, its stairs
 TILES = ("""
-    33333333 30000000 30000000 30000000 30000000 31111111 33333333 30000033""", """
-    33333333 31111111 32222222 32222222 32222222 33333333 33333333 30000033""", """
-    30000030 30000033 30000000 30000000 31111111 33333333 22222222 33333333""", """
     33333333 11111111 22222223 22222223 22222223 22222223 22222223 33333333""", """
     00000000 11111111 11111111 22222222 00000000 11111111 11111111 22222222""")
-TABLE_SET = 144                 # its set of sprites (patches/minigamecode.py Sprites)
-SPRITES = ("""
-    ........ ........ ........ ...2.... ...1.... ..212... 2111112. ..212... ...1.... ...2.... ........ ........ ........ ........ ........ ........""", """
-    ........ ..3333.. .311113. 31133113 313..313 31133113 .311113. ..3113.. ...313.. ...3113. ...3133. ...3113. ...3133. ...333.. ........ ........""", """
-    ...11... ..1331.. .133221. 13322221 13222221 13222221 13222221 13222221 13222221 13222221 13222221 .122221. ..1221.. ...11... ........ ........""")
+SPRITE_SET = 144                # its set of sprites (patches/minigamecode.py Sprites)
+STAR_SPRITE = """
+    ........ ........ ........ ...2.... ...1.... ..212... 2111112. ..212... ...1.... ...2.... ........ ........ ........ ........ ........ ........"""
 
 PAGES = 0x7000                  # $100 each: the tiles of the front room, of a room with two chests and of the last one (two each: its upper and lower half), then the attributes of the
                                 # front room, of the rooms with the carpet in palette 6, in 7, and of the last one
 SOLID = 0x7E00                  # $80 each, of these three
 PICTURES = 0x4500
+EASEL_TILE = 9                  # its four tiles there
 
 CONSTANTS = """
-L_ROOM      := G_STEP + 20      ; which room he is in: 0: the bear's, 1 to 6
+L_ROOM      := G_STEP + 20      ; which room he is in: 0: the painter's, 1 to 6
 L_RIGHT     := G_STEP + 21      ; 0: the left chest has the key, 1: the right one
 L_TIME      := G_STEP + 22
 L_HALF      := G_STEP + 23      ; the half of the background that is in view: 0: the upper one, $80: the lower one
@@ -58,14 +56,16 @@ L_FLOATS    := G_STEP + 25      ; what comes out of a chest: 0: nothing, 1: a ke
 L_X         := G_STEP + 26
 L_Y         := G_STEP + 27
 L_BACK      := G_STEP + 28      ; he was brought back here: SHOUT
+L_KEY       := G_STEP + 29      ; he has a key
+L_PUSHES    := G_STEP + 30      ; for so many frames he pushes against the door
 """
 
 # Steps (G_STEP): 0: he walks around, 1: a text with more to come (G_HARD), 2: the next room is drawn, 3: the view goes up, 4: a chest opens, 5: he has lost
 CODE = """
 Lens:
-    ldh  a, [$FFEE]             ; hActiveEntityPosX: the table's entity is farther right
-    cp   $88
-    jp   z, LensTable
+    ldh  a, [$FFEE]             ; hActiveEntityPosX
+    cp   %(easel_x)d
+    jp   z, LensEasel
     ld   hl, $C290              ; wEntitiesStateTable
     add  hl, bc
     ld   a, [hl]
@@ -118,7 +118,7 @@ Lens:
     call LensPictures
     call LensDraws
     call $3D8A                  ; CopyEntityPositionToActivePosition
-    call LensBear
+    call LensHost
     call Runs
     ret  nz
     ld   a, [L_ROOM]
@@ -143,7 +143,7 @@ Lens:
     dec  [hl]
     ret  nz
     ld   a, %(s_lost)d
-; He is back with the bear. a: SHOUT
+; He is back with the painter. a: SHOUT
 LensBack:
     ld   [G_STEP], a
     ld   a, $78
@@ -153,107 +153,95 @@ LensBack:
     ldh  [$FFBC], a             ; hContinueMusicAfterWarp
     ld   a, $10
     ld   [$D402], a
-    ld   a, $60
+    ld   a, $58
     ld   [$D404], a
-    ld   a, $68
+    ld   a, $58
     ld   [$D405], a
     jp   $0C83                  ; ApplyMapFadeOutTransition
 
-; ---- The bear. He goes down with the room as the view goes up
-LensBear:
+; ---- The painter. He goes down with the room as the view goes up
+LensHost:
     ld   a, [L_ROOM]
     and  a
     ret  nz
     ldh  [$FFF1], a             ; hActiveEntitySpriteVariant
-    ldh  a, [$FFE7]             ; he stirs
+    ld   hl, LensPainter
+    ldh  a, [$FFE7]             ; he paints something
     and  $20
-    ld   hl, .stirs
-    jr   z, .upper
-    ld   hl, .stirs2
-.upper:
-    ld   a, [G_PAN]
-    add  a, %(host_y)d - 8
-    cp   $81
-    jr   nc, .hidden
-    ldh  [$FFEC], a             ; hActiveEntityVisualPosY
-    push hl
-    ld   c, $03
-    call $3CE6                  ; RenderActiveEntitySpritesRect
-    pop  hl
-    ld   a, $03
-    call $3DA0
-.hidden:
-    ld   a, [$C123]
-    ld   c, a
-    ld   b, $00
-    ld   a, [G_PAN]
-    add  a, %(host_y)d + 8
-    cp   $81
-    jr   nc, .gone
-    ldh  [$FFEC], a
-    ld   hl, .stands
-    ld   c, $03
-    call $3CE6
-    ld   a, $03
-    call $3DA0
-.gone:
-    ld   a, [$C123]
-    ld   c, a
-    ld   b, $00
-    call $3D8A
+    jr   z, .looks
+    ld   hl, LensPainter + 25
+.looks:
+    ld   a, $05
+    call LensSprites
+    call $3D8A                  ; CopyEntityPositionToActivePosition
     ld   a, [G_PAN]
     and  a
     ret  nz
+LensSolid:
     call $3B5A                  ; CheckLinkCollisionWithEnemy
     ret  nc
     call $0CBE                  ; CopyLinkFinalPositionToPosition
     jp   $0CB6                  ; ResetPegasusBoots
-.stirs:
-    db   $00, $00, $70, $03, $00, $08, $72, $03, $00, $10, $74, $03
-.stirs2:
-    db   $00, $00, $70, $03, $00, $08, $74, $23, $00, $10, $72, $23
-.stands:
-    db   $00, $00, $76, $03, $00, $08, $78, $03, $00, $10, $78, $23
+; a: how many sprites, hl: each: the height of its lower edge, then y, x, tile, attributes. They go down with the room
+LensSprites:
+.sprite:
+    push af
+    ld   a, [G_PAN]
+    add  a, [hl]
+    inc  hl
+    push hl
+    cp   $81                    ; (not on the status bar)
+    jr   nc, .hidden
+    ldh  [$FFEC], a             ; hActiveEntityVisualPosY
+    ld   c, $01
+    call $3CE6                  ; RenderActiveEntitySpritesRect
+    ld   a, $01
+    call $3DA0
+.hidden:
+    pop  hl
+    ld   de, $0004
+    add  hl, de
+    pop  af
+    dec  a
+    jr   nz, .sprite
+    ld   a, [$C123]             ; wActiveEntityIndex
+    ld   c, a
+    ld   b, $00
+    ret
+LensPainter:                    ; (19:6FD9) he looks to the right, and as he paints
+    db   %(host_y)d - 8, $00, $00, $5E, $22, %(host_y)d - 8, $00, $08, $5C, $22, %(host_y)d - 8, $00, $10, $5A, $22, %(host_y)d + 8, $00, $00, $62, $22, %(host_y)d + 8, $00, $08, $60, $22
+    db   %(host_y)d, $00, $10, $50, $22, %(host_y)d - 8, $00, $00, $54, $22, %(host_y)d - 8, $00, $08, $52, $22, %(host_y)d + 8, $00, $00, $58, $22, %(host_y)d + 8, $00, $08, $56, $22
 
-; The table, as the gallery's
-LensTable:
+; What he can win is on the easel until he has got it. (The easel is a part of the room's picture: easel)
+LensEasel:
     ld   a, [L_ROOM]
     and  a
     ret  nz
-    ld   a, [G_PAN]
-    cp   $31
-    ret  nc
-    ld   a, [$C19F]             ; wDialogState: with a text below the table is not in view
+    ld   a, [$C19F]             ; wDialogState: with a text below it is not in view
     cp   $81
     jr   nc, .empty
     call Status
     bit  4, [hl]
     jr   nz, .empty
     ld   a, [G_PAN]
-    add  a, %(lens_table)d - 10
+    add  a, %(easel_y)d - 9
+    cp   $81
+    jr   nc, .empty
     ldh  [$FFEC], a
     ld   a, $04                 ; RenderDroppedKey
     rst  8
 .empty:
-    ld   d, $88
-    ld   e, %(lens_table)d + $40
-    ld   a, $09
-    call Two
     call $3D8A
     ld   a, [G_PAN]
     and  a
     ret  nz
-    call $3B5A
-    jr   nc, .beside
-    call $0CBE
-    call $0CB6
-.beside:
+    call LensSolid
     call Runs
     ret  nz
     ld   a, [G_STEP]
     and  a
     ret  nz
-    call AtTable
+    call LensReads
     ret  nc
     ldh  a, [$FFCC]             ; A
     and  $10
@@ -265,6 +253,23 @@ LensTable:
     rst  8
     ret
 
+; -> carry: Link stands before the easel and looks at it
+LensReads:
+    ldh  a, [$FF9E]             ; hLinkDirection: up
+    cp   $02
+    jr   nz, .no
+    ldh  a, [$FF98]
+    sub  %(easel_x)d - 9
+    cp   $13
+    ret  nc
+    ldh  a, [$FF99]
+    sub  %(easel_y)d + 6
+    cp   $12
+    ret
+.no:
+    and  a
+    ret
+
 ; ---- He walks around
 LensWalks:
     ld   a, [L_ROOM]
@@ -274,7 +279,9 @@ LensWalks:
     and  a
     jr   z, .door
     ld   e, a
-    xor  a
+    ld   a, [G_LOAD]            ; (not before the room is drawn)
+    and  a
+    ret  nz
     ld   [L_BACK], a
     ld   a, e
     cp   %(s_lost)d
@@ -289,7 +296,7 @@ LensWalks:
     ldh  a, [$FF99]
     cp   $18
     jp   c, LensUp
-    call AtTable
+    call LensReads
     ret  c
     ld   a, [L_OPEN]            ; he has paid
     and  a
@@ -311,6 +318,30 @@ LensWalks:
     ldh  a, [$FF99]
     cp   $18
     jp   c, LensUp
+    ld   hl, L_PUSHES           ; he opens the door with the key: he pushes against it
+    ld   a, [L_KEY]
+    and  a
+    jr   z, .noPush
+    ldh  a, [$FF99]
+    cp   $23
+    jr   nc, .noPush
+    ldh  a, [$FF98]
+    sub  $46
+    cp   $15
+    jr   nc, .noPush
+    ldh  a, [$FFCB]             ; hPressedButtonsMask: up
+    and  $04
+    jr   z, .noPush
+    inc  [hl]
+    ld   a, [hl]
+    cp   $08
+    ret  c
+    xor  a
+    ld   [L_KEY], a
+    jp   LensDoor
+.noPush:
+    ld   [hl], $00
+    ldh  a, [$FF99]
     cp   $80
     jr   nc, LensLeaves
     jp   LensChests
@@ -362,12 +393,13 @@ LensTalks:
     ld   a, %(lens_paid)d
     jp   Says
 .opens:
+    ld   a, $02                 ; JINGLE_PUZZLE_SOLVED
+    ldh  [$FFF2], a
+LensDoor:
     ld   hl, L_OPEN
     set  2, [hl]
     ld   a, $04                 ; NOISE_SFX_DOOR_UNLOCKED
     ldh  [$FFF4], a
-    ld   a, $02                 ; JINGLE_PUZZLE_SOLVED
-    ldh  [$FFF2], a
     jp   LensChanged
 
 ; ---- The chests. Is he before one, and opens it?
@@ -420,6 +452,12 @@ LensChests:
     ld   [L_TIME], a
     ld   a, $04                 ; NOISE_SFX_DOOR_UNLOCKED: a chest, too
     ldh  [$FFF4], a
+    ld   a, [L_FLOATS]
+    dec  a
+    jr   nz, .rupees
+    inc  a                      ; JINGLE_TREASURE_FOUND
+    ldh  [$FFF2], a
+.rupees:
     jp   LensChanged
 .last:
     ldh  a, [$FF99]
@@ -483,14 +521,10 @@ LensOpens:
     ld   a, [hl]
     dec  a
     jr   nz, .wrong
-    ld   [hl], a                ; the key opens the door
-    ld   hl, L_OPEN
-    set  2, [hl]
-    ld   a, $04
-    ldh  [$FFF4], a
-    ld   a, $02                 ; JINGLE_PUZZLE_SOLVED
-    ldh  [$FFF2], a
-    jp   LensChanged
+    ld   [hl], a                ; he has the key
+    inc  a
+    ld   [L_KEY], a
+    ret
 .wrong:
     ld   a, $05
     ld   [G_STEP], a
@@ -530,6 +564,13 @@ LensUp:
     jp   Stands
 ; e: for which room
 LensColors:
+    push de
+    ld   a, e
+    cp   $06
+    ld   hl, .floor
+    ld   de, $DC10 + 3 * 8
+    call z, .sprites
+    pop  de
     ld   a, e
     dec  a
     add  a, a
@@ -551,10 +592,8 @@ LensColors:
     inc  de
     dec  b
     jr   nz, .color
-    ld   hl, .purple
-    ld   de, $DC50 + 5 * 8      ; wObjPal1
-    call .sprites
-    ld   de, $DC50 + 7 * 8
+    ld   hl, .star
+    ld   de, $DC50 + 7 * 8      ; wObjPal1
     call .sprites
     ld   hl, $DDD1              ; wPaletteDataFlags
     ld   a, [hl]
@@ -572,8 +611,10 @@ LensColors:
     ret
 .colors:
     db   %(colors)s
-.purple:
-    db   %(purple)s, %(star)s
+.star:
+    db   %(star)s
+.floor:
+    db   %(gold_floor)s
 
 LensLoads:
     call Stands
@@ -585,7 +626,7 @@ LensLoads:
     xor  a
     ld   [G_PAN], a
     ld   [L_FLOATS], a
-    ld   hl, L_ROOM             ; (the bear and his table are the last room's still: LensPans)
+    ld   hl, L_ROOM             ; (the painter and his table are the last room's still: LensPans)
     ret
 
 LensPans:
@@ -631,6 +672,7 @@ LensPans:
     ld   [G_PAN], a
     ld   [G_STEP], a
     ld   [L_OPEN], a
+    ld   [L_KEY], a
     ld   hl, L_ROOM
     inc  [hl]
     ld   a, [L_HALF]
@@ -877,20 +919,41 @@ LensDraws:
     ld   a, [L_FLOATS]
     and  a
     jr   z, .sparkles
-    ld   e, a
-    ld   a, [L_X]
-    ld   d, a
-    ld   a, [L_Y]
-    ld   h, a
-    ld   a, e
     dec  a
-    ld   e, h
-    ld   a, $0F + 1
-    jr   z, .one
+    ld   a, %(key)d
+    jr   z, .item
     ld   a, [L_ROOM]
-    add  a, $10
-.one:
-    jp   One
+    ld   e, a
+    ld   d, $00
+    ld   hl, .rupees - 1
+    add  hl, de
+    ld   a, [hl]
+.item:                          ; the game draws it, as if it came out of one of its chests
+    ldh  [$FFF1], a
+    ld   a, [L_X]
+    ldh  [$FFEE], a
+    ld   a, [L_Y]
+    ldh  [$FFEC], a
+    ld   a, [$C123]
+    ld   c, a
+    ld   b, $00
+    ld   hl, $C340              ; wEntitiesPhysicsFlagsTable: one sprite
+    add  hl, bc
+    ld   [hl], $81
+    ldh  a, [$FFEB]             ; hActiveEntityType
+    push af
+    ld   a, $07                 ; ENTITY_CHEST_WITH_ITEM
+    ldh  [$FFEB], a
+    ld   a, $01                 ; RenderChestItem
+    rst  8
+    pop  af
+    ldh  [$FFEB], a
+    ld   a, [$C123]
+    ld   c, a
+    ld   b, $00
+    ret
+.rupees:
+    db   %(rupee_items)s
 .sparkles:
     ld   a, [L_ROOM]
     and  a
@@ -954,8 +1017,22 @@ LensDraws:
 def names():
     """For the code's %(...)"""
     data = lambda colors: ", ".join(str(n) for r, g, b in colors for n in (r | g << 5 | b << 10).to_bytes(2, "little"))
-    return {**{"s_" + name: n for name, n in SHOUT.items()}, "host_x": HOST[0], "host_y": HOST[1], "set": TABLE_SET, "lens_table": TABLE, "lens_again": AGAIN, "amounts": ", ".join(map(str, AMOUNTS)),
-            "colors": ", ".join(data((*COLORS[name], (0, 0, 0))) for name in ROOMS), "purple": data(PURPLE), "star": data(STAR), "lens_solid": SOLID, "lens_pictures": PICTURES, "lens_pages": PAGES}
+    return {**{"s_" + name: n for name, n in SHOUT.items()}, "host_x": HOST[0], "host_y": HOST[1], "set": SPRITE_SET, "easel_x": EASEL[0], "easel_y": EASEL[1], "lens_again": AGAIN, "amounts": ", ".join(map(str, AMOUNTS)),
+            "colors": ", ".join(data((*COLORS[name], (0, 0, 0))) for name in ROOMS), "star": data(STAR), "gold_floor": data(GOLD_FLOOR), "key": KEY, "rupee_items": ", ".join(map(str, RUPEES)), "lens_solid": SOLID, "lens_pictures": PICTURES, "lens_pages": PAGES}
+
+
+def easel(rom):
+    """The left half of the easel, 8x32, as background: with the floor behind it, and a white canvas"""
+    def pixels(number, at, rows):
+        data = rom.banks[number][at:at + rows * 2]
+        return [[data[y * 2] >> 7 - x & 1 | (data[y * 2 + 1] >> 7 - x & 1) * 2 for x in range(8)] for y in range(rows)]
+    number, at = FLOOR_TILES
+    floor = [*pixels(number, at, 8), *pixels(number, at + 0x20, 8)] * 2
+    found = ""
+    for y, (row, below) in enumerate(zip(pixels(*EASEL_TILES, 32), floor)):
+        # its colors: 1 black, 2 orange (the canvas: rows 8 to 21), 3 light. The floor's: 0 light, 1 the wood, 2 dark
+        found += "".join(str({0: {0: 1, 1: 0, 2: 2, 3: 3}[under], 1: 3, 2: 1 if 8 <= y < 22 else 2, 3: 2}[color]) for color, under in zip(row, below)) + " "
+    return minigameart.small(found)
 
 
 def addRooms(rom, bank, frame, look):
@@ -963,7 +1040,8 @@ def addRooms(rom, bank, frame, look):
     def put(at, data):
         assert not any(bank[at - 0x4000:at - 0x4000 + len(data)]), "in use"
         bank[at - 0x4000:at - 0x4000 + len(data)] = data
-    put(PICTURES, frame + b"".join(minigameart.small(text) for text in TILES))
+    number, places = CHEST_TILES
+    put(PICTURES, frame + b"".join(bytes(rom.banks[number][at:at + 16]) for at in places) + b"".join(minigameart.small(text) for text in TILES) + easel(rom))
     def mixed(numbers):  # a door in the wall: only the two inner columns are the door's
         (left, l), (right, r) = (look(n) for n in numbers)
         outer, o = look(0x21 if numbers[0] in (0x2D, 0x43) else 0x22)
@@ -1004,6 +1082,8 @@ def addRooms(rom, bank, frame, look):
             data[(4 + n // 2) * 32 + 9 + n % 2] = tile
         return data
     first = frameOf((0x2D, 0x2E), (0xC1, 0xC2))
+    for y in (0, 1):  # the easel
+        first[EASEL[1] // 16 - 2 + y][EASEL[0] // 16] = [EASEL_TILE + y * 2] * 2 + [EASEL_TILE + y * 2 + 1] * 2, [3, 0x23] * 2
     pages = [cells(first, 0), cells(carpets(6), 0), middle(cells(last, 0), chest[0]), cells(first, 1), cells(carpets(6), 1), cells(carpets(7), 1), middle(cells(last, 1), chest[1])]
     for n, data in enumerate(pages):
         bank[PAGES - 0x4000 + n * 0x200:PAGES - 0x4000 + n * 0x200 + 0x200] = data
@@ -1018,5 +1098,4 @@ def addRooms(rom, bank, frame, look):
 
 
 def sprites():
-    table = minigameart.sprite(minigameart.TABLE)
-    return (table + b"".join(minigameart.sprite(text) for text in SPRITES)).ljust(0x100, b"\0")
+    return (bytes(0x20) + minigameart.sprite(STAR_SPRITE)).ljust(0x100, b"\0")
