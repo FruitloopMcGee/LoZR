@@ -9,18 +9,10 @@ DungeonNameOnce:
     and  a
     ret  nz
     ldh  a, [hDungeonNow]       ; the map
-#IF OWN_ROOMS
     ld   hl, $DDF8
-#ELSE
-    ld   hl, $D9DF
-#ENDIF
     cp   $08
     jr   c, .bit
-#IF OWN_ROOMS
     ld   hl, $DDF9
-#ELSE
-    ld   hl, $DA2F
-#ENDIF
     sub  $08
 .bit:
     ld   d, $01

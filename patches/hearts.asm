@@ -5,7 +5,7 @@
 ; The bar can only use the room's color sets. So the STAT interrupt puts blue and gold into sets 6 and 7 for the lines of
 ; the bar, and the room's colors back after it (heartsstat.asm).
 
-BLUE        := $DA79    ; blue hearts in 1/8 heart (room $279's status: saved); bit 7: the bar's colours to draw again
+BLUE        := $DDF6    ; blue hearts in 1/8 heart (the status of a room that the Color Dungeon does not have: saved); bit 7: the bar's colours to draw again
 GOLD        := $D9ED    ; gold hearts (bits 0-6, room $1ED's status); bit 7: the mail's blue hearts were filled once
 wHealth     := $DB5A
 wMaxHearts  := $DB5B

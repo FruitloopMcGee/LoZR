@@ -530,5 +530,5 @@ def pickEnemies(settings, rnd, miniboss_mapping, start):
         count = {"rare": 1, "common": 1, "many": (len(spots) + 1) // 2}.get(density, len(spots))
         for room, order, x, y, dungeon, e in sorted(rnd.sample(spots, count)):
             picked.append((room, order, x, y, start + len(picked), dungeon, e))
-    assert start + len(picked) <= 2048
+    assert start + len(picked) <= 2008  # (the last 40: patches/chestgame.py)
     return picked

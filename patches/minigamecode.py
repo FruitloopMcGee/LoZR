@@ -2,7 +2,7 @@
 runs it: it stands there, takes the rupees, and the game is its own doing, too.
 
 A game's sprites are 8 pictures of 8x16, which the LoZR core takes straight from the ROM in the place of the sprites $F0 to $FF (patches/roompieces.py Pictures asks GamePictures)."""
-from patches import banks, lensgame, minigameart
+from patches import banks, chestgame, lensgame, minigameart
 
 BANK, CODE = banks.MINIGAMES, 0x5000
 SPRITES_BANK = banks.MINIGAME_SPRITES           # the sprites' pictures, sets of $100 (and the next two banks)
@@ -81,6 +81,15 @@ Entity:
     jp   z, Gallery
     cp   $%(lens)02X - $%(hall)02X
     jp   z, Lens
+    ldh  a, [$FFF6]
+    cp   %(chest_tl)d
+    jp   z, Chests
+    cp   %(chest_tr)d
+    jp   z, Chests
+    cp   %(chest_main)d
+    jp   z, Chests
+    cp   %(chest_br)d
+    jp   z, Chests
     ret
 
 ; z: the game runs (no text, no menu, the room does not change)
@@ -1674,9 +1683,9 @@ def addCode(rom, rooms, doors):
     from assembler import Assembler
     from utils import formatText
     listed = [n for screen in doors for x, room in (*screen, *((0, None),) * (3 - len(screen))) for n in (x, (room or 0) & 0xFF)]
-    text_ids, texts = {**TEXT_IDS, **lensgame.TEXT_IDS}, {**TEXTS, **lensgame.TEXTS}
+    text_ids, texts = {**TEXT_IDS, **lensgame.TEXT_IDS, **chestgame.TEXT_IDS}, {**TEXTS, **lensgame.TEXTS, **chestgame.TEXTS}
     asm = Assembler()
-    asm.process((CODE_ASM + lensgame.CONSTANTS + lensgame.CODE) % {**lensgame.names(), "lens": rooms["lens"] & 0xFF,
+    asm.process((CODE_ASM + lensgame.CONSTANTS + lensgame.CODE + chestgame.CONSTANTS + chestgame.CODE) % {**lensgame.names(), **chestgame.names(rom), "lens": rooms["lens"] & 0xFF,
                             "hall": 0x6C, "gallery": rooms["gallery"] & 0xFF, "door_y": 0x44, "doors": ", ".join(map(str, listed)), "price": PRICE, "nearly": 99 - PRICE, "played": PLAYED, "beaten": BEATEN, "good_text": list(text_ids).index("good"),
                             "texts": ", ".join(str(n) for number in text_ids.values() for n in (number & 0xFF, number >> 8)),
                             **{name: n for n, name in enumerate(text_ids) if name != "good"},
@@ -1695,8 +1704,8 @@ def addCode(rom, rooms, doors):
             n = look * (HARD_ARROWS + 1) + left
             page = rom.banks[SPRITES_BANK + n // 0x40]
             page[n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = (table + burst + arrow + burst + minigameart.newItems() if look == 8 else target + burst + arrow + minigameart.boo(rom, look) + marks + mark) + minigameart.sprite(minigameart.number(left))
-    n = lensgame.SPRITE_SET
-    rom.banks[SPRITES_BANK + n // 0x40][n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = lensgame.sprites()
+    for n, data in ((lensgame.SPRITE_SET, lensgame.sprites()), *enumerate(chestgame.spriteSets(rom), chestgame.SPRITE_SETS)):
+        rom.banks[SPRITES_BANK + n // 0x40][n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = data
     for name, number in text_ids.items():
         assert bytes(rom.texts[number]) in (b"", b"\xFF"), "text %03X is in use" % number
         text, ask = texts[name]

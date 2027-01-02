@@ -99,6 +99,48 @@ MainJumpTable:
 #ENDIF
 #IF MINIGAMES
         dw   PrizeMessage                         ; 4E (message.asm: what is on a minigame's table)
+        dw   NextRoom                             ; 4F
+        dw   PotSession                           ; 50 (pots.asm: the chest game has some of its bits)
+#ENDIF
+
+#IF MINIGAMES
+NextRoom:
+        ; c: wRoomTransitionDirection (right, left, up, down) -> l: how far the next room's number is (02:7A84). The chest game's rooms are
+        ; anywhere (patches/chestgame.py). Keeps bc
+        ld   hl, .steps
+        add  hl, bc
+        ld   l, [hl]
+        ld   a, [$DDAF]         ; WORLD (patches/freecamera.py): the last of them, and a house: those rooms
+        cp   $10
+        ret  nz
+        ldh  a, [$FFF7]
+        cp   $10
+        ret  nz
+        ldh  a, [$FFF6]
+        ld   d, a
+        ld   hl, .rooms
+.find:
+        ld   a, [hl+]
+        cp   d
+        jr   z, .here
+        inc  hl
+        inc  hl
+        inc  hl
+        inc  hl
+        jr   .find
+.here:
+        add  hl, bc
+        ld   a, [hl]
+        sub  d
+        ld   l, a
+        ret
+.rooms: ; each, and what is beside it
+        db   CHEST_ROOM_0, CHEST_ROOM_1, CHEST_ROOM_0, CHEST_ROOM_0, CHEST_ROOM_2
+        db   CHEST_ROOM_1, CHEST_ROOM_1, CHEST_ROOM_0, CHEST_ROOM_1, CHEST_ROOM_3
+        db   CHEST_ROOM_2, CHEST_ROOM_3, CHEST_ROOM_2, CHEST_ROOM_0, CHEST_ROOM_2
+        db   CHEST_ROOM_3, CHEST_ROOM_3, CHEST_ROOM_2, CHEST_ROOM_1, CHEST_ROOM_3
+.steps:
+        db   $01, $FF, $F0, $10
 #ENDIF
 
 #IF NEW_ITEMS

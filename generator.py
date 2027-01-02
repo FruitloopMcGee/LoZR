@@ -166,7 +166,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     mix = settings.goal == "mix"
     fights = logic.world_setup.doors.fights if logic.world_setup.doors else {}
     assembler.const("BOSS_FIGHTS", 1 if fights else 0)  # patches/bossfights.py
-    assembler.const("POT_CHECKS", 1 if logic.world_setup.pots or logic.world_setup.enemies or fights else 0)  # patches/pots.py
+    spot_bits = bool(logic.world_setup.pots or logic.world_setup.enemies or fights or "c" in minigames)  # (each has some of them: patches/pots.py, patches/chestgame.py)
+    assembler.const("POT_CHECKS", 1 if spot_bits else 0)
     assembler.const("ENEMY_CHECKS", 1 if logic.world_setup.enemies else 0)  # patches/enemydrops.py
     enemy_draw = settings.enemycolor != "off" or settings.enemymarker != "none"
     assembler.const("ENEMY_DRAW", 1 if logic.world_setup.enemies and enemy_draw else 0)  # (the glow, the marker)
@@ -495,10 +496,10 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     spots = list(world_setup.pots or [])
     if trees and settings.treecolor != "off":
         spots += patches.trees.seashellTrees(logic.iteminfo_list)
-    if world_setup.pots or world_setup.enemies or fights:
+    if spot_bits:
         patches.pots.addPots(rom, spots, settings.nothing)  # pot sanity (and the enemies' items: patches/enemydrops.py)
     if settings.nothing:
-        patches.nothing.addNothing(rom, settings, world_setup.pots or world_setup.enemies or fights)
+        patches.nothing.addNothing(rom, settings, spot_bits)
 
     # Patch the generated logic into the rom
     patches.chest.setMultiChest(rom, world_setup.multichest)
@@ -572,7 +573,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if logic.world_setup.enemies:  # (after the enemizer: it finds each enemy by its tile)
         marker = "question" if settings.mysteryitems and settings.enemymarker == "item" else settings.enemymarker
         patches.enemydrops.addEnemyDrops(rom, patches.doors.movedEnemies(logic.world_setup.doors, logic.world_setup.enemies), settings.enemycolor, marker, bool(settings.traps))
-    if logic.world_setup.pots or logic.world_setup.enemies or fights:
+    if spot_bits:
         patches.lostchecks.addLostChecks(rom, bool(logic.world_setup.enemies), camera)
     side_fights, side_spots = {}, {}
     if fights:  # (after the enemies are placed)

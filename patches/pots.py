@@ -231,7 +231,7 @@ PotBit:
         assert spotIsThere(rom, room, x, y, kind), "%s %d,%d gone from room %03X" % (kind, x, y, room)
         table += bytes([room >> 8 or 4, room & 0xFF, y << 4 | x, index & 0xFF, index >> 8])  # (group 4: the overworld)
     table += b"\x00"
-    assert len(table) <= POT_GONE - 0x4100 and len(pots) <= 2048, (len(table), len(pots))
+    assert len(table) <= POT_GONE - 0x4100 and len(pots) <= 2008, (len(table), len(pots))  # (the last 40: patches/chestgame.py)
     bank[0x100:0x100 + len(table)] = table
 
     # A spot that never comes back (spotsGone) must stay until its item is taken. The item flies to Link like a tree's

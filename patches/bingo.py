@@ -672,7 +672,7 @@ WALL_FLAG = 0x40
 MAZE_FLAG = 0x80  # the signpost maze solved (patches/bank3e.asm/main.asm MazeSolved)
 # Counters in the room status of unused rooms (patches/core.py cleanup): traps set off (patches/traps.py), walls broken
 # with the boots (patches/bootsbreak.py), up to 255 each, and the enemies defeated (2 bytes, setBingoGoal's kill code)
-TRAP_COUNT, WALL_COUNT, KILL_COUNT = "$DAC4", "$DAD4", "$DA77"
+TRAP_COUNT, WALL_COUNT, KILL_COUNT = "$DAC4", "$DAD4", "$DDFB"
 DUNGEONS = ("Tail Cave", "Bottle Grotto", "Key Cavern", "Angler's Tunnel", "Catfish's Maw", "Face Shrine",
             "Eagle's Tower", "Turtle Rock", "Color Dungeon")
 DUNGEON_ENTRANCES = ("$D917", "$D936", "$D952", "$D97A", "$D9A1", "$D9D4", "$DA0E", "$DA5D", "$DDF2")  # visited: $80

@@ -3,10 +3,10 @@ the free camera whatever the setting says (patches/freecamera.py indoorWorlds). 
 
 The hall is in four rooms that the game has but does not use, side by side. They are rooms of a house to the game (its map $10), with pictures and colors of
 their own: PICTURES ($100 bytes for each, in the place of their tileset) and a set of palettes each."""
-from patches import banks, lensgame, minigameart, minigamecode
+from patches import banks, chestgame, lensgame, minigameart, minigamecode
 
 HALL = (0x26C, 0x26D, 0x26E, 0x26F)
-ROOMS = {"gallery": 0x277, "lens": 0x278}                      # the room of each game that is there so far: others that the game does not use
+ROOMS = {"gallery": 0x277, "lens": 0x278, "chests": chestgame.ROOMS[2]}                      # the room of each game that is there so far: others that the game does not use
 MAP, HOUSE, BESIDE = 0x10, 0x2DB, 0x2DC         # the map of the houses, the room that was behind the door and the one next to it
 GAMES = {"g": "gallery", "l": "lens", "c": "chests", "p": "pots", "o": "copycat", "m": "maze", "u": "cuccos", "d": "digging", "b": "bowling", "s": "slots", "r": "roulette"}
 DOORS = (2, 5, 9, 12, 16, 20, 23, 27, 30, 34, 37)  # the column of each game's door, in the order of GAMES
@@ -29,6 +29,9 @@ FRAME = (0x2D, 0x1800)                          # the tiles of a house's tileset
 PALETTE_OF, SETS = (0x21, 0x0785), 0x043F       # which palettes a room of a house has, and where each set of them is
 LENS_SET, LENS_COLORS = 0x59, 0x3F50             # (26C's place)
 GALLERY_SET, GALLERY_COLORS = 0x5F, 0x3F00      # its place in that list is that of a room which is not there (278: map $0A never has it). Free
+# In the lists of which set a room has on a map: where there are none of that map's rooms
+CHEST_SET, CHEST_COLORS = 0x5A, 0x0E18
+KEY_SET, KEY_COLORS = 0x3E, 0x0B90              # the hall's first screen: with the lens game's picture
 SET, ANIMATION = 7, 0x0C                        # only the blue house had that set. What moves in a house
 
 
@@ -57,6 +60,8 @@ def needs(room, options, r):
 def setConstants(settings):
     import assembler
     assembler.const("MINIGAMES", 1 if games(settings) else 0)  # patches/roomsongs.py GamePictures
+    for n, room in enumerate(chestgame.ROOMS):
+        assembler.const("CHEST_ROOM_%d" % n, room & 0xFF)
 
 
 def _layout(chosen):
@@ -108,6 +113,8 @@ def addHall(rom, chosen):
     out = RoomEditor(rom, HOUSE).getWarps()[0]
     for screen, room in enumerate(HALL):
         _store(rom, room, [row[screen * 10:screen * 10 + 10] for row in rows], [(0, 0, minigamecode.ENTITY)], [out.copy()] if screen == WAY_IN // 10 else [])
+    _addColors(rom, KEY_SET, KEY_COLORS, {SLOTS["blue"][0]: minigameart.KEY})
+    rom.banks[PALETTE_OF[0]][PALETTE_OF[1] + (HALL[0] & 0xFF)] = KEY_SET
     _turn(rom)
     for room in (HOUSE, BESIDE):  # (nobody gets there now: their space is for the hall)
         editor = RoomEditor(rom, room)
@@ -116,6 +123,7 @@ def addHall(rom, chosen):
     behind_doors = {name: (ROOMS[name], column) for column, name in doors.items() if name in ROOMS}
     _addGallery(rom)
     _addLens(rom)
+    chestgame.addTiles(rom, rom.banks[BANK], rom.banks[FRAME[0]][FRAME[1]:FRAME[1] + 64])
     places = {"gallery": ((8, 6), (8, minigamecode.TABLE // 16 - 1)), "lens": ((6, 3), (8, lensgame.EASEL[1] // 16 - 1))}  # the host, the table or the easel
     for name, layout, colors, sheets in (("gallery", GALLERY, GALLERY_SET, (0xFF, minigameart.HOST, minigameart.SHY_GUY, minigameart.BOO[0])), ("lens", LENS, LENS_SET, (0xFF, *minigameart.PAINTER, 0xFF))):
         if name in behind_doors:
@@ -123,6 +131,7 @@ def addHall(rom, chosen):
             _store(rom, room, layout, [(*place, minigamecode.ENTITY) for place in places[name]], [ObjectWarp(1, MAP, HALL[column // 10] & 0xFF, column % 10 * 16 + 8, 0x42)])
             rom.banks[PALETTE_OF[0]][PALETTE_OF[1] + (room & 0xFF)] = colors
             rom.room_sprite_data_indoor[room - 0x100] = bytes(sheets)
+    _addChests(rom, behind_doors.get("chests"))
     minigamecode.addCode(rom, ROOMS,
                          [[(column % 10 * 16 + 8, behind_doors.get(name, (0,))[0]) for column, name in doors.items() if column // 10 == screen] for screen in range(len(HALL))])
     rom.hall, rom.minigame_rooms = HALL, HALL  # (the free camera does not have the gallery: it moves the view itself)
@@ -235,6 +244,27 @@ def _addLens(rom):
     _addColors(rom, LENS_SET, LENS_COLORS, {3: lensgame.EASEL_COLORS, 5: lensgame.CHEST, 6: carpet("green"), 7: carpet("blue")})
 
 
+def _addChests(rom, door):
+    """The chest game's four screens. Without that game: nothing, but for what the code wants to know"""
+    for room in chestgame.ROOMS:
+        rom.banks[0x3E][0x3800 + room] = rom.banks[0x3E][0x3800 + ROOMS["chests"]]  # (the prize is in all of them: the game gives what the screen has)
+    rom.loose_rooms, rom.loose_pictures = {}, {}
+    if not door:
+        return
+    from patches.freecamera import indoorTiles
+    from roomEditor import ObjectWarp
+    chestgame.joinRooms(rom)
+    _addColors(rom, CHEST_SET, CHEST_COLORS, chestgame.COLORS)
+    for place, (room, rows) in zip(chestgame.PLACES, chestgame.objects().items()):
+        way = [ObjectWarp(1, MAP, HALL[door[1] // 10] & 0xFF, door[1] % 10 * 16 + 8, 0x42)] if room == ROOMS["chests"] else []
+        _store(rom, room, [[number if number in (0xC1, 0xC2) else 0x0D for number in row] for row in rows], [(4, 3, minigamecode.ENTITY)], way)
+        rom.banks[PALETTE_OF[0]][PALETTE_OF[1] + (room & 0xFF)] = CHEST_SET
+        rom.room_sprite_data_indoor[room - 0x100] = bytes([0xFF] * 4)
+        found = [number for row in rows for number in row]
+        rom.loose_pictures[room] = (found, *chestgame.picture(room, *indoorTiles(rom, MAP, found)))
+        rom.loose_rooms[room] = place
+
+
 def tileset(room):
     """Where one of our rooms has its tiles: the bank, the high byte of the address. The LoZR core takes them from there (patches/freecamera.py bgRow)"""
-    return bytes([BANK, (PICTURES >> 8) + HALL.index(room)])
+    return bytes([BANK, (PICTURES >> 8) + HALL.index(room) if room in HALL else chestgame.TILES >> 8])

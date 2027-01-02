@@ -82,7 +82,7 @@ def setConstants(settings):
 
 
 # Small keys found per dungeon (0: Color Dungeon): the address (a room that does not exist, so it is saved), its lowest bit, how many bits
-KEY_COUNTS = {1: (0xDA78, 0, 3), 5: (0xDA78, 3, 3), 3: (0xDA36, 0, 4), 8: (0xDA36, 4, 4), 6: (0xD9FC, 0, 3), 4: (0xD9FC, 3, 3),
+KEY_COUNTS = {1: (0xDDFD, 0, 3), 5: (0xDDFD, 3, 3), 3: (0xDDFF, 0, 4), 8: (0xDDFF, 4, 4), 6: (0xD9FC, 0, 3), 4: (0xD9FC, 3, 3),
               7: (0xD9FC, 6, 2), 0: (0xDA9E, 0, 3), 2: (0xDA9E, 3, 3)}
 
 
