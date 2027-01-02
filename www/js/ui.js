@@ -444,6 +444,7 @@ var TICK_BOXES = {superweaponitems: [
     ["c", "Pick your chests"],
     ["p", "Three pots"],
     ["o", "Ocarina copycat"],
+    ["m", "Maze race"],
     ["u", "Cucco roundup"],
     ["d", "Digging"],
     ["b", "Bowling"],

@@ -7,20 +7,26 @@ from patches import banks, minigameart
 
 HALL = (0x26C, 0x26D, 0x26E, 0x26F)
 MAP, HOUSE, BESIDE = 0x10, 0x2DB, 0x2DC         # the map of the houses, the room that was behind the door and the one next to it
-GAMES = {"g": "gallery", "l": "lens", "c": "chests", "p": "pots", "o": "copycat", "u": "cuccos", "d": "digging", "b": "bowling", "s": "slots", "r": "roulette"}
-DOORS = (2, 5, 8, 12, 16, 23, 27, 31, 34, 37)   # the column of each game's door, in the order of GAMES
+GAMES = {"g": "gallery", "l": "lens", "c": "chests", "p": "pots", "o": "copycat", "m": "maze", "u": "cuccos", "d": "digging", "b": "bowling", "s": "slots", "r": "roulette"}
+DOORS = (2, 5, 9, 12, 16, 20, 23, 27, 30, 34, 37)  # the column of each game's door, in the order of GAMES
 WIDTH, WAY_IN = 40, 18                          # columns. The way out has two
-LAMPS = (3, 10, 14, 25, 29, 36)
+LAMPS = (7, 14, 25, 32)
 BANK, PICTURES = banks.MINIGAMES, 0x4000
-# Numbers in the game's list of objects that no house uses. Those of OWN and DOOR have the 16 tiles of the room's own tileset, WALL is a plain one
-OWN, DOOR, WALL = {"red": 0x86, "brown": 0x87, "blue": 0x91}, 0xDE, 0xAD
-SLOTS = {"red": (1, minigameart.RED), "brown": (3, minigameart.BROWN), "blue": (6, minigameart.BLUE)}  # the palettes of OWN, and their two colors
-WALL_SLOT = 7                                   # (the stools', but there are none)
+# Numbers in the game's list of objects that no house uses. Those of OWN and DOOR have the 16 tiles of the room's own tileset
+OWN, DOOR = {"red": 0x86, "brown": 0x87, "blue": 0x91}, 0xDE
+# No room of the game has these, and no piece of the room builder: {name: (number, its four tiles, their palettes)}. A pillar can be in the middle of a
+# square, or between two
+WALLS = {"paper": (0x18, (0x6E,) * 4, (7,) * 4), "panel": (0x19, (0x39, 0x39, 0x2A, 0x2A), (0,) * 4), "pillar": (0x1A, (0x47, 0x44) * 2, (0,) * 4),
+         "paper <": (0x7A, (0x6E, 0x47) * 2, (7, 0) * 2), "paper >": (0x89, (0x44, 0x6E) * 2, (0, 7) * 2),
+         "panel <": (0x92, (0x39, 0x47, 0x2A, 0x47), (0,) * 4), "panel >": (0x9D, (0x44, 0x39, 0x44, 0x2A), (0,) * 4)}
+RUG = (0xCC, (0x18, 0x19, 0x1A, 0x1B), (2,) * 4)  # the houses' other one is blue
+OBJECT_TILES, OBJECT_SOLID = (0x08, 0x03B0), 0x0BD4  # by object: its tiles, how solid it is
+SLOTS = {"red": (5, minigameart.RED), "brown": (3, minigameart.BROWN), "blue": (6, minigameart.BLUE)}  # the palettes of OWN, and their two colors. (The status bar has 1, too)
+PAPER_SLOT, PAPER = 7, ((23, 30, 21), (20, 28, 18), (17, 25, 15))  # the wallpaper (the slot of the stools, but there are none)
 ATTRIBUTES = (0x24, 0x0000)                     # by object, of the houses (BGAttributes)
 FRAME = (0x2D, 0x1800)                          # the tiles of a house's tileset
 PALETTE_OF, SETS = (0x21, 0x0785), 0x043F       # which palettes a room of a house has, and where each set of them is
-SET, RUG, RED = 7, 5, 2                         # only the blue house had that set. The rug is red now
-WALL_COLOR = (31, 31, 17)
+SET = 7                                         # only the blue house had that set
 
 
 def games(settings):
@@ -39,8 +45,15 @@ def _layout(chosen):
     """The hall's objects, [row][column], and what is over each door: {column: the game}"""
     rows = [[0x0D] * WIDTH for _ in range(8)]
     rows[0], rows[7] = [0x21] * WIDTH, [0x22] * WIDTH
-    rows[1], rows[2] = [WALL] * WIDTH, [WALL] * WIDTH
-    rows[4], rows[5] = [0x0F] * WIDTH, [0x0F] * WIDTH
+    for row, name in ((1, "paper"), (2, "panel")):
+        rows[row] = [WALLS[name][0]] * WIDTH
+        for left, right in zip(DOORS, DOORS[1:]):
+            middle = (left + right) // 2
+            if (left + right) % 2:
+                rows[row][middle:middle + 2] = WALLS[name + " <"][0], WALLS[name + " >"][0]
+            else:
+                rows[row][middle] = WALLS["pillar"][0]
+    rows[4], rows[5] = [RUG[0]] * WIDTH, [RUG[0]] * WIDTH
     for column in LAMPS:
         rows[0][column] = 0xC7
     for y, (left, right) in enumerate([(0x25, 0x26)] + [(0x23, 0x24)] * 6 + [(0x27, 0x28)]):
@@ -50,6 +63,14 @@ def _layout(chosen):
     for column, name in doors.items():
         rows[1][column], rows[2][column] = OWN[minigameart.ICONS[name][0]], DOOR
     return rows, doors
+
+
+def addObjects(rom):
+    """Early: some patches copy the game's lists of objects"""
+    bank = rom.banks[OBJECT_TILES[0]]
+    for number, tiles, _ in (*WALLS.values(), RUG):
+        bank[OBJECT_TILES[1] + number * 4:OBJECT_TILES[1] + number * 4 + 4] = bytes(tiles)
+        bank[OBJECT_SOLID + number] = number != RUG[0]
 
 
 def addHall(rom, chosen):
@@ -96,15 +117,16 @@ def _turn(rom):
 def _addPictures(rom, doors):
     bank, sets, attributes = rom.banks[BANK], rom.banks[PALETTE_OF[0]], rom.banks[ATTRIBUTES[0]]
     assert not any(bank), "in use"
-    for number, slot in (*((OWN[name], SLOTS[name][0]) for name in OWN), (DOOR, 0), (WALL, WALL_SLOT)):
+    for number, slot in (*((OWN[name], SLOTS[name][0]) for name in OWN), (DOOR, 0)):
         attributes[ATTRIBUTES[1] + number * 4:ATTRIBUTES[1] + number * 4 + 4] = bytes([slot] * 4)
+    for number, _, slots in (*WALLS.values(), RUG):
+        attributes[ATTRIBUTES[1] + number * 4:ATTRIBUTES[1] + number * 4 + 4] = bytes(slots)
     at = int.from_bytes(sets[SETS + SET * 2:SETS + SET * 2 + 2], "little") - 0x4000
     def color(slot, colors):
         sets[at + slot * 8:at + slot * 8 + 8] = b"".join((r | g << 5 | b << 10).to_bytes(2, "little") for r, g, b in colors)
-    sets[at + RUG * 8:at + RUG * 8 + 8] = sets[at + RED * 8:at + RED * 8 + 8]
     for slot, colors in SLOTS.values():
-        color(slot, (WALL_COLOR, *colors, (0, 0, 0)))
-    color(WALL_SLOT, (WALL_COLOR, WALL_COLOR, WALL_COLOR, (0, 0, 0)))
+        color(slot, (PAPER[0], *colors, (0, 0, 0)))
+    color(PAPER_SLOT, (*PAPER, (0, 0, 0)))
     for screen, room in enumerate(HALL):
         sets[PALETTE_OF[1] + (room & 0xFF)] = SET
         here = PICTURES - 0x4000 + screen * 0x100

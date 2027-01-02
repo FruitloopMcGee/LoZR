@@ -238,6 +238,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     if settings.dungeon_keys == 'keysanity' or settings.nightmare_keys == 'keysanity':
         patches.inventory.advancedInventorySubscreen(rom)
     patches.inventory.moreSlots(rom)
+    if minigames:
+        patches.minigames.addObjects(rom)
     patches.newitems.addItems(rom, settings)
     if settings.witch:
         patches.witch.updateWitch(rom)
