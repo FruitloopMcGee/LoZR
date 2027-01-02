@@ -108,7 +108,7 @@ def addHall(rom, chosen):
     for name, layout in (("gallery", GALLERY),):
         if name in behind_doors:
             room, column = behind_doors[name]
-            _store(rom, room, layout, [(8, 6, minigamecode.ENTITY), (minigamecode.MARKS // 16, 6, minigamecode.ENTITY)], [ObjectWarp(1, MAP, HALL[column // 10] & 0xFF, column % 10 * 16 + 8, 0x42)])
+            _store(rom, room, layout, [(8, 6, minigamecode.ENTITY), (8, minigamecode.TABLE // 16 - 1, minigamecode.ENTITY)], [ObjectWarp(1, MAP, HALL[column // 10] & 0xFF, column % 10 * 16 + 8, 0x42)])
             rom.banks[PALETTE_OF[0]][PALETTE_OF[1] + (room & 0xFF)] = GALLERY_SET
             rom.room_sprite_data_indoor[room - 0x100] = bytes([0xFF, minigameart.HOST, minigameart.SHY_GUY, minigameart.BOO[0]])
     minigamecode.addCode(rom, ROOMS,

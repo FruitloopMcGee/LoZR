@@ -5,14 +5,14 @@ A game's sprites are 8 pictures of 8x16, which the LoZR core takes straight from
 from patches import banks, minigameart
 
 BANK, CODE = banks.MINIGAMES, 0x5000
-SPRITES_BANK = banks.MINIGAME_SPRITES           # the sprites' pictures, sets of $100
+SPRITES_BANK = banks.MINIGAME_SPRITES           # the sprites' pictures, sets of $100 (and the next two banks)
 ABOVE, ABOVE_LOOKS, SOLID = 0x4600, 0x4700, 0x4800  # the gallery: what is above the screen (tiles, their attributes), what Link can walk on while he plays and else
 FRONT, FRONT_LOOKS = 0x4900, 0x4A00             # and the upper half of the front room, with the drapes
 ENTITY = 0x1D                                   # the game does not use it
 LIKE = 0xD3                                     # to the game it is as the animals of the village: Link can't walk through it, nothing harms it
 STATE = 0xB5D0                                  # save memory, free: 48 bytes
 TEXT_IDS = {"hello": 0x241, "more": 0x248, "again": 0x228, "thanks": 0x229, "challenge": 0x22A, "business": 0x240, "no": 0x141, "poor": 0x242, "won": 0x243, "aww": 0x244, "full": 0x142,
-            "good": 0x245, "lost": 0x247, "forgot": 0x143}
+            "good": 0x245, "lost": 0x247, "leaves": 0x143}
 TEXTS = {
     "hello": ("Hey kid! Welcome to the Shooting Gallery! 20 {RUPEES} gets you a bow and some arrows. Break 10 targets and win a prize! Whattaya say, give it a try?", "Yes  No"),
     "more": ("Hey kid, play again? Only 20 {RUPEES}!", "Yes  No"),              # from the second time on
@@ -27,7 +27,7 @@ TEXTS = {
     "full": ("Aww man! Here's your prize...\nWait a sec, you can't carry all this! Take your 20 {RUPEES} back and we'll call it even!", None),
     "good": ("So close, kid! Here's 30 {RUPEES} for trying!", None),
     "lost": ("Ha ha! Better luck next time, kid!", None),
-    "forgot": ("Hey kid, don't forget your prize!", None),
+    "leaves": ("Hey kid, don't you want your prize?", None),                    # he goes to the door without it
 }
 # The targets roll along the upper rail, to the left, without an end. In front of them Shy Guys walk to the right, and an arrow doesn't get past these. All as fast: a pixel a frame.
 # In the hard game there are two lines of them, farther apart: the one in front goes to the left.
@@ -41,7 +41,7 @@ PRICE, GOOD_PRIZE = 20, 30
 # Once the prize is won it is always the hard game, which is never a check: it pays rupees
 HARD_ARROWS, HARD_PRIZE = 15, 200
 PLAYED, BEATEN = 3, 6                           # bits of the room's status that nothing else here uses: he has played, he has won the hard game
-MARKS = 0x18                                    # where the second one of ENTITY stands in the gallery: it only draws the marks and how many arrows there are (one alone has too few sprites)
+TABLE = 0x60                                    # the height of the second one of ENTITY in the gallery, above who runs it: the table with the prize. It draws the marks, too, and how many arrows there are
 
 CONSTANTS = """
 G_STEP      := $%04X            ; 0: nothing, 1: he was asked, 2: Link walks to the counter, 3: the view goes up, 4: he plays, 5: it is over, 6: the view goes down
@@ -55,6 +55,7 @@ G_SET       := G_STEP + 7       ; where the sprites' pictures are (high byte), a
 G_SHOWN     := G_STEP + 8
 G_ROW2      := G_STEP + 9       ; (every fourth of 9) the other line of Shy Guys: x (0: none)
 G_GUY2      := G_STEP + 10      ; until the next one of them comes
+G_ASKED     := G_STEP + 12      ; not 0: he was asked at the door if he does not want his prize
 G_HARD      := G_STEP + 11      ; 1: the hard game. While there is a text: 2: then the game starts, 3: then he gets G_OVER rupees
 G_TARGETS   := G_STEP + 20      ; (4 times 4) 1 (0: none), x, how long it still bursts. The third of each four is a Shy Guy's: his x (0: none)
 G_ARROWS    := G_STEP + 36      ; (3 times 2) x, y (0: none)
@@ -355,7 +356,7 @@ Says:
 .texts:
     db   %(texts)s
 
-; The big prize lies on the floor (as what a room's enemies leave behind, patches/droppedKey.py)
+; Link takes the prize: it is where he is, and from there on it is as what a room's enemies leave behind (patches/droppedKey.py)
 Prize:
     push bc
     ld   a, $30                 ; ENTITY_KEY_DROP_POINT
@@ -363,38 +364,48 @@ Prize:
     jr   c, .full
     ld   hl, $C200
     add  hl, de
-    ld   [hl], $50
+    ldh  a, [$FF98]
+    ld   [hl], a
     ld   hl, $C210
     add  hl, de
-    ld   [hl], $70
+    ldh  a, [$FF99]
+    ld   [hl], a
 .full:
     pop  bc
     ret
 
-; -> z: it still lies there
-Lies:
-    ld   hl, $C3A0
-    ld   de, $C280
-    ld   a, $10
-.entity:
-    push af
-    ld   a, [de]
+; -> carry: Link stands at the table and looks at it, from the left or from above
+AtTable:
+    ldh  a, [$FF9E]             ; hLinkDirection
+    ld   d, a
+    ldh  a, [$FF98]
+    ld   e, a
+    ldh  a, [$FF99]
+    ld   h, a
+    ld   a, d
     and  a
-    jr   z, .next
-    ld   a, [hl]
-    cp   $30
-    jr   z, .found
-.next:
-    pop  af
-    inc  hl
-    inc  de
-    dec  a
-    jr   nz, .entity
-    inc  a
+    jr   z, .right
+    cp   $03
+    jr   nz, .no
+    ld   a, e
+    sub  $80
+    cp   $11
+    ret  nc
+    ld   a, h
+    sub  %(table)d - $1A
+    cp   $12
     ret
-.found:
-    pop  af
-    xor  a
+.right:
+    ld   a, e
+    sub  $6C
+    cp   $16
+    ret  nc
+    ld   a, h
+    sub  %(table)d - 8
+    cp   $0F
+    ret
+.no:
+    and  a
     ret
 
 ; The room's status -> hl
@@ -451,20 +462,23 @@ Two:
     pop  hl
     ret
 .looks:
-    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C, $6A, $22, $68, $22, $6E, $22, $6C, $22, $7C, $00, $7E, $00, $F6, $08, $F8, $08, $68, $02, $6A, $02, $6C, $02, $6E, $02
+    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C, $6A, $22, $68, $22, $6E, $22, $6C, $22, $7C, $00, $7E, $00, $F6, $08, $F8, $08, $68, $02, $6A, $02, $6C, $02, $6E, $02, $FA, $0E, $FA, $2E
 
 ; ---- The shooting gallery
 Gallery:
-    ldh  a, [$FFEE]             ; hActiveEntityPosX
-    cp   %(marks)d
-    jp   z, GalleryMarks
+    ldh  a, [$FFEF]             ; hActiveEntityPosY
+    cp   %(table)d
+    jp   z, GalleryTable
     call First
     jr   nz, .later
     call Status
-    ld   a, [hl]
-    and  $30                    ; won, but not taken with him
-    cp   $20
-    call z, Prize
+    bit  4, [hl]
+    jr   nz, .taken
+    ld   a, [hl]                ; he has not taken the prize: all as the first time
+    and  $FF - $20 - (1 << %(played)d) - (1 << %(beaten)d)
+    ld   [hl], a
+    ldh  [$FFF8], a             ; hRoomStatus
+.taken:
     xor  a
     ldh  [$FF97], a             ; hBaseScrollY
 .later:
@@ -475,6 +489,11 @@ Gallery:
     ld   a, $05
 .look:
     ld   e, a
+    ld   a, [G_PAN]             ; (while one sees the table: with that. Nothing that is above is in view then)
+    cp   $21
+    jr   nc, .above
+    ld   e, $08
+.above:
     inc  e
     ld   a, [G_LEFT]
     sub  %(sets)d
@@ -515,11 +534,28 @@ Gallery:
     ld   [G_STEP], a
     ret
 .waits:
+    call Status
+    ld   a, [hl]
+    and  $30                    ; won, but not taken with him
+    cp   $20
+    jr   nz, .talks
+    ld   hl, G_ASKED
+    ld   a, [hl]
+    and  a
+    jr   nz, .talks
+    ldh  a, [$FF99]             ; he goes to the door
+    cp   $7A
+    jr   c, .talks
+    ld   [hl], a
+    ld   a, $78
+    ldh  [$FF99], a
+    ld   a, %(leaves)d
+    jp   Says
+.talks:
+    call AtTable
+    ret  c
     call Talks
     ret  nc
-    call Lies
-    ld   a, %(forgot)d
-    jp   z, Says
     xor  a
     ld   [G_HARD], a
     inc  a
@@ -856,7 +892,6 @@ GalleryEnds:
     ldh  [$FFF8], a             ; hRoomStatus
     ld   a, $02                 ; JINGLE_PUZZLE_SOLVED
     ldh  [$FFF2], a
-    call Prize
     ld   a, %(won)d
     jp   Says
 .hard:
@@ -1410,11 +1445,72 @@ FirstLine:
     ld   e, $40
     ret
 
-; What the second entity draws: a mark for each one he hit (5 above, 5 below, two in a sprite), and how many arrows he still has, on the counter
-GalleryMarks:
+; The second entity: the table. What he can win is on it until he has taken it
+GalleryTable:
+    ld   a, [G_PAN]
+    cp   $21
+    jr   nc, GalleryMarks
+    ld   a, [$C19F]             ; wDialogState: with a text below the table is not in view
+    cp   $81
+    jr   nc, .empty
+    ld   hl, $C290              ; wEntitiesStateTable: 1: he has just taken it
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    jr   nz, .empty
+    call Status
+    bit  4, [hl]
+    jr   nz, .empty
+    ld   a, [G_PAN]
+    add  a, %(table)d - 10
+    ldh  [$FFEC], a             ; hActiveEntityVisualPosY
+    ld   a, $04                 ; RenderDroppedKey (patches/bank3e.asm/chest.asm)
+    rst  8
+.empty:
+    ld   d, $88
+    ld   e, %(table)d + $40
+    ld   a, $08
+    call Two
+    call $3D8A                  ; CopyEntityPositionToActivePosition
+    ld   a, [G_PAN]
+    and  a
+    jr   nz, GalleryArrows
+    call $3B5A                  ; CheckLinkCollisionWithEnemy
+    jr   nc, .beside
+    call $0CBE                  ; CopyLinkFinalPositionToPosition
+    call $0CB6                  ; ResetPegasusBoots
+.beside:
+    call Runs
+    jr   nz, GalleryArrows
+    ld   a, [G_STEP]
+    and  a
+    jr   nz, GalleryArrows
+    call Status
+    ld   a, [hl]
+    and  $30
+    cp   $20
+    ret  nz
+    call AtTable
+    ret  nc
+    ldh  a, [$FFCC]             ; A
+    and  $10
+    ret  z
+    ld   hl, $C290
+    add  hl, bc
+    ld   a, [hl]
+    and  a
+    ret  nz
+    inc  [hl]
+    jp   Prize
+
+; A mark for each one he hit (5 above, 5 below, two in a sprite), and how many arrows he still has, on the counter
+GalleryArrows:
     ld   a, [G_STEP]
     cp   $03
     ret  c
+    push bc
+    jr   GalleryMarks.marked
+GalleryMarks:
     push bc
     ld   d, $40
     ld   c, $00
@@ -1559,19 +1655,20 @@ def addCode(rom, rooms, doors):
                             "texts": ", ".join(str(n) for number in TEXT_IDS.values() for n in (number & 0xFF, number >> 8)),
                             **{name: n for n, name in enumerate(TEXT_IDS) if name != "good"},
                             "arrows": ARROWS, "perfect": PERFECT, "good": GOOD, "good_prize": GOOD_PRIZE,
-                            "apart": APART, "boo_step": BOO_STEP, "sets": HARD_ARROWS + 1, "hard_arrows": HARD_ARROWS, "hard_prize": HARD_PRIZE, "marks": MARKS, "front": FRONT, "front_looks": FRONT_LOOKS, "boo_stays": BOO_STAYS, "boo_prize": BOO_PRIZE,
+                            "apart": APART, "boo_step": BOO_STEP, "sets": HARD_ARROWS + 1, "hard_arrows": HARD_ARROWS, "hard_prize": HARD_PRIZE, "table": TABLE, "front": FRONT, "front_looks": FRONT_LOOKS, "boo_stays": BOO_STAYS, "boo_prize": BOO_PRIZE,
                             "boo_fades": BOO_FADES, "above": ABOVE, "above_looks": ABOVE_LOOKS, "solid": SOLID, "pictures": 0x4400}, base_address=CODE, bank=BANK)
     asm.link()
     code, bank = list(asm.getSections())[0].data, rom.banks[BANK]
     assert not any(bank[CODE - 0x4000:]) and CODE + len(code) <= 0x8000
     bank[CODE - 0x4000:CODE - 0x4000 + len(code)] = code
-    assert not any(rom.banks[SPRITES_BANK]) and not any(rom.banks[SPRITES_BANK + 1]), "in use"
+    assert not any(any(rom.banks[SPRITES_BANK + n]) for n in range(3)), "in use"
     target, burst, arrow, marks, mark = (minigameart.sprite(text) for text in minigameart.GALLERY_SPRITES)
-    for look in range(8):  # (BooLooks)
+    table = minigameart.sprite(minigameart.TABLE)
+    for look in range(9):  # (BooLooks. 8: with the table in the place of the marks)
         for left in range(HARD_ARROWS + 1):
             n = look * (HARD_ARROWS + 1) + left
             page = rom.banks[SPRITES_BANK + n // 0x40]
-            page[n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = target + burst + arrow + minigameart.boo(rom, look) + marks + mark + minigameart.sprite(minigameart.number(left))
+            page[n % 0x40 * 0x100:n % 0x40 * 0x100 + 0x100] = target + burst + arrow + minigameart.boo(rom, look % 8) + (table if look == 8 else marks) + mark + minigameart.sprite(minigameart.number(left))
     for name, number in TEXT_IDS.items():
         assert bytes(rom.texts[number]) in (b"", b"\xFF"), "text %03X is in use" % number
         text, ask = TEXTS[name]

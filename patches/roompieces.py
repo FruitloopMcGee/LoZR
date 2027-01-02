@@ -2467,6 +2467,23 @@ HasPictures:
     ldh  a, [$FF7A]
     cp   $01
     ret
+#IF MINIGAMES
+; a: a set of a minigame's pictures, $40 to $FF: from $80 and from $C0 on they are in the next banks -> [hl]: the high byte of where it is, [hl + 1]: its bank. hl: there
+GameSet:
+    ld   [hl], a
+    rlca
+    rlca
+    and  $03
+    add  a, GAMES_BANK - 1
+    push af
+    ld   a, [hl]
+    and  $3F
+    or   $40
+    ld   [hl+], a
+    pop  af
+    ld   [hl], a
+    ret
+#ENDIF
 ; Where they are. (In each frame: a state from another core does not know)
 Pictures:
     call HasPictures
@@ -2508,15 +2525,7 @@ Pictures:
 #IF MINIGAMES
     call GamePictures
     jr   nc, .noGame
-    bit  7, a                   ; (from $80 on: in the next bank)
-    jr   z, .gameBank
-    sub  $40
-    ld   [hl+], a
-    ld   [hl], GAMES_BANK + 1
-    jp   .send
-.gameBank:
-    ld   [hl+], a
-    ld   [hl], GAMES_BANK
+    call GameSet
     jp   .send
 .noGame:
 #ENDIF
@@ -2642,15 +2651,8 @@ Pictures:
     dec  hl
     call GamePictures
     jr   nc, .noGame2
-    bit  7, a
-    jr   z, .gameBank2
-    sub  $40
-    ld   [hl+], a
-    ld   a, GAMES_BANK + 1
-    jr   .song
-.gameBank2:
-    ld   [hl+], a
-    ld   a, GAMES_BANK
+    call GameSet
+    ld   a, [hl]
     jr   .song
 .noGame2:
     ld   [hl], a
