@@ -11,16 +11,23 @@ FRONT, FRONT_LOOKS = 0x4900, 0x4A00             # and the upper half of the fron
 ENTITY = 0x1D                                   # the game does not use it
 LIKE = 0xD3                                     # to the game it is as the animals of the village: Link can't walk through it, nothing harms it
 STATE = 0xB5D0                                  # save memory, free: 48 bytes
-TEXT_IDS = {"gallery": 0x241, "poor": 0x242, "won": 0x243, "again": 0x244, "good": 0x245, "lost": 0x247, "mode": 0x248, "hard": 0x228}
+TEXT_IDS = {"hello": 0x241, "more": 0x248, "again": 0x228, "thanks": 0x229, "challenge": 0x22A, "business": 0x240, "no": 0x141, "poor": 0x242, "won": 0x243, "aww": 0x244, "full": 0x142,
+            "good": 0x245, "lost": 0x247, "forgot": 0x143}
 TEXTS = {
-    "gallery": ("Welcome to the Shooting Gallery! Hit 10 targets, and a fine treasure is yours! But beware of the Shy Guys! Care to try?", "Yes  No"),
-    "mode": ("Easy is 12 arrows for 20 {RUPEES}. Hard is 15 arrows for 30 {RUPEES}, and pays 100! Which will it be?", "Easy Hard"),
-    "hard": ("Incredible! You beat the hard game! You are a true hero of the bow! Here, 100 {RUPEES}!", None),
-    "poor": ("Oh my! You don't have enough {RUPEES}! Come back when your purse is full!", None),
-    "won": ("Perfect! What a fine archer you are! The treasure is yours! Take it!", None),
-    "again": ("Perfect again! You are a true master of the bow! Here, 50 {RUPEES}!", None),
-    "good": ("Ohh, so close! But you have a good eye! Here, 30 {RUPEES} for you!", None),
-    "lost": ("Oh, too bad! But don't lose heart! Come and try again!", None),
+    "hello": ("Hey kid! Welcome to the Shooting Gallery! 20 {RUPEES} gets you a bow and some arrows. Break 10 targets and win a prize! Whattaya say, give it a try?", "Yes  No"),
+    "more": ("Hey kid, play again? Only 20 {RUPEES}!", "Yes  No"),              # from the second time on
+    "again": ("...Again?", "Yes  No"),                                          # once he has won the hard game
+    "thanks": ("Thanks kid!", None),                                            # he pays. The first prize is still there
+    "challenge": ("Heh heh... Thanks kid, I made it more of a challenge this time!", None),
+    "business": ("C'mon kid, don't put me out of business...", None),
+    "no": ("Too bad. Maybe later.", None),
+    "poor": ("Thanks kid!\n...\nWait a sec... you don't have enough {RUPEES}! Come back later with some more money, kid.", None),
+    "won": ("WOW! Nice shooting, kid! Here's your prize!", None),
+    "aww": ("Aww man! Here's your prize...", None),                             # the hard game
+    "full": ("Aww man! Here's your prize...\nWait a sec, you can't carry all this! Take your 20 {RUPEES} back and we'll call it even!", None),
+    "good": ("So close, kid! Here's 30 {RUPEES} for trying!", None),
+    "lost": ("Ha ha! Better luck next time, kid!", None),
+    "forgot": ("Hey kid, don't forget your prize!", None),
 }
 # The targets roll along the upper rail, to the left, without an end. In front of them Shy Guys walk to the right, and an arrow doesn't get past these. All as fast: a pixel a frame.
 # In the hard game there are two lines of them, farther apart: the one in front goes to the left.
@@ -30,8 +37,10 @@ APART = 18
 # and how many frames each of the three steps takes when he comes and goes
 BOO_STAYS, BOO_PRIZE, BOO_FADES, BOO_STEP = 150, 20, 32, 7
 ARROWS, PERFECT, GOOD = 12, 10, 8
-PRICE, GOOD_PRIZE, AGAIN_PRIZE = 20, 30, 50
-HARD_ARROWS, HARD_PRICE, HARD_PRIZE = 15, 30, 100  # the hard game is never a check: always rupees
+PRICE, GOOD_PRIZE = 20, 30
+# Once the prize is won it is always the hard game, which is never a check: it pays rupees
+HARD_ARROWS, HARD_PRIZE = 15, 200
+PLAYED, BEATEN = 3, 6                           # bits of the room's status that nothing else here uses: he has played, he has won the hard game
 MARKS = 0x18                                    # where the second one of ENTITY stands in the gallery: it only draws the marks and how many arrows there are (one alone has too few sprites)
 
 CONSTANTS = """
@@ -41,12 +50,12 @@ G_NEXT      := G_STEP + 2
 G_HITS      := G_STEP + 3
 G_LEFT      := G_STEP + 4       ; arrows
 G_WAIT      := G_STEP + 5       ; until he can shoot again
-G_OVER      := G_STEP + 6       ; when the game is over: until the view goes down
+G_OVER      := G_STEP + 6       ; when the game is over: until the view goes down. Then how many rupees he gets
 G_SET       := G_STEP + 7       ; where the sprites' pictures are (high byte), and for how many more frames
 G_SHOWN     := G_STEP + 8
 G_ROW2      := G_STEP + 9       ; (every fourth of 9) the other line of Shy Guys: x (0: none)
 G_GUY2      := G_STEP + 10      ; until the next one of them comes
-G_HARD      := G_STEP + 11      ; 1: the hard game, 2: he is asked which one
+G_HARD      := G_STEP + 11      ; 1: the hard game. While there is a text: 2: then the game starts, 3: then he gets G_OVER rupees
 G_TARGETS   := G_STEP + 20      ; (4 times 4) 1 (0: none), x, how long it still bursts. The third of each four is a Shy Guy's: his x (0: none)
 G_ARROWS    := G_STEP + 36      ; (3 times 2) x, y (0: none)
 G_GUY       := G_STEP + 42      ; until the next Shy Guy comes
@@ -278,26 +287,17 @@ Talks:
     and  a
     ret
 
-; What the game costs -> d: as the game counts rupees, e: as a number
-Price:
-    ld   de, $%(price)02d00 + %(price)d
-    ld   a, [G_HARD]
-    and  a
-    ret  z
-    ld   de, $%(hard_price)02d00 + %(hard_price)d
-    ret
 ; Link pays -> carry: he does not have that
 Pay:
-    call Price
     ld   a, [$DB5D]             ; wRupeeCountHigh
     and  a
     jr   nz, .pays
     ld   a, [$DB5E]
-    cp   d
+    cp   $%(price)02d
     ret  c
 .pays:
     ld   hl, $DB92              ; wSubstractRupeeBuffer
-    ld   a, e
+    ld   a, %(price)d
     jr   Count
 ; He gets a
 Gets:
@@ -310,6 +310,50 @@ Count:
 .done:
     and  a
     ret
+
+; -> carry: he has as many rupees as he can carry, or the price of a game less
+Full:
+#IF WALLETS
+    ld   a, [$DB59]             ; wWallet (patches/wallets.asm)
+    ld   e, $99
+    cp   $03
+    jr   nc, .most
+    ld   e, $09
+    cp   $02
+    jr   nc, .most
+    ld   e, $00
+.most:
+#ELSE
+    ld   e, $09
+#ENDIF
+    ld   a, [$DB5D]
+    cp   e
+    jr   nz, .no
+    ld   a, [$DB5E]
+    cp   $%(nearly)02d
+    ccf
+    ret
+.no:
+    and  a
+    ret
+
+; a: which text (TEXT_IDS, in that order)
+Says:
+    add  a, a
+    ld   e, a
+    ld   d, $00
+    ld   hl, .texts
+    add  hl, de
+    ld   a, [hl+]
+    ld   d, [hl]
+    push de
+    call $2385                  ; OpenDialogInTable0
+    pop  de
+    ld   a, d
+    ld   [$C112], a             ; wDialogIndexHi
+    ret
+.texts:
+    db   %(texts)s
 
 ; The big prize lies on the floor (as what a room's enemies leave behind, patches/droppedKey.py)
 Prize:
@@ -474,36 +518,65 @@ Gallery:
     call Talks
     ret  nc
     call Lies
-    ld   a, $%(won)02X
-    jp   z, $237C               ; OpenDialogInTable2
+    ld   a, %(forgot)d
+    jp   z, Says
     xor  a
     ld   [G_HARD], a
     inc  a
     ld   [G_STEP], a
-    ld   a, $%(text)02X
-    jp   $237C
+    call Status
+    ld   a, %(again)d
+    bit  %(beaten)d, [hl]
+    jp   nz, Says
+    ld   a, [hl]
+    and  $30 + (1 << %(played)d)
+    ld   a, %(hello)d
+    jp   z, Says
+    ld   a, %(more)d
+    jp   Says
 .asked:
     xor  a
     ld   [G_STEP], a
     ld   a, [G_HARD]
     cp   $02
+    jr   z, .starts
+    cp   $03
+    jr   nz, .answers
+    ld   a, [G_OVER]
+    jp   Gets
+.answers:
     ld   a, [$C177]             ; wDialogAskSelectionIndex
-    jr   z, .which
     and  a
-    ret  nz
+    ld   a, %(no)d
+    jp   nz, Says
+    call Pay
+    ld   a, %(poor)d
+    jp   c, Says
     ld   a, $02
     ld   [G_HARD], a
     dec  a
     ld   [G_STEP], a
-    ld   a, $%(mode)02X
-    jp   $237C
-.which:
-    ld   [G_HARD], a
-    call Pay
-    ld   a, $%(poor)02X
-    jp   c, $237C
-    ld   a, [G_HARD]
-    ld   d, a
+    call Status
+    ld   a, %(business)d
+    bit  %(beaten)d, [hl]
+    jp   nz, Says
+    ld   a, [hl]
+    and  $30
+    ld   a, %(thanks)d
+    jp   z, Says
+    ld   a, %(challenge)d
+    jp   Says
+.starts:
+    call Status
+    ld   d, $00
+    ld   a, [hl]
+    and  $30                    ; he has won the prize: the hard game
+    jr   z, .easy
+    inc  d
+.easy:
+    set  %(played)d, [hl]
+    ld   a, [hl]
+    ldh  [$FFF8], a             ; hRoomStatus
     ld   hl, G_NEXT
     ld   e, 41
     xor  a
@@ -760,38 +833,41 @@ GalleryEnds:
     jr   nc, .most
     ld   a, $1D                 ; JINGLE_WRONG_ANSWER
     ldh  [$FFF2], a
-    ld   a, $%(lost)02X
-    jp   $237C
+    ld   a, %(lost)d
+    jp   Says
 .most:
-    ld   a, %(good_prize)d
-    call Gets
-    ld   a, $%(good_text)02X
-    jp   $237C
+    ld   de, %(good_prize)d * $100 + %(good_text)d
+.pays:                          ; d: so many rupees, after text e
+    ld   a, d
+    ld   [G_OVER], a
+    ld   a, $03
+    ld   [G_HARD], a
+    ld   a, $01
+    ld   [G_STEP], a
+    ld   a, e
+    jp   Says
 .all:
+    call Status
     ld   a, [G_HARD]
     and  a
-    jr   z, .easy
-    ld   a, %(hard_prize)d
-    call Gets
-    ld   a, $%(hard)02X
-    jp   $237C
-.easy:
-    call Status
-    bit  4, [hl]
-    jr   nz, .again
+    jr   nz, .hard
     set  5, [hl]
     ld   a, [hl]
     ldh  [$FFF8], a             ; hRoomStatus
     ld   a, $02                 ; JINGLE_PUZZLE_SOLVED
     ldh  [$FFF2], a
     call Prize
-    ld   a, $%(won)02X
-    jp   $237C
-.again:
-    ld   a, %(again_prize)d
-    call Gets
-    ld   a, $%(again)02X
-    jp   $237C
+    ld   a, %(won)d
+    jp   Says
+.hard:
+    set  %(beaten)d, [hl]
+    ld   a, [hl]
+    ldh  [$FFF8], a
+    call Full
+    ld   de, %(hard_prize)d * $100 + %(aww)d
+    jr   nc, .pays
+    ld   de, %(price)d * $100 + %(full)d
+    jr   .pays
 
 ; -> a: how far the next one is behind it. Keep hl, de
 Gap:
@@ -1477,12 +1553,13 @@ def addCode(rom, rooms, doors):
     """rooms: {game: its room}. doors: for each screen of the hall [(x, the room behind it)]"""
     from assembler import Assembler
     from utils import formatText
-    low = lambda name: TEXT_IDS[name] & 0xFF
     listed = [n for screen in doors for x, room in (*screen, *((0, None),) * (3 - len(screen))) for n in (x, (room or 0) & 0xFF)]
     asm = Assembler()
-    asm.process(CODE_ASM % {"hall": 0x6C, "gallery": rooms["gallery"] & 0xFF, "door_y": 0x44, "doors": ", ".join(map(str, listed)), "price": PRICE, "won": low("won"),
-                            "text": low("gallery"), "poor": low("poor"), "arrows": ARROWS, "perfect": PERFECT, "good": GOOD, "lost": low("lost"), "good_prize": GOOD_PRIZE, "good_text": low("good"),
-                            "again_prize": AGAIN_PRIZE, "again": low("again"), "apart": APART, "boo_step": BOO_STEP, "sets": HARD_ARROWS + 1, "hard_arrows": HARD_ARROWS, "hard_price": HARD_PRICE, "hard_prize": HARD_PRIZE, "hard": low("hard"), "mode": low("mode"), "marks": MARKS, "front": FRONT, "front_looks": FRONT_LOOKS, "boo_stays": BOO_STAYS, "boo_prize": BOO_PRIZE,
+    asm.process(CODE_ASM % {"hall": 0x6C, "gallery": rooms["gallery"] & 0xFF, "door_y": 0x44, "doors": ", ".join(map(str, listed)), "price": PRICE, "nearly": 99 - PRICE, "played": PLAYED, "beaten": BEATEN, "good_text": list(TEXT_IDS).index("good"),
+                            "texts": ", ".join(str(n) for number in TEXT_IDS.values() for n in (number & 0xFF, number >> 8)),
+                            **{name: n for n, name in enumerate(TEXT_IDS) if name != "good"},
+                            "arrows": ARROWS, "perfect": PERFECT, "good": GOOD, "good_prize": GOOD_PRIZE,
+                            "apart": APART, "boo_step": BOO_STEP, "sets": HARD_ARROWS + 1, "hard_arrows": HARD_ARROWS, "hard_prize": HARD_PRIZE, "marks": MARKS, "front": FRONT, "front_looks": FRONT_LOOKS, "boo_stays": BOO_STAYS, "boo_prize": BOO_PRIZE,
                             "boo_fades": BOO_FADES, "above": ABOVE, "above_looks": ABOVE_LOOKS, "solid": SOLID, "pictures": 0x4400}, base_address=CODE, bank=BANK)
     asm.link()
     code, bank = list(asm.getSections())[0].data, rom.banks[BANK]
