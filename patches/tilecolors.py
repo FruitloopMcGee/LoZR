@@ -46,7 +46,7 @@ def addTileColors(rom, pots, colors, chest_entries, *more, late={}):
         for tile in (0x60, 0x70):
             for cat, sets in chestcolors.CATEGORY_COLORS.items():  # (the palette bits tell which: no color is its own)
                 chests[(tile, cat)] = tuple(_rgb15(c) for c in sets) + (0,)
-    trees = {key for entries in late.values() for key in entries}  # the trees' entries, and those: last in the table
+    trees = {key: n for entries in late.values() for n, key in enumerate(entries)}  # the trees' entries, and those: last in the table, in this order
     tables = {None: dict(chests)}  # map (None: outside): {(tile, attributes: palette and VRAM bank, or $80 | VRAM bank): colors}
     for room, x, y, index, dungeon, kind in spotTiles(pots, rom):
         if not colors.get(kind) or room >= 0x100 and maps.get(room) is None:
@@ -63,7 +63,7 @@ def addTileColors(rom, pots, colors, chest_entries, *more, late={}):
             if kind == "tree":
                 if tile not in TREE_TILES:
                     continue
-                trees.add((tile, 0x80 | attr & 8))
+                trees.setdefault((tile, 0x80 | attr & 8), 0)
             assert table.setdefault((tile, 0x80 | attr & 8), want) == want, "two kinds of checks with tile %02X in map %s" % (tile, maps.get(room))
     for number, entries in (item for one in (*more, late) for item in one.items()):
         table = tables.setdefault(number, dict(chests))
@@ -74,8 +74,9 @@ def addTileColors(rom, pots, colors, chest_entries, *more, late={}):
     pages = {}  # a table's bytes (their number first): its page
 
     def page(table):
-        assert len(table) <= MAX_ENTRIES and len(set(table) - trees) <= OLD_ENTRIES, len(table)
-        data = bytes([len(table)]) + b"".join(bytes(key) + b"".join(bytes([c & 0xFF, c >> 8]) for c in want) for key, want in sorted(table.items(), key=lambda kv: (kv[0] in trees, kv[0])))
+        assert len(set(table) - set(trees)) <= OLD_ENTRIES, len(table)
+        listed = sorted(table.items(), key=lambda kv: (trees.get(kv[0], -1), kv[0]))[:MAX_ENTRIES]  # (if there are more: what comes last has the room's colors)
+        data = bytes([len(listed)]) + b"".join(bytes(key) + b"".join(bytes([c & 0xFF, c >> 8]) for c in want) for key, want in listed)
         if data not in pages:
             pages[data] = 0x42 + sum(-(-len(other) // 0x100) for other in pages)  # (each from a new page on)
             at = pages[data] - 0x40 << 8
@@ -84,7 +85,7 @@ def addTileColors(rom, pots, colors, chest_entries, *more, late={}):
         return pages[data]
 
     outside, other = page(tables[None]), page(chests)
-    first = len(set(tables[None]) - trees)
+    first = len(set(tables[None]) - set(trees))
     bank[0x100:0x200] = bytes(page(tables[m]) if m in tables else other for m in range(256))
     code = binascii.unhexlify(ASM("""
     ; each frame in the world (MainLoop, patches/bank3e.asm/multiworld.asm)

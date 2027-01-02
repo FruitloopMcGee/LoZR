@@ -2827,6 +2827,14 @@ def tileColors():
     for some, colors in puzzleart.OWN_COLORS:
         for tile in {tile for number in some for tile, _ in pieceart.pool().objects[number]}:
             found[tile, 0x80 | bossdoors.VRAM1] = tuple(OWN if color is None else color[0] | color[1] << 5 | color[2] << 10 for color in colors)
+    # what this seed's rooms have comes first: with many other things that have colors there is no space for all
+    import ownrooms
+    drawings = [ownrooms.drawingOf(name) for name in ownrooms.names if ownrooms.drawingOf(name)]
+    there = {number for drawing in drawings for number in drawing.tiles}
+    if there & set(roomdraw.LIGHTS):
+        there |= {*roomdraw.BEAMS, *roomdraw.PIT_BEAMS}
+    first = {tile for number in there if number in pieceart.pool().objects for tile, _ in pieceart.pool().objects[number]}
+    found = dict(sorted(found.items(), key=lambda kv: kv[0][0] not in first))
     return {number: found for number in range(8)}
 
 
