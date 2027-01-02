@@ -22,7 +22,7 @@ TEXTS = {
 # The targets roll along the upper rail, to the left. In front of them Shy Guys walk to the right, and an arrow doesn't get past these. All as fast: a pixel a frame.
 # The pixels from one to the next
 TARGETS_APART, GUYS_APART = 48, 44
-# A Boo comes out behind the targets now and then, until he is hit: how long he stays, what he is worth, how long he fades
+# A Boo comes out behind the targets now and then, until he is hit. In between he wanders behind the curtain: how long he stays, what he is worth, how long he fades
 BOO_STAYS, BOO_PRIZE, BOO_FADES = 120, 20, 32
 ARROWS, PERFECT, GOOD = 12, 10, 8
 PRICE, GOOD_PRIZE, AGAIN_PRIZE = 20, 30, 100
@@ -42,7 +42,7 @@ G_TARGETS   := G_STEP + 20      ; (4 times 4) its number + 1 (0: none), x, and a
 G_ARROWS    := G_STEP + 36      ; (3 times 2) x, y (0: none)
 G_GUY       := G_STEP + 42      ; how far the first Shy Guy is
 G_PAN       := G_STEP + 43      ; how far up the view is: 0 to 64
-G_BOO       := G_STEP + 44      ; where the Boo is (0: away, $FF: he was hit), how long he stays there or is away, how long he still fades
+G_BOO       := G_STEP + 44      ; where the Boo is ($FF: he was hit), how long he stays there or hides, how long he still fades. BooState has the rest
 G_BOO_TIME  := G_STEP + 45
 G_BOO_FADES := G_STEP + 46
 G_LOAD      := G_STEP + 47      ; what of the room's pictures still has to get to the video memory: 3 to 1
@@ -450,6 +450,9 @@ Gallery:
     and  $3F
     add  a, $40
     ld   [G_BOO_TIME], a
+    ld   [G_BOO], a
+    call BooState
+    ld   [hl], $00
     ld   a, $02
     ld   [G_STEP], a
     ld   a, $13                 ; JINGLE_VALIDATE
@@ -831,8 +834,8 @@ GalleryPlays:
     inc  [hl]
     ld   hl, G_DONE
     inc  [hl]
-    ld   a, $03                 ; JINGLE_ENEMY_HIT
-    ldh  [$FFF2], a
+    ld   a, $09                 ; NOISE_SFX_POT_SMASHED
+    ldh  [$FFF4], a
     pop  hl
     pop  hl
     ld   [hl], $00
@@ -853,6 +856,11 @@ GalleryPlays:
     ld   a, [G_BOO_FADES]
     and  a
     ret  nz
+    push hl
+    call BooState
+    bit  0, [hl]
+    pop  hl
+    ret  z
     push hl
     call Rises
     pop  hl
@@ -883,22 +891,44 @@ GalleryPlays:
     ret  z
     ld   hl, G_BOO_TIME
     dec  [hl]
-    ret  nz
-    dec  a
-    jr   z, .out
+    call BooState               ; (keeps the flags)
+    jr   nz, .wanders
+    ld   a, [hl]
+    xor  $01
+    ld   [hl], a
+    rra
+    ld   a, %(boo_stays)d
+    jr   c, .out
     call $280D
     and  $7F
     add  a, $50
-    ld   [G_BOO_TIME], a
-    xor  a
-    ld   [G_BOO], a
-    ret
 .out:
-    ld   a, %(boo_stays)d
     ld   [G_BOO_TIME], a
+    ret
+.wanders:
+    bit  0, [hl]                ; (he stands still while he is out)
+    ret  nz
     call $280D
-    and  $3F
-    add  a, $30
+    and  $1F
+    jr   nz, .asBefore          ; he turns around now and then
+    ld   a, [hl]
+    xor  $02
+    ld   [hl], a
+.asBefore:
+    ld   a, [G_BOO]
+    cp   $28
+    jr   nc, .notFirst
+    set  1, [hl]
+.notFirst:
+    cp   $79
+    jr   c, .notLast
+    res  1, [hl]
+.notLast:
+    dec  a
+    bit  1, [hl]
+    jr   z, .left
+    add  a, $02
+.left:
     ld   [G_BOO], a
     ret
 
@@ -955,6 +985,16 @@ GalleryPlays:
     ld   l, a
     dec  e
     jr   nz, .target
+    ret
+
+; -> hl: bit 0: the Boo is out, bit 1: he goes to the right (wEntitiesPrivateState2Table). Keeps the flags
+BooState:
+    push af
+    ld   a, [$C123]             ; wActiveEntityIndex
+    or   $C0
+    ld   l, a
+    ld   h, $C2
+    pop  af
     ret
 
 ; -> a: how far the Boo is out: 0 to 16
@@ -1028,11 +1068,13 @@ GalleryDraws:
     ld   l, a
     dec  b
     jr   nz, .target
-    ld   a, [G_BOO]             ; the Boo is behind them
+    call BooState               ; the Boo is behind them
+    bit  0, [hl]
+    jr   z, .noBoo
+    ld   a, [G_BOO]
     ld   d, a
     inc  a
-    cp   $02
-    jr   c, .noBoo
+    jr   z, .noBoo
     call Rises
     push af
     add  a, $10
