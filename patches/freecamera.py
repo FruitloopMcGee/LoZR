@@ -390,8 +390,11 @@ def indoorWorlds(rom):
     hall = getattr(rom, "hall", ())  # (patches/minigames.py)
     for m, joins in HOUSE_JOINS.items():  # houses: only those
         joins += tuple((r, "R") for r in hall[:-1])
+        ours = set(getattr(rom, "minigame_rooms", ()))  # (rooms of their own, but with their own pictures, which the camera's tables have)
         joined = set((r, d) for r, d in joins) | set((r + opposite[d][1], opposite[d][0]) for r, d in joins)
-        members[m] = set(r for r, d in joined) & members.get(m, set())
+        members[m] = set(r for r, d in joined) & members.get(m, set()) | ours
+        for r in ours:
+            owners[r] = {m}
         crossed = set(c for c in crossed if c[0] not in members[m] or c in joined)
     pages = rom.banks[ANIMATED_TILES[0]]
     def frames(group):
@@ -440,7 +443,7 @@ def indoorWorlds(rom):
             tiles = bytes([0, 0]) if t is None or t == 0xFF else bytes([INDOOR_TILES[0], (INDOOR_TILES[1] >> 8) + t])
             page = ANIMATED_PAGES.get(animation[r])
             anim = bytes([0, 0]) if page is None else bytes([ANIMATED_TILES[0], (ANIMATED_TILES[1] >> 8) + page])
-            return bytes([INTERIOR_PALETTES[0], pointer[0], pointer[1]]) + (minigames.tileset(r) if r in hall else tiles) + anim + bytes([1])
+            return bytes([INTERIOR_PALETTES[0], pointer[0], pointer[1]]) + (minigames.tileset(r) if r in getattr(rom, "minigame_rooms", ()) else tiles) + anim + bytes([1])
         masks = {}
         for r in rooms:
             x, y = r & 0x0F, (r >> 4) & 0x0F
@@ -15543,7 +15546,7 @@ def addFreeCamera(rom, check_colors=None, only=False):
         assert not any(rom.banks[bank]), "bank $%02X in use" % bank
     worlds = [world + (None,) for world in indoorWorlds(rom)] + dungeonWorlds(rom)
     if only:
-        hall = getattr(rom, "hall", ())  # (the minigames' hall has it, too)
+        hall = getattr(rom, "minigame_rooms", ())  # (the minigames have it, too)
         worlds = [(world[0], *({r: of[r] for r in of if r in hall} for of in world[1:5]), world[5]) for world in worlds]
     worlds += own_worlds
     for w, (m, rooms, masks, groups, bg_rows, vtab) in enumerate(worlds):

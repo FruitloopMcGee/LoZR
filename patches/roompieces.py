@@ -2505,6 +2505,14 @@ Pictures:
     ld   [hl], STATUE_BANK
     jp   .send
 .noSong:
+#IF MINIGAMES
+    call GamePictures
+    jr   nc, .noGame
+    ld   [hl+], a
+    ld   [hl], GAMES_BANK
+    jp   .send
+.noGame:
+#ENDIF
     ld   a, [$DBA5]             ; wIsIndoor
     and  a
     jp   z, .outside
@@ -2623,6 +2631,14 @@ Pictures:
     inc  hl
     ld   a, STATUE_BANK
     jr   c, .song
+#IF MINIGAMES
+    dec  hl
+    call GamePictures
+    ld   [hl], a
+    inc  hl
+    ld   a, GAMES_BANK
+    jr   c, .song
+#ENDIF
     xor  a
 .song:
     ld   [hl], a

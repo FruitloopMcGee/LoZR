@@ -150,6 +150,7 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     patches.mystery.setConstants(settings)
     patches.hearts.setConstants(settings)
     patches.newitems.setConstants(settings)
+    patches.minigames.setConstants(settings)
     crossed_layouts = patches.crossed.crossedLayouts(logic.world_setup.doors)
     patches.crossed.setConstants(crossed_layouts)
     patches.ownrooms.setConstants(logic.world_setup.doors)

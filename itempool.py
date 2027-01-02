@@ -1,3 +1,4 @@
+from locations.minigame import Minigame
 from locations.bossFight import BossFight
 from locations.items import *
 from logic.requirements import rupeeCost
@@ -275,6 +276,8 @@ class ItemPool:
         for n in range(sum(type(spot) is BossFight for spot in logic.iteminfo_list)):  # and for each boss in an ordinary room (Insane Mode)
             self.add(fillers[n % len(fillers)])
         for n in range(len(ownrooms.chests())):  # and for each chest in a room that somebody drew
+            self.add(fillers[n % len(fillers)])
+        for n in range(sum(type(spot) is Minigame for spot in logic.iteminfo_list)):  # and for each minigame
             self.add(fillers[n % len(fillers)])
         for spot in logic.iteminfo_list:  # and the marks of their dungeons' checks (a pot reached once all are)
             if "_POT_CLEAR" in spot.nameId:

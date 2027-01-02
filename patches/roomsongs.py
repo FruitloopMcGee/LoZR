@@ -45,6 +45,7 @@ S_BEND      := S_MODE + 25
 S_BIG       := S_MODE + 19      ; not 0: the notes are drawn big (the helper did so just now)
 SONGS       := S_MODE + $20     ; each: its tile's cell, how many notes (+ $80: the tile plays it first), 8 notes
 SONG        := $%(song)02X
+GAMES_BANK  := $%(games)02X
 """
 
 CODE_ASM = """
@@ -244,6 +245,32 @@ SongHelper:
     add  hl, bc
     ld   [hl], b
     ret
+
+#IF MINIGAMES
+; -> carry: a minigame has sprites of its own now (patches/minigamecode.py), a: where (high byte). Keeps hl
+GamePictures:
+    push hl
+    ld   hl, $%(game_shown)04X
+    ld   a, [hl]
+    and  a
+    jr   z, .none
+    dec  [hl]
+    ld   a, [$DBA5]             ; (the save memory can have anything there)
+    and  a
+    jr   z, .none
+    ldh  a, [$FFF7]
+    cp   $10
+    jr   nz, .none
+    dec  hl
+    ld   a, [hl]
+    pop  hl
+    scf
+    ret
+.none:
+    pop  hl
+    xor  a
+    ret
+#ENDIF
 
 ; -> carry: the round buttons are needed now, a: where (high byte). Keeps hl
 SongPictures:
@@ -1181,7 +1208,7 @@ def _bent():
 
 def names(rom):
     bank, at = WAVE
-    return {"songs": STATE, "song": roomdraw.SONG, "helper": HELPER, "number_in": pickups.NUMBER_IN, "small_at": 0x8000 + ARROW_UP * 16, "small": ", ".join(map(str, _small())), "bank": banks.ROOM_PIECES, "wave": ", ".join(map(str, rom.banks[bank][at:at + 16])), "high": ", ".join(map(str, _bent())), "note": NOTE,
+    return {"songs": STATE, "song": roomdraw.SONG, "games": banks.MINIGAMES, "game_shown": 0xB5D0 + 8, "helper": HELPER, "number_in": pickups.NUMBER_IN, "small_at": 0x8000 + ARROW_UP * 16, "small": ", ".join(map(str, _small())), "bank": banks.ROOM_PIECES, "wave": ", ".join(map(str, rom.banks[bank][at:at + 16])), "high": ", ".join(map(str, _bent())), "note": NOTE,
             "up": ARROW_UP, "right": ARROW_RIGHT, "switch": 0x40}
 
 

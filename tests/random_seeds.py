@@ -52,7 +52,7 @@ def settingsFor(number, args):
     settings.update({key: new.random() < .4 for key in ("somaria", "icerod", "raft")})
     looks = random.Random("looks %d" % number)  # (what shares the free places in the ROM and the sprites)
     settings.update(wallets=looks.choice(["", "on", "nowallet"]), mysteryitems=looks.random() < .5, music=looks.choice(["", "random", "shifted"]), enemymarker=looks.choice(["none", "star", "question", "item"]),
-                    minigames=looks.choice(["", "on"]))
+                    minigames=looks.choice(["", "on", "choose"]), minigameslist="".join(letter for letter in "glcpomudbsr" if looks.random() < .5))
     if chain:
         settings.update(overworld="dungeonchain", entranceshuffle="none", randomstartlocation=False, dungeonshuffle=False,
                         dungeonchainlength=r.choice("345678"), goal=r.choice(["instruments", "bingo"]), potsanity="", enemysanity="", bushsanity="")

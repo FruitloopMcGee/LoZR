@@ -20,6 +20,7 @@ from .tunicFairy import TunicFairy
 from .song import Song
 from .instrument import Instrument
 from .fishingMinigame import FishingMinigame
+from .minigame import Minigame
 from .keyLocation import KeyLocation
 from .tradeSequence import TradeSequenceItem
 from .keyhole import KeyHole
