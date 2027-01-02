@@ -12,14 +12,14 @@ LIKE = 0xD3                                     # to the game it is as the anima
 STATE = 0xB5D0                                  # save memory, free: 48 bytes
 TEXT_IDS = {"gallery": 0x241, "poor": 0x242, "won": 0x243, "again": 0x244, "good": 0x245, "lost": 0x247}
 TEXTS = {
-    "gallery": ("Shooting gallery! Hit all 10 targets for the big prize! Mind the Shy Guys! 12 arrows for 20 {RUPEES}!", "Play No"),
-    "poor": ("You can't pay for that!", None),
-    "won": ("Perfect! The big prize is yours!", None),
-    "again": ("Perfect, again! Here are 100 {RUPEES}!", None),
-    "good": ("Well done! Here are 30 {RUPEES}!", None),
-    "lost": ("Not this time. Come on, one more!", None),
+    "gallery": ("Welcome to the Shooting Gallery! Hit 10 targets with 12 arrows, and a fine treasure is yours! But beware of the Shy Guys! It's 20 {RUPEES}. Care to try?", "Yes No"),
+    "poor": ("Oh my! You don't have enough {RUPEES}! Come back when your purse is full!", None),
+    "won": ("Perfect! What a fine archer you are! The treasure is yours! Take it!", None),
+    "again": ("Perfect again! You are a true master of the bow! Here, 100 {RUPEES}!", None),
+    "good": ("Ohh, so close! But you have a good eye! Here, 30 {RUPEES} for you!", None),
+    "lost": ("Oh, too bad! But don't lose heart! Come and try again!", None),
 }
-# The targets roll along the upper rail, to the left. In front of them Shy Guys walk to the right, and an arrow doesn't get past these. All as fast: a pixel a frame.
+# The targets roll along the upper rail, to the left, without an end. In front of them Shy Guys walk to the right, and an arrow doesn't get past these. All as fast: a pixel a frame.
 # The pixels from one to the next
 TARGETS_APART, GUYS_APART = 48, 44
 # A Boo comes out behind the targets now and then, until he is hit. In between he wanders behind the curtain: how long he stays, what he is worth, how long he fades
@@ -29,16 +29,16 @@ PRICE, GOOD_PRIZE, AGAIN_PRIZE = 20, 30, 100
 
 CONSTANTS = """
 G_STEP      := $%04X            ; 0: nothing, 1: he was asked, 2: Link walks to the counter, 3: the view goes up, 4: he plays, 5: it is over, 6: the view goes down
-G_TIME      := G_STEP + 1
-G_NEXT      := G_STEP + 2       ; the next target
+G_TIME      := G_STEP + 1       ; until the next target comes
+G_NEXT      := G_STEP + 2
 G_HITS      := G_STEP + 3
 G_LEFT      := G_STEP + 4       ; arrows
 G_WAIT      := G_STEP + 5       ; until he can shoot again
-G_DONE      := G_STEP + 6       ; so many targets are gone
+G_OVER      := G_STEP + 6       ; when the game is over: until the view goes down
 G_SET       := G_STEP + 7       ; where the sprites' pictures are (high byte), and for how many more frames
 G_SHOWN     := G_STEP + 8
-G_PIPS      := G_STEP + 9       ; (10) each target: 0: to come, 1: hit, 2: missed
-G_TARGETS   := G_STEP + 20      ; (4 times 4) its number + 1 (0: none), x, and a part of a pixel, how long it still bursts
+G_PIPS      := G_STEP + 9       ; (10) a mark for each hit: 1
+G_TARGETS   := G_STEP + 20      ; (4 times 4) 1 (0: none), x, and a part of a pixel, how long it still bursts
 G_ARROWS    := G_STEP + 36      ; (3 times 2) x, y (0: none)
 G_GUY       := G_STEP + 42      ; how far the first Shy Guy is
 G_PAN       := G_STEP + 43      ; how far up the view is: 0 to 64
@@ -169,20 +169,63 @@ Sprites:
     ld   [$C50A], a
     ret
 
-; Who runs the game: one of the village's animals. It hops as he plays
+; Who runs the game: a rabbit, like those of the village (18:51D8): it looks at Link, and hops a little
 Host:
-    ld   a, [G_STEP]
-    cp   $04
-    ld   a, $00
-    jr   nz, .looks
+    ld   hl, $C380              ; wEntitiesDirectionTable: where it looks
+    add  hl, bc
     ldh  a, [$FFE7]             ; hFrameCounter
+    and  $3F
+    jr   nz, .looks
+    push hl
+    ldh  a, [$FF98]
+    ld   hl, $FFEE
+    sub  [hl]
+    ld   d, $06                 ; right
+    jr   nc, .across
+    cpl
+    inc  a
+    ld   d, $04                 ; left
+.across:
+    ld   e, a
+    ldh  a, [$FF99]
+    ld   hl, $FFEF
+    sub  [hl]
+    ld   h, $00                 ; down
+    jr   nc, .along
+    cpl
+    inc  a
+    ld   h, $02                 ; up
+.along:
+    cp   e
+    ld   a, d
+    jr   c, .turned
+    ld   a, h
+.turned:
+    pop  hl
+    ld   [hl], a
+.looks:
+    ldh  a, [$FFE7]
     rra
     rra
     rra
     rra
     and  $01
-.looks:
+    add  a, [hl]
     ldh  [$FFF1], a             ; hActiveEntitySpriteVariant
+    ldh  a, [$FFE7]             ; the hop: 12 frames of 32
+    and  $1F
+    cp   $0C
+    jr   nc, .stands
+    ld   hl, .hop
+    add  a, l
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ldh  a, [$FFEC]             ; hActiveEntityVisualPosY
+    sub  [hl]
+    ldh  [$FFEC], a
+.stands:
     ld   hl, $C340              ; (see One)
     add  hl, bc
     ld   [hl], $82
@@ -193,7 +236,9 @@ Host:
     call $0CBE                  ; CopyLinkFinalPositionToPosition
     jp   $0CB6                  ; ResetPegasusBoots
 .variants:
-    db   $50, $01, $52, $01, $52, $21, $50, $21
+    db   $50, $01, $52, $01, $52, $21, $50, $21, $54, $01, $56, $01, $56, $21, $54, $21, $58, $01, $5A, $01, $58, $01, $5A, $01, $5A, $21, $58, $21, $5A, $21, $58, $21
+.hop:
+    db   1, 1, 2, 2, 3, 3, 3, 3, 2, 2, 1, 1
 
 ; -> carry: Link talks to him
 Talks:
@@ -409,7 +454,8 @@ Gallery:
     jp   z, GalleryPlays
     dec  a
     jp   nz, GalleryDown
-    ld   hl, G_TIME             ; it is over
+    call GalleryRolls           ; it is over
+    ld   hl, G_OVER
     dec  [hl]
     ret  nz
     ld   a, $06
@@ -445,7 +491,19 @@ Gallery:
     ld   [G_LEFT], a
     ld   a, $14
     ld   [G_WAIT], a
+    ld   a, $0C                 ; they are there already, as the Shy Guys
     ld   [G_TIME], a
+    ld   hl, G_TARGETS
+    ld   a, $24
+.there:
+    ld   [hl], $01
+    inc  hl
+    ld   [hl+], a
+    inc  hl
+    inc  hl
+    add  a, %(targets_apart)d
+    cp   $84
+    jr   c, .there
     call $280D                  ; GetRandomByte
     and  $3F
     add  a, $40
@@ -566,6 +624,7 @@ GalleryWalks:
 
 GalleryUp:
     call Stands
+    call GalleryRolls
     ld   hl, G_PAN
     inc  [hl]
     ldh  a, [$FF99]
@@ -573,6 +632,7 @@ GalleryUp:
     jr   GalleryPans
 GalleryDown:
     call Stands
+    call GalleryRolls
     ld   hl, G_PAN
     dec  [hl]
     ldh  a, [$FF99]
@@ -636,6 +696,17 @@ GalleryEnds:
     ld   a, $%(again)02X
     jp   $237C
 
+; What goes on when he doesn't play, too
+GalleryRolls:
+    push bc
+    call GalleryPlays.comes
+    call GalleryPlays.move
+    ld   a, [G_STEP]
+    cp   $04
+    call nc, GalleryPlays.boo
+    pop  bc
+    ret
+
 GalleryPlays:
     push bc
     call .comes
@@ -650,26 +721,36 @@ GalleryPlays:
     ld   a, $7D
     ldh  [$FF99], a
 .strip:
-    ld   a, [G_DONE]
+    ld   a, [G_HITS]
     cp   %(perfect)d
+    jr   nc, .over
+    ld   a, [G_LEFT]
+    ld   hl, G_ARROWS + 1       ; (none flies any more)
+    or   [hl]
+    inc  hl
+    inc  hl
+    or   [hl]
+    inc  hl
+    inc  hl
+    or   [hl]
     ret  nz
+.over:
+    xor  a
+    ld   [G_ARROWS + 1], a
+    ld   [G_ARROWS + 3], a
+    ld   [G_ARROWS + 5], a
     ld   a, $05
     ld   [G_STEP], a
     ld   a, $38
-    ld   [G_TIME], a
+    ld   [G_OVER], a
     ret
 
 ; The next target comes
 .comes:
-    ld   a, [G_NEXT]
-    cp   %(perfect)d
-    ret  nc
     ld   hl, G_TIME
     dec  [hl]
     ret  nz
     inc  [hl]                   ; (if there is no space: in the next frame)
-    inc  a
-    ld   d, a
     ld   hl, G_TARGETS
     ld   bc, $0004
     ld   e, c
@@ -682,9 +763,8 @@ GalleryPlays:
     jr   nz, .place
     ret
 .here:
-    ld   a, d
+    ld   a, $01
     ld   [hl+], a
-    ld   [G_NEXT], a
     ld   a, $90
     ld   [hl+], a
     xor  a
@@ -782,8 +862,8 @@ GalleryPlays:
 .hand:
     ld   d, a
     sub  b
-    add  a, $09
-    cp   $13
+    add  a, $07
+    cp   $0F
     jr   c, .stopped
     ld   a, d
     add  a, %(guys_apart)d
@@ -802,6 +882,9 @@ GalleryPlays:
     sub  c
     cp   $10
     ret  nc
+    ld   a, [G_HITS]            ; (two at once, and that was it)
+    cp   %(perfect)d
+    ret  nc
     push hl
     ld   hl, G_TARGETS
     ld   e, $04
@@ -810,7 +893,6 @@ GalleryPlays:
     ld   a, [hl+]
     and  a
     jr   z, .no
-    ld   d, a                   ; (which, + 1)
     ld   a, [hl]                ; (not behind a drape)
     sub  $18
     cp   $71
@@ -825,15 +907,13 @@ GalleryPlays:
     and  a
     jr   nz, .no                ; (it bursts already)
     ld   [hl], $0C              ; hit
-    ld   e, d
+    ld   hl, G_HITS
+    inc  [hl]
+    ld   e, [hl]
     ld   d, $00
     ld   hl, G_PIPS - 1
     add  hl, de
     ld   [hl], $01
-    ld   hl, G_HITS
-    inc  [hl]
-    ld   hl, G_DONE
-    inc  [hl]
     ld   a, $09                 ; NOISE_SFX_POT_SMASHED
     ldh  [$FFF4], a
     pop  hl
@@ -948,7 +1028,6 @@ GalleryPlays:
     ld   a, [hl]
     and  a
     jr   z, .moved
-    ld   d, a
     inc  hl
     inc  hl
     inc  hl
@@ -965,15 +1044,6 @@ GalleryPlays:
     ld   a, [hl]
     cp   $10
     jr   nz, .moved
-    push de                     ; it got away
-    ld   e, d
-    ld   d, $00
-    ld   hl, G_PIPS - 1
-    add  hl, de
-    ld   [hl], $02
-    ld   hl, G_DONE
-    inc  [hl]
-    pop  de
 .gone:
     pop  hl
     push hl
