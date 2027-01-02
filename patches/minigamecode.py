@@ -5,27 +5,30 @@ A game's sprites are 8 pictures of 8x16, which the LoZR core takes straight from
 from patches import banks, minigameart
 
 BANK, CODE = banks.MINIGAMES, 0x5000
-SPRITES = 0x6000                                # the sprites' pictures, $100 for each game that has any
+SPRITES_BANK = banks.MINIGAME_SPRITES           # the sprites' pictures, sets of $100
+ABOVE, ABOVE_LOOKS, SOLID = 0x4600, 0x4700, 0x4800  # the gallery: what is above the screen (tiles, their attributes), what Link can walk on while he plays and else
 ENTITY = 0x1D                                   # the game does not use it
-LIKE = 0xD3                                     # to the game it is as the rabbits of the village: Link can't walk through it, nothing harms it
+LIKE = 0xD3                                     # to the game it is as the animals of the village: Link can't walk through it, nothing harms it
 STATE = 0xB5D0                                  # save memory, free: 48 bytes
 TEXT_IDS = {"gallery": 0x241, "poor": 0x242, "won": 0x243, "again": 0x244, "good": 0x245, "lost": 0x247}
 TEXTS = {
-    "gallery": ("Shooting gallery! Hit all 10 targets for the big prize! Mind the hands! 12 arrows for 20 {RUPEES}!", "Play No"),
+    "gallery": ("Shooting gallery! Hit all 10 targets for the big prize! Mind the Shy Guys! 12 arrows for 20 {RUPEES}!", "Play No"),
     "poor": ("You can't pay for that!", None),
     "won": ("Perfect! The big prize is yours!", None),
     "again": ("Perfect, again! Here are 100 {RUPEES}!", None),
     "good": ("Well done! Here are 30 {RUPEES}!", None),
     "lost": ("Not this time. Come on, one more!", None),
 }
-# The targets roll along the upper rail, to the left. In front of them, on the lower one, hands go to the right, and an arrow doesn't get past these. All as fast: a pixel a frame.
+# The targets roll along the upper rail, to the left. In front of them Shy Guys walk to the right, and an arrow doesn't get past these. All as fast: a pixel a frame.
 # The pixels from one to the next
-TARGETS_APART, HANDS_APART = 48, 44
+TARGETS_APART, GUYS_APART = 48, 44
+# A Boo comes out behind the targets now and then, until he is hit: how long he stays, what he is worth, how long he fades
+BOO_STAYS, BOO_PRIZE, BOO_FADES = 120, 20, 32
 ARROWS, PERFECT, GOOD = 12, 10, 8
 PRICE, GOOD_PRIZE, AGAIN_PRIZE = 20, 30, 100
 
 CONSTANTS = """
-G_STEP      := $%04X            ; 0: nothing, 1: he was asked, 2: Link plays, 3: it is over
+G_STEP      := $%04X            ; 0: nothing, 1: he was asked, 2: Link walks to the counter, 3: the view goes up, 4: he plays, 5: it is over, 6: the view goes down
 G_TIME      := G_STEP + 1
 G_NEXT      := G_STEP + 2       ; the next target
 G_HITS      := G_STEP + 3
@@ -37,7 +40,12 @@ G_SHOWN     := G_STEP + 8
 G_PIPS      := G_STEP + 9       ; (10) each target: 0: to come, 1: hit, 2: missed
 G_TARGETS   := G_STEP + 20      ; (4 times 4) its number + 1 (0: none), x, and a part of a pixel, how long it still bursts
 G_ARROWS    := G_STEP + 36      ; (3 times 2) x, y (0: none)
-G_HAND      := G_STEP + 42      ; how far the first hand is
+G_GUY       := G_STEP + 42      ; how far the first Shy Guy is
+G_PAN       := G_STEP + 43      ; how far up the view is: 0 to 64
+G_BOO       := G_STEP + 44      ; where the Boo is (0: away, $FF: he was hit), how long he stays there or is away, how long he still fades
+G_BOO_TIME  := G_STEP + 45
+G_BOO_FADES := G_STEP + 46
+G_LOAD      := G_STEP + 47      ; what of the room's pictures still has to get to the video memory: 3 to 1
 """ % STATE
 
 CODE_ASM = CONSTANTS + """
@@ -80,7 +88,7 @@ First:
     ret  nz
     inc  [hl]
     ld   hl, G_STEP
-    ld   e, 43
+    ld   e, 47
 .none:
     ld   [hl+], a
     dec  e
@@ -153,7 +161,7 @@ Enter:
 ; ---- What all games have
 ; The sprites' pictures: a: which set
 Sprites:
-    add  a, HIGH($%(sprites)04X)
+    add  a, $40
     ld   [G_SET], a
     ld   a, $03
     ld   [G_SHOWN], a
@@ -161,10 +169,10 @@ Sprites:
     ld   [$C50A], a
     ret
 
-; Who runs the game: a rabbit. It hops as he plays
+; Who runs the game: one of the village's animals. It hops as he plays
 Host:
     ld   a, [G_STEP]
-    cp   $02
+    cp   $04
     ld   a, $00
     jr   nz, .looks
     ldh  a, [$FFE7]             ; hFrameCounter
@@ -298,7 +306,9 @@ One:
     ldh  [$FFF1], a
     ld   a, d
     ldh  [$FFEE], a
-    ld   a, e
+    ld   a, [G_PAN]             ; (64: the view is up)
+    sub  $40
+    add  a, e
     ldh  [$FFEC], a
     ld   a, [$C123]             ; wActiveEntityIndex
     ld   c, a
@@ -312,7 +322,7 @@ One:
     pop  hl
     ret
 .looks:
-    db   $F4, $09, $FA, $08, $FC, $08, $FC, $48, $FE, $0B, $F0, $0A, $F0, $2A, $F6, $09, $F8, $09
+    db   $F4, $09, $FE, $0B, $FA, $08, $FC, $08, $FC, $48, $F0, $0A, $F0, $2A, $6A, $22, $68, $22, $6E, $22, $6C, $22
 ; Two beside each other: a: which of PAIRS
 Two:
     push hl
@@ -320,7 +330,9 @@ Two:
     ldh  [$FFF1], a
     ld   a, d
     ldh  [$FFEE], a
-    ld   a, e
+    ld   a, [G_PAN]             ; (64: the view is up)
+    sub  $40
+    add  a, e
     ldh  [$FFEC], a
     ld   a, [$C123]             ; wActiveEntityIndex
     ld   c, a
@@ -334,7 +346,7 @@ Two:
     pop  hl
     ret
 .looks:
-    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C, $F6, $09, $F8, $09
+    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C, $6A, $22, $68, $22, $6E, $22, $6C, $22, $7C, $00, $7E, $00, $7C, $80, $7E, $80, $F6, $08, $F8, $08
 
 ; ---- The shooting gallery
 Gallery:
@@ -345,25 +357,39 @@ Gallery:
     and  $30                    ; won, but not taken with him
     cp   $20
     call z, Prize
-    ld   hl, .colors            ; (the back is dark green here)
-    ld   de, $DC10 + 6 * 8      ; wBGPal1
-    push bc
-    ld   b, $08
-.color:
-    ld   a, [hl+]
-    ld   [de], a
-    inc  de
-    dec  b
-    jr   nz, .color
-    pop  bc
-    ld   hl, $DDD1              ; wPaletteDataFlags
-    set  0, [hl]
+    xor  a
+    ldh  [$FF97], a             ; hBaseScrollY
 .later:
-    ld   a, [G_LEFT]            ; (there is a set for each number of arrows)
+    call Pictures
+    ld   a, [G_BOO_FADES]       ; the sets: for each number of arrows, and so again for each step of the Boo's fading
+    dec  a
+    and  $18
+    ld   e, a                   ; (8 * the step, backwards: $18: he is still whole)
+    ld   a, [G_BOO_FADES]
+    and  a
+    ld   a, [G_LEFT]
+    jr   z, .set
+    ld   d, a
+    ld   a, $18
+    sub  e
+    rrca
+    rrca
+    rrca
+    ld   e, a                   ; 0 to 3
+    inc  e
+    ld   a, d
+    sub  %(sets)d
+.step:
+    add  a, %(sets)d
+    dec  e
+    jr   nz, .step
+.set:
     call Sprites
     call GalleryDraws
     call $3D8A                  ; CopyEntityPositionToActivePosition
-    call Host                   ; (last: the game itself counts these two sprites)
+    ld   a, [G_PAN]
+    cp   $11
+    call c, Host                ; (last: the game itself counts these two sprites. Lower he would be on the status bar)
     call Runs
     ret  nz
     ld   a, [G_STEP]
@@ -371,12 +397,24 @@ Gallery:
     jr   z, .waits
     dec  a
     jr   z, .asked
+    ld   d, a
+    ld   a, $01                 ; wC167: no map, no menu
+    ld   [$C167], a
+    ld   a, d
+    dec  a
+    jp   z, GalleryWalks
+    dec  a
+    jp   z, GalleryUp
     dec  a
     jp   z, GalleryPlays
+    dec  a
+    jp   nz, GalleryDown
     ld   hl, G_TIME             ; it is over
     dec  [hl]
     ret  nz
-    jp   GalleryEnds
+    ld   a, $06
+    ld   [G_STEP], a
+    ret
 .waits:
     call Talks
     ret  nc
@@ -408,14 +446,157 @@ Gallery:
     ld   a, $14
     ld   [G_WAIT], a
     ld   [G_TIME], a
+    call $280D                  ; GetRandomByte
+    and  $3F
+    add  a, $40
+    ld   [G_BOO_TIME], a
     ld   a, $02
     ld   [G_STEP], a
     ld   a, $13                 ; JINGLE_VALIDATE
     ldh  [$FFF2], a
     ret
 
-.colors:
-    db   %(colors)s
+; The room's own pictures, and what is above the screen: three times $100 bytes to the video memory, a frame each. Again if something else was on the screen
+Pictures:
+    ld   hl, $C2B0              ; wEntitiesPrivateState1Table: the last frame
+    add  hl, bc
+    ldh  a, [$FFE7]
+    ld   e, a
+    sub  [hl]
+    ld   [hl], e
+    cp   $02
+    jr   c, .same
+    ld   a, $03
+    ld   [G_LOAD], a
+.same:
+    ld   a, [G_LOAD]
+    and  a
+    ret  z
+    ldh  a, [$FF44]             ; rLY: there has to be time for 16 lines
+    cp   $74
+    ret  nc
+    ld   hl, G_LOAD
+    ld   a, [hl]
+    dec  [hl]
+    ld   de, $9B00              ; the last eight of the 32 rows
+    ld   h, HIGH($%(above_looks)04X)
+    dec  a
+    jr   z, .copy
+    ld   h, HIGH($%(above)04X)
+    dec  a
+    jr   z, .copy
+    ld   h, HIGH($%(pictures)04X)
+    ld   d, $90
+    inc  a                      ; (not 0)
+.copy:
+    di
+    ld   a, h
+    cp   HIGH($%(above_looks)04X)
+    ld   a, $00
+    jr   nz, .bank
+    inc  a
+.bank:
+    ldh  [$FF4F], a             ; rVBK
+    ld   a, h
+    ldh  [$FF51], a             ; rHDMA1 to 5
+    xor  a
+    ldh  [$FF52], a
+    ld   a, d
+    ldh  [$FF53], a
+    ld   a, e
+    ldh  [$FF54], a
+    ld   a, $8F
+    ldh  [$FF55], a
+.wait:
+    ldh  a, [$FF55]
+    inc  a
+    jr   nz, .wait
+    xor  a
+    ldh  [$FF4F], a
+    ei
+    dec  a                      ; hWorldTileset: what the game loads next are other pictures
+    ldh  [$FF94], a
+    ret
+
+; What Link can walk on: hl: 8 rows
+Floor:
+    push bc
+    ld   de, $D710              ; wRoomObjects - 1
+    ld   b, $80
+.byte:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    dec  b
+    jr   nz, .byte
+    pop  bc
+    ret
+
+Stands:
+    ld   a, $02                 ; hLinkInteractiveMotionBlocked, and he looks up
+    ldh  [$FFA1], a
+    ldh  [$FF9E], a
+    ld   a, $04
+    ldh  [$FF9D], a             ; hLinkAnimationState
+    ret
+
+; He walks to the counter by himself
+GalleryWalks:
+    call Stands
+    ldh  a, [$FFE7]
+    and  $08
+    jr   z, .step
+    ld   a, $05
+    ldh  [$FF9D], a
+.step:
+    ldh  a, [$FF99]
+    cp   $3B
+    jr   c, .there
+    dec  a
+    ldh  [$FF99], a
+    ret
+.there:
+    ld   a, $03
+    ld   [G_STEP], a
+    ld   hl, $%(solid)04X
+    jp   Floor
+
+GalleryUp:
+    call Stands
+    ld   hl, G_PAN
+    inc  [hl]
+    ldh  a, [$FF99]
+    inc  a
+    jr   GalleryPans
+GalleryDown:
+    call Stands
+    ld   hl, G_PAN
+    dec  [hl]
+    ldh  a, [$FF99]
+    dec  a
+GalleryPans:
+    ldh  [$FF99], a
+    ld   e, [hl]
+    xor  a
+    sub  e
+    ldh  [$FF97], a             ; hBaseScrollY
+    ld   hl, $C210              ; who runs it goes down, too
+    add  hl, bc
+    ld   a, $70
+    add  a, e
+    ld   [hl], a
+    ld   a, e
+    and  $3F
+    ret  nz
+    ld   a, $04
+    ld   [G_STEP], a
+    ld   a, e
+    and  a
+    ret  nz
+    ld   [G_BOO_FADES], a
+    ld   [$C167], a
+    ld   hl, $%(solid)04X + $80
+    call Floor
 
 GalleryEnds:
     xor  a
@@ -458,11 +639,18 @@ GalleryPlays:
     call .shoots
     call .fly
     call .move
+    call .boo
     pop  bc
+    ldh  a, [$FF99]             ; he stays on the strip
+    cp   $7E
+    jr   c, .strip
+    ld   a, $7D
+    ldh  [$FF99], a
+.strip:
     ld   a, [G_DONE]
     cp   %(perfect)d
     ret  nz
-    ld   a, $03
+    ld   a, $05
     ld   [G_STEP], a
     ld   a, $38
     ld   [G_TIME], a
@@ -562,8 +750,8 @@ GalleryPlays:
     ld   a, [hl]
     and  a
     jr   z, .flown
-    sub  $05
-    cp   $28
+    sub  $04
+    cp   $14
     jr   nc, .on
     xor  a
 .on:
@@ -579,14 +767,14 @@ GalleryPlays:
     dec  e
     jr   nz, .each
     ret
-; b, c: where it is, hl: its y. Does a hand stop it, or does it hit a target?
+; b, c: where it is, hl: its y. Does a Shy Guy stop it, or does it hit something?
 .strikes:
-    ld   a, $4E                 ; the lower edge of that rail - the arrow's tip, which is 14 above its own lower edge
+    ld   a, $3D                 ; the lower edge of that rail - the arrow's tip, which is 14 above its own lower edge
     sub  c
     cp   $10
     jr   nc, .past
     push hl
-    ld   a, [G_HAND]
+    ld   a, [G_GUY]
     add  a, $10
 .hand:
     ld   d, a
@@ -595,7 +783,7 @@ GalleryPlays:
     cp   $13
     jr   c, .stopped
     ld   a, d
-    add  a, %(hands_apart)d
+    add  a, %(guys_apart)d
     cp   $91
     jr   c, .hand
     pop  hl
@@ -607,7 +795,7 @@ GalleryPlays:
     ld   [hl], $00
     ret
 .past:
-    ld   a, $3E
+    ld   a, $2E
     sub  c
     cp   $10
     ret  nc
@@ -653,14 +841,69 @@ GalleryPlays:
     dec  e
     jr   nz, .one
     pop  hl
+    ld   a, [G_BOO]             ; the Boo?
+    sub  b
+    add  a, $08
+    cp   $11
+    ret  nc
+    ld   a, [G_BOO_FADES]
+    and  a
+    ret  nz
+    push hl
+    call Rises
+    pop  hl
+    cp   $0A
+    ret  c                      ; (most of him is still behind the curtain)
+    ld   [hl], $00
+    ld   a, %(boo_fades)d
+    ld   [G_BOO_FADES], a
+    ld   a, $13                 ; NOISE_SFX_ENEMY_DESTROYED
+    ldh  [$FFF4], a
+    ld   a, %(boo_prize)d
+    jp   Gets
+
+; The Boo
+.boo:
+    ld   hl, G_BOO_FADES
+    ld   a, [hl]
+    and  a
+    jr   z, .whole
+    dec  [hl]
+    ret  nz
+    ld   a, $FF                 ; that was it with him
+    ld   [G_BOO], a
+    ret
+.whole:
+    ld   a, [G_BOO]
+    inc  a
+    ret  z
+    ld   hl, G_BOO_TIME
+    dec  [hl]
+    ret  nz
+    dec  a
+    jr   z, .out
+    call $280D
+    and  $7F
+    add  a, $50
+    ld   [G_BOO_TIME], a
+    xor  a
+    ld   [G_BOO], a
+    ret
+.out:
+    ld   a, %(boo_stays)d
+    ld   [G_BOO_TIME], a
+    call $280D
+    and  $3F
+    add  a, $30
+    ld   [G_BOO], a
     ret
 
-; The hands and the targets
+; The Shy Guys and the targets
 .move:
-    ld   hl, G_HAND
+    ld   hl, G_GUY
     inc  [hl]
     ld   a, [hl]
-    cp   %(hands_apart)d
+    cp   %(guys_apart)d
     jr   c, .hands
     ld   [hl], $00
 .hands:
@@ -710,22 +953,46 @@ GalleryPlays:
     jr   nz, .target
     ret
 
+; -> a: how far the Boo is out: 0 to 16
+Rises:
+    ld   a, [G_BOO_FADES]
+    and  a
+    ld   a, $10
+    ret  nz
+    ld   a, [G_BOO_TIME]
+    ld   e, a
+    ld   a, %(boo_stays)d
+    sub  e
+    cp   e
+    jr   c, .less
+    ld   a, e
+.less:
+    cp   $10
+    ret  c
+    ld   a, $10
+    ret
+
 GalleryDraws:
     ld   a, [G_STEP]
-    cp   $02
+    cp   $03
     ret  c
     push bc
-    ld   a, [G_HAND]            ; the hands (the first ones are in front)
+    ld   a, [G_GUY]             ; the Shy Guys (the first ones are in front)
     add  a, $10
 .hand:
     ld   d, a
     push de
-    ld   e, $40
+    ld   e, $2F
     ld   bc, $0207              ; (which pair, which halves)
+    ldh  a, [$FFE7]
+    and  $08
+    jr   z, .foot
+    ld   bc, $0309
+.foot:
     call Sides
     pop  de
     ld   a, d
-    add  a, %(hands_apart)d
+    add  a, %(guys_apart)d
     cp   $91
     jr   c, .hand
     ld   hl, G_TARGETS          ; the targets
@@ -738,7 +1005,7 @@ GalleryDraws:
     jr   z, .drawn
     ld   a, [hl+]
     ld   d, a
-    ld   e, $30
+    ld   e, $20
     inc  hl
     ld   a, [hl]
     and  a
@@ -757,6 +1024,27 @@ GalleryDraws:
     ld   l, a
     dec  b
     jr   nz, .target
+    ld   a, [G_BOO]             ; the Boo is behind them
+    ld   d, a
+    inc  a
+    cp   $02
+    jr   c, .noBoo
+    call Rises
+    push af
+    add  a, $10
+    ld   e, a
+    pop  af
+    cp   $10
+    ld   a, $05                 ; (and behind the curtain)
+    jr   c, .booLooks
+    ld   a, [G_BOO_FADES]
+    and  a
+    ld   a, $04
+    jr   z, .booLooks
+    ld   a, $06
+.booLooks:
+    call Two
+.noBoo:
     ld   hl, G_ARROWS           ; those that fly
     ld   b, $03
 .arrow:
@@ -799,7 +1087,7 @@ GalleryDraws:
     inc  h
 .page:
     ld   a, [hl]
-    ld   e, $20
+    ld   e, $10
     call One
 .noMark:
     pop  de
@@ -810,16 +1098,16 @@ GalleryDraws:
     ld   d, a
     dec  b
     jr   nz, .mark
-    ld   de, $1850              ; how many arrows he still has, on the counter
+    ld   de, $1870              ; how many arrows he still has, on the counter
     xor  a
     call One
-    ld   de, $2250
-    ld   a, $04
+    ld   de, $2270
+    ld   a, $01
     call One
     pop  bc
     ret
 .marks:
-    db   $02, $03, $01
+    db   $03, $04, $02
 
 ; Something 16 wide comes out at the sides of the room: there only the half that is out. d, e: where, b: which of PAIRS, c: which of ONES its left half is (then the right one)
 Sides:
@@ -850,18 +1138,21 @@ def addCode(rom, rooms, doors):
     low = lambda name: TEXT_IDS[name] & 0xFF
     listed = [n for screen in doors for x, room in (*screen, *((0, None),) * (3 - len(screen))) for n in (x, (room or 0) & 0xFF)]
     asm = Assembler()
-    asm.process(CODE_ASM % {"hall": 0x6C, "gallery": rooms["gallery"] & 0xFF, "door_y": 0x44, "doors": ", ".join(map(str, listed)), "sprites": SPRITES, "price": PRICE, "won": low("won"),
+    asm.process(CODE_ASM % {"hall": 0x6C, "gallery": rooms["gallery"] & 0xFF, "door_y": 0x44, "doors": ", ".join(map(str, listed)), "price": PRICE, "won": low("won"),
                             "text": low("gallery"), "poor": low("poor"), "arrows": ARROWS, "perfect": PERFECT, "good": GOOD, "lost": low("lost"), "good_prize": GOOD_PRIZE, "good_text": low("good"),
-                            "again_prize": AGAIN_PRIZE, "again": low("again"), "targets_apart": TARGETS_APART, "hands_apart": HANDS_APART,
-                            "colors": ", ".join(str(n) for color in minigameart.GALLERY_BACK for n in (color[0] | color[1] << 5 | color[2] << 10).to_bytes(2, "little"))}, base_address=CODE, bank=BANK)
+                            "again_prize": AGAIN_PRIZE, "again": low("again"), "targets_apart": TARGETS_APART, "guys_apart": GUYS_APART, "sets": ARROWS + 1, "boo_stays": BOO_STAYS, "boo_prize": BOO_PRIZE,
+                            "boo_fades": BOO_FADES, "above": ABOVE, "above_looks": ABOVE_LOOKS, "solid": SOLID, "pictures": 0x4400}, base_address=CODE, bank=BANK)
     asm.link()
     code, bank = list(asm.getSections())[0].data, rom.banks[BANK]
-    assert not any(bank[CODE - 0x4000:]) and CODE + len(code) <= SPRITES
+    assert not any(bank[CODE - 0x4000:]) and CODE + len(code) <= 0x8000
     bank[CODE - 0x4000:CODE - 0x4000 + len(code)] = code
-    for left in range(ARROWS + 1):
-        data = b"".join(minigameart.sprite(text) for text in (*minigameart.GALLERY_SPRITES, minigameart.number(left)))
-        assert len(data) == 0x100
-        bank[SPRITES - 0x4000 + left * 0x100:SPRITES - 0x4000 + left * 0x100 + len(data)] = data
+    pages = rom.banks[SPRITES_BANK]
+    assert not any(pages), "in use"
+    target, burst, arrow, marks, mark = (minigameart.sprite(text) for text in minigameart.GALLERY_SPRITES)
+    for step in range(4):
+        for left in range(ARROWS + 1):
+            at = (step * (ARROWS + 1) + left) * 0x100
+            pages[at:at + 0x100] = target + burst + arrow + minigameart.shade(rom, step) + marks + mark + minigameart.sprite(minigameart.number(left))
     for name, number in TEXT_IDS.items():
         assert bytes(rom.texts[number]) in (b"", b"\xFF"), "text %03X is in use" % number
         text, ask = TEXTS[name]

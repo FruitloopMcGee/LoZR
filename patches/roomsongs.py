@@ -1208,7 +1208,7 @@ def _bent():
 
 def names(rom):
     bank, at = WAVE
-    return {"songs": STATE, "song": roomdraw.SONG, "games": banks.MINIGAMES, "game_shown": 0xB5D0 + 8, "helper": HELPER, "number_in": pickups.NUMBER_IN, "small_at": 0x8000 + ARROW_UP * 16, "small": ", ".join(map(str, _small())), "bank": banks.ROOM_PIECES, "wave": ", ".join(map(str, rom.banks[bank][at:at + 16])), "high": ", ".join(map(str, _bent())), "note": NOTE,
+    return {"songs": STATE, "song": roomdraw.SONG, "games": banks.MINIGAME_SPRITES, "game_shown": 0xB5D0 + 8, "helper": HELPER, "number_in": pickups.NUMBER_IN, "small_at": 0x8000 + ARROW_UP * 16, "small": ", ".join(map(str, _small())), "bank": banks.ROOM_PIECES, "wave": ", ".join(map(str, rom.banks[bank][at:at + 16])), "high": ", ".join(map(str, _bent())), "note": NOTE,
             "up": ARROW_UP, "right": ARROW_RIGHT, "switch": 0x40}
 
 

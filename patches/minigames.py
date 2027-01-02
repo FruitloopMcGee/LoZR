@@ -14,7 +14,7 @@ WIDTH, WAY_IN = 40, 18                          # columns. The way out has two
 LAMPS = (7, 14, 25, 32)
 BANK, PICTURES = banks.MINIGAMES, 0x4000
 # Numbers in the game's list of objects that no house uses. Those of OWN and DOOR have the 16 tiles of the room's own tileset
-OWN, DOOR, AWNING = {"red": 0x86, "brown": 0x87, "blue": 0x91}, 0xDE, 0x90  # (the awning has the tiles of "brown", but is red)
+OWN, DOOR, BRICK = {"red": 0x86, "brown": 0x87, "blue": 0x91}, 0xDE, 0x90
 # No room of the game has these, and no piece of the room builder: {name: (number, its four tiles, their palettes)}. A pillar can be in the middle of a
 # square, or between two
 WALLS = {"paper": (0x18, (0x6E,) * 4, (7,) * 4), "panel": (0x19, (0x39, 0x39, 0x2A, 0x2A), (0,) * 4), "pillar": (0x1A, (0x47, 0x44) * 2, (0,) * 4),
@@ -27,6 +27,7 @@ PAPER_SLOT, PAPER = 7, ((23, 30, 21), (20, 28, 18), (17, 25, 15))  # the wallpap
 ATTRIBUTES = (0x24, 0x0000)                     # by object, of the houses (BGAttributes)
 FRAME = (0x2D, 0x1800)                          # the tiles of a house's tileset
 PALETTE_OF, SETS = (0x21, 0x0785), 0x043F       # which palettes a room of a house has, and where each set of them is
+GALLERY_SET, GALLERY_COLORS = 0x5F, 0x3F00      # its place in that list is that of a room which is not there (278: map $0A never has it). Free
 SET, ANIMATION = 7, 0x0C                        # only the blue house had that set. What moves in a house
 
 
@@ -76,13 +77,8 @@ def _layout(chosen):
     return rows, doors
 
 
-def _room(top, rows):
-    """A game's room: what hangs on the wall ({column: object}), then its 6 rows, 8 wide. The way out is in the middle below"""
-    wall = [0x25] + [top.get(x, 0x21) for x in range(1, 9)] + [0x26]
-    return [wall] + [[0x23, *row, 0x24] for row in rows] + [[0x27, 0x22, 0x22, 0x22, 0xC1, 0xC2, 0x22, 0x22, 0x22, 0x28]]
-
-
-GALLERY = _room({2: 0xC7, 7: 0xC7}, [[AWNING] * 8, [OWN["blue"]] * 8, [OWN["blue"]] * 8, [DOOR] * 8, [0x0D] * 8, [0x0D] * 8])
+# The gallery: its upper half is above the screen. There is no wall in the back here: that is where the view goes as he plays
+GALLERY = [[0x23, *[what] * 8, 0x24] for what in (BRICK, BRICK, DOOR, 0x0D, 0x0D, 0x0D, 0x0D)] + [[0x27, 0x22, 0x22, 0x22, 0xC1, 0xC2, 0x22, 0x22, 0x22, 0x28]]
 
 
 def addObjects(rom):
@@ -91,6 +87,7 @@ def addObjects(rom):
     for number, tiles, _ in (*WALLS.values(), RUG):
         bank[OBJECT_TILES[1] + number * 4:OBJECT_TILES[1] + number * 4 + 4] = bytes(tiles)
         bank[OBJECT_SOLID + number] = number != RUG[0]
+    bank[OBJECT_TILES[1] + BRICK * 4:OBJECT_TILES[1] + BRICK * 4 + 4] = bytes([0x08, 0x09, 0x09, 0x08])
 
 
 def addHall(rom, chosen):
@@ -107,13 +104,16 @@ def addHall(rom, chosen):
         editor.entities, editor.objects = [], editor.getWarps()
         editor.store(rom)
     behind_doors = {name: (ROOMS[name], column) for column, name in doors.items() if name in ROOMS}
+    _addGallery(rom)
     for name, layout in (("gallery", GALLERY),):
         if name in behind_doors:
             room, column = behind_doors[name]
             _store(rom, room, layout, [(8, 6, minigamecode.ENTITY)], [ObjectWarp(1, MAP, HALL[column // 10] & 0xFF, column % 10 * 16 + 8, 0x42)])
+            rom.banks[PALETTE_OF[0]][PALETTE_OF[1] + (room & 0xFF)] = GALLERY_SET
+            rom.room_sprite_data_indoor[room - 0x100] = bytes([0xFF, minigameart.HOST, minigameart.SHY_GUY, minigameart.BOO[0]])
     minigamecode.addCode(rom, ROOMS,
                          [[(column % 10 * 16 + 8, behind_doors.get(name, (0,))[0]) for column, name in doors.items() if column // 10 == screen] for screen in range(len(HALL))])
-    rom.hall, rom.minigame_rooms = HALL, (*HALL, *(room for room, _ in behind_doors.values()))
+    rom.hall, rom.minigame_rooms = HALL, HALL  # (the free camera does not have the gallery: it moves the view itself)
 
 
 def _store(rom, room, rows, entities, warps):
@@ -148,7 +148,7 @@ def _turn(rom):
 def _addPictures(rom, doors):
     bank, sets, attributes = rom.banks[BANK], rom.banks[PALETTE_OF[0]], rom.banks[ATTRIBUTES[0]]
     assert not any(bank), "in use"
-    for number, slot in (*((OWN[name], SLOTS[name][0]) for name in OWN), (DOOR, 0), (AWNING, SLOTS["red"][0])):
+    for number, slot in (*((OWN[name], SLOTS[name][0]) for name in OWN), (DOOR, 0), (BRICK, 6)):
         attributes[ATTRIBUTES[1] + number * 4:ATTRIBUTES[1] + number * 4 + 4] = bytes([slot] * 4)
     for number, _, slots in (*WALLS.values(), RUG):
         attributes[ATTRIBUTES[1] + number * 4:ATTRIBUTES[1] + number * 4 + 4] = bytes(slots)
@@ -170,11 +170,35 @@ def _addPictures(rom, doors):
             assert not any(bank[here:here + 64]), "a red picture on the screen with the way out"
             bank[here:here + 64] = frame
         bank[here + 192:here + 256] = minigameart.tiles(minigameart.rows(minigameart.DOOR))
-    for n, pictures in enumerate((minigameart.GALLERY,), len(HALL)):  # (ROOMS, in that order)
-        here = PICTURES - 0x4000 + n * 0x100
-        bank[here:here + 256] = frame + b"".join(minigameart.tiles(minigameart.rows(text)) for text in pictures)
+
+
+def _addGallery(rom):
+    bank, sets, looks = rom.banks[BANK], rom.banks[PALETTE_OF[0]], rom.banks[ATTRIBUTES[0]]
+    at = PICTURES - 0x4000 + len(HALL) * 0x100
+    frame = rom.banks[FRAME[0]][FRAME[1]:FRAME[1] + 64]
+    bank[at:at + 256] = (frame + minigameart.tiles(minigameart.rows(minigameart.CURTAIN)) + b"".join(minigameart.small(text) for text in (*minigameart.BRICK[0], *minigameart.BACK[0]))
+                         + minigameart.tiles(minigameart.rows(minigameart.COUNTER)))
+    def look(number):  # an object's four tiles and their attributes
+        return (list(rom.banks[OBJECT_TILES[0]][OBJECT_TILES[1] + number * 4:OBJECT_TILES[1] + number * 4 + 4]), list(looks[ATTRIBUTES[1] + number * 4:ATTRIBUTES[1] + number * 4 + 4]))
+    back, curtain = ([0x0A, 0x0A, 0x0B, 0x0B], [7, 0x27, 7, 0x27]), ([4, 5, 6, 7], [SLOTS["red"][0]] * 4)
+    for y, what in enumerate((curtain, back, back, look(BRICK))):
+        for x, (tiles, attributes) in enumerate([look(0x23), *[what] * 8, look(0x24)]):
+            for n in range(4):
+                cell = (y * 2 + n // 2) * 32 + x * 2 + n % 2
+                bank[minigamecode.ABOVE - 0x4000 + cell], bank[minigamecode.ABOVE_LOOKS - 0x4000 + cell] = tiles[n], attributes[n]
+    plays = [[0x23, *[what] * 8, 0x24] for what in (BRICK,) * 6 + (DOOR, 0x0D)]
+    for n, row in enumerate(plays + GALLERY):
+        bank[minigamecode.SOLID - 0x4000 + n * 16:minigamecode.SOLID - 0x4000 + n * 16 + 16] = bytes([0xFF, *row, *[0xFF] * 5])
+    entry = SETS + GALLERY_SET * 2
+    assert not any(sets[entry:entry + 2]) and not any(sets[GALLERY_COLORS:GALLERY_COLORS + 0x50]), "in use"
+    sets[entry:entry + 2] = (0x4000 + GALLERY_COLORS).to_bytes(2, "little")
+    at = int.from_bytes(sets[SETS + SET * 2:SETS + SET * 2 + 2], "little") - 0x4000
+    colors = bytearray(sets[at:at + 0x50])
+    for slot, (_, some) in ((6, minigameart.BRICK), (7, minigameart.BACK)):
+        colors[slot * 8:slot * 8 + 8] = b"".join((r | g << 5 | b << 10).to_bytes(2, "little") for r, g, b in some)
+    sets[GALLERY_COLORS:GALLERY_COLORS + 0x50] = colors
 
 
 def tileset(room):
     """Where one of our rooms has its tiles: the bank, the high byte of the address. The LoZR core takes them from there (patches/freecamera.py bgRow)"""
-    return bytes([BANK, (PICTURES >> 8) + (*HALL, *ROOMS.values()).index(room)])
+    return bytes([BANK, (PICTURES >> 8) + HALL.index(room)])
