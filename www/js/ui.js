@@ -438,6 +438,17 @@ var TICK_BOXES = {superweaponitems: [
     ["s", "Shovel: every dig finds something"],
     ["d", "Shield: stronger push, less knockback"],
     ["o", "Ocarina: songs play faster"],
+], minigameslist: [  // see patches/minigames.py
+    ["g", "Shooting gallery"],
+    ["l", "Five rounds, two chests"],
+    ["c", "Pick your chests"],
+    ["p", "Three pots"],
+    ["o", "Ocarina copycat"],
+    ["u", "Cucco roundup"],
+    ["d", "Digging"],
+    ["b", "Bowling"],
+    ["s", "Slots"],
+    ["r", "Roulette"],
 ], vanilladungeonlist: [
     ["1", "D1: Tail Cave"],
     ["2", "D2: Bottle Grotto"],

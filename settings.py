@@ -480,6 +480,11 @@ Turns all the phone booths into extra shops, and lowers the prices, and allows b
 [Choose] Pick which items get the upgrade.'''),
             Setting('superweaponitems', 'Special', '_w', 'Super weapon items', default='',
                 description='Which items get the upgrade.', visible_if=['superweapons', 'choose']),
+            Setting('minigames', 'Special', '-g', 'Minigames', options=[('', '', 'Off'), ('on', '1', 'On'), ('choose', '2', 'Choose')], default='',
+                description="""The big blue house in Animal Village is full of minigames, each behind its own door. (Being built: so far there is only the hall.)
+[Choose] Pick which games are there."""),
+            Setting('minigameslist', 'Special', '-w', 'Which minigames', default='',
+                description='Which games are in the house.', visible_if=['minigames', 'choose']),
             Setting('swords4', 'Special', '5', 'L3 and L4 swords', default=False,
                 description='Adds 2 more swords. Each sword hits harder: L1 1, L2 2, L3 3, L4 4 damage. Sword beams too. Boosts (red mail, Piece of Power, spin or dash) each add one more hit.'),
             Setting('silverarrows', 'Special', '6', 'Silver arrows', options=[('', '', 'Off'), ('on', '1', 'On')], default='',
@@ -669,6 +674,9 @@ X, Y, L and R need the extra item buttons.''',
         for key in ("potsanity", "bushsanity", "rocksanity", "cavesanity", "enemysanity", "treesanity"):
             if getattr(self, key) and self.overworld != "normal":
                 dis(key, getattr(self, key), False if key == "treesanity" else "", "Pot, bush, rock and tree checks need the normal overworld")
+        for value in ("on", "choose"):
+            if self.overworld != "normal":
+                dis("minigames", value, "", "The minigames need the normal overworld")
         triforce = self.mix_triforce
         if self.overworld == "nodungeons":  # (fewer checks: no room for the pieces)
             dis("goal", "triforce", "instruments", "No dungeons has no room for triforce pieces")

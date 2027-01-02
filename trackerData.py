@@ -652,6 +652,7 @@ def entrances(seed_logic, settings, world_setup, rom=None):
     if not shuffled or not hasattr(world, "entrances"):  # (Dungeon chain has no overworld)
         return None, {}
     outside = {e.location for n, e in world.entrances.items() if not n.endswith(":inside") and e.location}
+    from patches.minigames import behind  # (that house can be another room)
     sources = {}
     for source in shuffled:
         sources.setdefault(mapping.get(source), []).append(source)
@@ -661,14 +662,14 @@ def entrances(seed_logic, settings, world_setup, rom=None):
     for source in shuffled:
         target = mapping.get(source, "")
         to = target[:-7] if target.endswith(":inside") else None
-        room = ENTRANCE_INFO[to].target if by_visit and to in ENTRANCE_INFO and len(sources[target]) == 1 else None
+        room = behind(rom, ENTRANCE_INFO[to].target) if by_visit and to in ENTRANCE_INFO and len(sources[target]) == 1 else None
         doors.append({"id": source, "name": entranceName(source), "cell": ENTRANCE_INFO[source].room, "to": to,
                       "out": None if to or target not in ENTRANCE_INFO else target, "room": room})
     # the warps, as the game's warp log (patches/warplog.py) tells them: a door's and a place's exit, from and to
     exits = []
     if rom is not None:
         from roomEditor import RoomEditor
-        rooms = set(range(0x100)) | {info.target for info in ENTRANCE_INFO.values() if info.target is not None}
+        rooms = set(range(0x100)) | {behind(rom, info.target) for info in ENTRANCE_INFO.values() if info.target is not None}
         warps = {}
         for room in rooms:
             try:
@@ -689,12 +690,13 @@ def entrances(seed_logic, settings, world_setup, rom=None):
         for name in sorted({door["to"] for door in doors if door["to"]} | {door["id"] for door in doors}):
             info = ENTRANCE_INFO[name]
             target = mapping.get(name + ":inside", "")
-            if info.target is None or not warps.get(info.target) or info.target not in map_of or not target:
+            room = behind(rom, info.target)
+            if room is None or not warps.get(room) or room not in map_of or not target:
                 continue
             to = target[:-7] if target.endswith(":inside") else None
             exits.append({"id": name + ":inside", "name": entranceName(name) + " exit", "place": name,
-                          "from": "i:%02x:%02x" % (map_of[info.target], info.target & 0xFF),
-                          "warp": _warpKey(warps[info.target][0]), "to": to,
+                          "from": "i:%02x:%02x" % (map_of[room], room & 0xFF),
+                          "warp": _warpKey(warps[room][0]), "to": to,
                           "out": None if to or target not in ENTRANCE_INFO else target})
     # where each door is on the map, in map pixels
     spots = {name: [(ENTRANCE_INFO[name].room & 0x0F) * 160 + x, (ENTRANCE_INFO[name].room >> 4) * 128 + y]

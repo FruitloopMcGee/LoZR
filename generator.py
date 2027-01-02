@@ -17,6 +17,7 @@ import patches.tilecolors
 import patches.enemydrops
 import patches.pickups
 import patches.traps
+import patches.minigames
 import patches.newitems
 import patches.nothing
 import patches.runstats
@@ -153,7 +154,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
     patches.crossed.setConstants(crossed_layouts)
     patches.ownrooms.setConstants(logic.world_setup.doors)
     patches.custombanks.expand(rom)
-    camera = bool(settings.freecamera or patches.ownrooms.cameraWanted())  # (rooms that somebody drew can want it, too)
+    minigames = patches.minigames.games(settings)
+    camera = bool(settings.freecamera or patches.ownrooms.cameraWanted() or minigames)  # (rooms that somebody drew can want it, too, and the minigames' hall has it)
 
     assembler.const("HARD_MODE", 1 if settings.hardmode != "none" else 0)
     assembler.const("HEARTS_HEAL", 12 if settings.hardmode == "oracle" else 24)  # (8 a heart; half in Oracle, as its drops)
@@ -588,6 +590,8 @@ def generateRom(args, settings, seed, logic, *, rnd=None, seed_name=None):
         patches.zoommap.addZoomMap(rom, dungeons=settings.overworld != "nodungeons")
         if settings.checksonmap:
             patches.zoommap.addZoomChecks(rom, logic, settings.overworld in ("normal", "nodungeons"), bool(settings.skipfishing))
+    if minigames:
+        patches.minigames.addHall(rom, minigames)
     if camera:  # last: it copies the final overworld rooms
         patches.freecamera.addFreeCamera(rom, check_colors=(spot_plan, spots, chest_entries), only=not settings.freecamera)
     patches.sprites.moreSprites(rom, camera)

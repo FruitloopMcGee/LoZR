@@ -387,7 +387,9 @@ def indoorWorlds(rom):
         if r in owners:
             owners[r] |= maps
     opposite = {"R": ("L", 1), "L": ("R", -1), "D": ("U", 16), "U": ("D", -16)}
+    hall = getattr(rom, "hall", ())  # (patches/minigames.py)
     for m, joins in HOUSE_JOINS.items():  # houses: only those
+        joins += tuple((r, "R") for r in hall[:-1])
         joined = set((r, d) for r, d in joins) | set((r + opposite[d][1], opposite[d][0]) for r, d in joins)
         members[m] = set(r for r, d in joined) & members.get(m, set())
         crossed = set(c for c in crossed if c[0] not in members[m] or c in joined)
@@ -406,6 +408,7 @@ def indoorWorlds(rom):
             return 0
         return sum(1 << t for t in range(4) if all(fa[f * 64 + t * 16:f * 64 + t * 16 + 16] == fb[f * 64 + t * 16:f * 64 + t * 16 + 16] for f in range(4)))
     from roomEditor import RoomEditor
+    from patches import minigames
     worlds = []
     for m in INDOOR_MAPS:
         rooms = {}
@@ -437,7 +440,7 @@ def indoorWorlds(rom):
             tiles = bytes([0, 0]) if t is None or t == 0xFF else bytes([INDOOR_TILES[0], (INDOOR_TILES[1] >> 8) + t])
             page = ANIMATED_PAGES.get(animation[r])
             anim = bytes([0, 0]) if page is None else bytes([ANIMATED_TILES[0], (ANIMATED_TILES[1] >> 8) + page])
-            return bytes([INTERIOR_PALETTES[0], pointer[0], pointer[1]]) + tiles + anim + bytes([1])
+            return bytes([INTERIOR_PALETTES[0], pointer[0], pointer[1]]) + (minigames.tileset(r) if r in hall else tiles) + anim + bytes([1])
         masks = {}
         for r in rooms:
             x, y = r & 0x0F, (r >> 4) & 0x0F
@@ -1670,7 +1673,13 @@ FindWorld:
     and  a
     jr   nz, .world
 .others:
+#ENDIF
 #IF %(only_own)d
+#IF %(hall)d
+    ld   a, [$DBA5]         ; (the only other rooms in the tables are the minigames' hall)
+    and  a
+    ret  z
+#ELSE
     and  a
     ret
 #ENDIF
@@ -15534,7 +15543,8 @@ def addFreeCamera(rom, check_colors=None, only=False):
         assert not any(rom.banks[bank]), "bank $%02X in use" % bank
     worlds = [world + (None,) for world in indoorWorlds(rom)] + dungeonWorlds(rom)
     if only:
-        worlds = [(world[0], {}, {}, {}, {}, world[5]) for world in worlds]
+        hall = getattr(rom, "hall", ())  # (the minigames' hall has it, too)
+        worlds = [(world[0], *({r: of[r] for r in of if r in hall} for of in world[1:5]), world[5]) for world in worlds]
     worlds += own_worlds
     for w, (m, rooms, masks, groups, bg_rows, vtab) in enumerate(worlds):
         own = w - WORLDS_MAX  # (0 on: a big room that somebody drew)
@@ -15764,7 +15774,7 @@ def addFreeCamera(rom, check_colors=None, only=False):
                                          "cell_types": cell_types, "cell_state": "$%04X" % spotcolors.STATE if spots else "NoState", "chest_state": "$%04X" % chestcolors.STATE_ADDR if chests else "NoState", "hostile": hostileTypes(), "shots": typeBits(SHOTS),
                                          "maps_bank": MAPS_BANK, "rooms_per_bank": ROOMS_PER_BANK, "long_rooms": int(long_rooms), "var_at": 256 % ROOMS_PER_BANK, "var_bank": 256 // ROOMS_PER_BANK,
                                          "ow_tiles": OVERWORLD_TILEMAP[1], "ow_tiles_bank": OVERWORLD_TILEMAP[0],
-                                         "in_tiles": roomrules.NEW_LIST if roomrules.wanted() else INDOOR_TILEMAP[1], "color_tiles": COLOR_TILEMAP[1], "drawn_colors": own_banks.DRAWN_COLORS, "in_tiles_bank": own_banks.OBJECT_TILES if roomrules.wanted() else INDOOR_TILEMAP[0], "worlds_end": OWN_WORLD, "own_world": OWN_WORLD, "camera_now": ownrooms.CAMERA, "only_own": int(only), "rooms_bank2": custombanks.ROOMS, "vtab_bank2": custombanks.LAYOUTS, "high_copy": custombanks.HIGH_COPY, "farcopy": FARCOPY,
+                                         "in_tiles": roomrules.NEW_LIST if roomrules.wanted() else INDOOR_TILEMAP[1], "color_tiles": COLOR_TILEMAP[1], "drawn_colors": own_banks.DRAWN_COLORS, "in_tiles_bank": own_banks.OBJECT_TILES if roomrules.wanted() else INDOOR_TILEMAP[0], "worlds_end": OWN_WORLD, "own_world": OWN_WORLD, "camera_now": ownrooms.CAMERA, "only_own": int(only), "hall": int(bool(getattr(rom, "hall", ()))), "rooms_bank2": custombanks.ROOMS, "vtab_bank2": custombanks.LAYOUTS, "high_copy": custombanks.HIGH_COPY, "farcopy": FARCOPY,
                                          "own_around": custombanks.enter(0x4018, "ld a, [$BF5F]", "BANK_SELF"), "sheets_bank2": own_banks.CAMERA_SHEETS_2, "needs_bank2": custombanks.NEEDS, "blends_bank2": own_banks.CAMERA_BLENDS_2, "room_bg_bank4": own_banks.CAMERA_ROOM_BG_4,
                                          "dungeon_world": DUNGEON_WORLD, "vtab_bank": WORLDS_BANK, "vtab_rom": VTAB_ROM,
                                          "indoor_sheets_bank": INDOOR_SHEETS_BANK,

@@ -2707,6 +2707,45 @@ var options =
   ]
  },
  {
+  "key": "minigames",
+  "category": "Special",
+  "short_key": "-g",
+  "label": "Minigames",
+  "description": "The big blue house in Animal Village is full of minigames, each behind its own door. (Being built: so far there is only the hall.)\n[Choose] Pick which games are there.",
+  "aesthetic": false,
+  "default": "",
+  "options": [
+   {
+    "key": "",
+    "short": "",
+    "label": "Off"
+   },
+   {
+    "key": "on",
+    "short": "1",
+    "label": "On"
+   },
+   {
+    "key": "choose",
+    "short": "2",
+    "label": "Choose"
+   }
+  ]
+ },
+ {
+  "key": "minigameslist",
+  "category": "Special",
+  "short_key": "-w",
+  "label": "Which minigames",
+  "description": "Which games are in the house.",
+  "aesthetic": false,
+  "default": "",
+  "visible_if": [
+   "minigames",
+   "choose"
+  ]
+ },
+ {
   "key": "swords4",
   "category": "Special",
   "short_key": "5",

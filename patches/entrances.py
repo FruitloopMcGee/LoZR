@@ -1,5 +1,6 @@
 from roomEditor import RoomEditor, ObjectWarp
 import worldSetup
+from patches import minigames
 
 
 def changeEntrances(rom, mapping):
@@ -59,6 +60,8 @@ def readEntrances(rom):
         if index >= len(warps):
             continue
         warp = warps[index]
+        if warp.room == minigames.behind(rom, minigames.HOUSE):
+            warp.room = minigames.HOUSE
         for other_key, other_info in worldSetup.ENTRANCE_INFO.items():
             if warp.room == other_info.target:
                 result[key] = f"{other_key}:inside"
