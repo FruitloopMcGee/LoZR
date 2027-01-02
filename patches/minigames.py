@@ -176,16 +176,22 @@ def _addGallery(rom):
     bank, sets, looks = rom.banks[BANK], rom.banks[PALETTE_OF[0]], rom.banks[ATTRIBUTES[0]]
     at = PICTURES - 0x4000 + len(HALL) * 0x100
     frame = rom.banks[FRAME[0]][FRAME[1]:FRAME[1] + 64]
-    bank[at:at + 256] = (frame + minigameart.tiles(minigameart.rows(minigameart.CURTAIN)) + b"".join(minigameart.small(text) for text in (*minigameart.BRICK[0], *minigameart.BACK[0]))
+    curtain = minigameart.tiles(minigameart.rows(minigameart.CURTAIN))  # (its left half is as its right one)
+    assert curtain[:16] == curtain[16:32] and curtain[32:48] == curtain[48:]
+    bank[at:at + 256] = (frame + curtain[:16] + minigameart.small(minigameart.DRAPE[0]) + curtain[32:48] + minigameart.small(minigameart.DRAPE[1]) + b"".join(minigameart.small(text) for text in (*minigameart.BRICK[0], *minigameart.BACK[0]))
                          + minigameart.tiles(minigameart.rows(minigameart.COUNTER)))
     def look(number):  # an object's four tiles and their attributes
         return (list(rom.banks[OBJECT_TILES[0]][OBJECT_TILES[1] + number * 4:OBJECT_TILES[1] + number * 4 + 4]), list(looks[ATTRIBUTES[1] + number * 4:ATTRIBUTES[1] + number * 4 + 4]))
-    back, curtain = ([0x0A, 0x0A, 0x0B, 0x0B], [7, 0x27, 7, 0x27]), ([4, 5, 6, 7], [SLOTS["red"][0]] * 4)
+    back, curtain = ([0x0A, 0x0A, 0x0B, 0x0B], [7, 0x27, 7, 0x27]), ([4, 4, 6, 6], [SLOTS["red"][0]] * 4)
     for y, what in enumerate((curtain, back, back, look(BRICK))):
         for x, (tiles, attributes) in enumerate([look(0x23), *[what] * 8, look(0x24)]):
             for n in range(4):
                 cell = (y * 2 + n // 2) * 32 + x * 2 + n % 2
                 bank[minigamecode.ABOVE - 0x4000 + cell], bank[minigamecode.ABOVE_LOOKS - 0x4000 + cell] = tiles[n], attributes[n]
+    for row in range(2, 6):  # the drapes are in front of the sprites ($80): what comes and goes there does so behind them
+        for column, flip in ((2, 0), (17, 0x20)):
+            bank[minigamecode.ABOVE - 0x4000 + row * 32 + column] = 7 if row == 5 else 5
+            bank[minigamecode.ABOVE_LOOKS - 0x4000 + row * 32 + column] = SLOTS["red"][0] | 0x80 | flip
     plays = [[0x23, *[what] * 8, 0x24] for what in (BRICK,) * 6 + (DOOR, 0x0D)]
     for n, row in enumerate(plays + GALLERY):
         bank[minigamecode.SOLID - 0x4000 + n * 16:minigamecode.SOLID - 0x4000 + n * 16 + 16] = bytes([0xFF, *row, *[0xFF] * 5])

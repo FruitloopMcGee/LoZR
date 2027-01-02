@@ -808,6 +808,10 @@ GalleryPlays:
     and  a
     jr   z, .no
     ld   d, a                   ; (which, + 1)
+    ld   a, [hl]                ; (not behind a drape)
+    sub  $18
+    cp   $71
+    jr   nc, .no
     ld   a, [hl+]
     sub  b
     add  a, $08
@@ -1109,7 +1113,7 @@ GalleryDraws:
 .marks:
     db   $03, $04, $02
 
-; Something 16 wide comes out at the sides of the room: there only the half that is out. d, e: where, b: which of PAIRS, c: which of ONES its left half is (then the right one)
+; Something 16 wide comes out at the sides of the room: there only the half that is out (behind the drapes, see patches/minigames.py). d, e: where, b: which of PAIRS, c: which of ONES its left half is (then the right one)
 Sides:
     ld   a, d
     cp   $18
