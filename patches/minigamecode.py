@@ -5,21 +5,22 @@ A game's sprites are 8 pictures of 8x16, which the LoZR core takes straight from
 from patches import banks, minigameart
 
 BANK, CODE = banks.MINIGAMES, 0x5000
-SPRITES = 0x7000                                # the sprites' pictures, $100 for each game that has any
+SPRITES = 0x6000                                # the sprites' pictures, $100 for each game that has any
 ENTITY = 0x1D                                   # the game does not use it
 LIKE = 0xD3                                     # to the game it is as the rabbits of the village: Link can't walk through it, nothing harms it
 STATE = 0xB5D0                                  # save memory, free: 48 bytes
 TEXT_IDS = {"gallery": 0x241, "poor": 0x242, "won": 0x243, "again": 0x244, "good": 0x245, "lost": 0x247}
 TEXTS = {
-    "gallery": ("Shooting gallery! Hit all 10 targets for the big prize! You get 12 arrows. 20 {RUPEES} a game!", "Play No"),
+    "gallery": ("Shooting gallery! Hit all 10 targets for the big prize! Mind the hands! 12 arrows for 20 {RUPEES}!", "Play No"),
     "poor": ("You can't pay for that!", None),
     "won": ("Perfect! The big prize is yours!", None),
     "again": ("Perfect, again! Here are 100 {RUPEES}!", None),
     "good": ("Well done! Here are 30 {RUPEES}!", None),
     "lost": ("Not this time. Come on, one more!", None),
 }
-# When each target comes (frames after the one before), its rail (0: the lower one), which way (0: to the right), how fast (16: a pixel a frame)
-TARGETS = ((40, 0, 0, 16), (64, 1, 1, 16), (56, 0, 0, 20), (48, 1, 1, 20), (48, 0, 1, 24), (40, 1, 0, 26), (40, 0, 0, 28), (36, 1, 1, 30), (32, 0, 1, 34), (28, 1, 0, 40))
+# The targets roll along the upper rail, to the left. In front of them, on the lower one, hands go to the right, and an arrow doesn't get past these. All as fast: a pixel a frame.
+# The pixels from one to the next
+TARGETS_APART, HANDS_APART = 48, 44
 ARROWS, PERFECT, GOOD = 12, 10, 8
 PRICE, GOOD_PRIZE, AGAIN_PRIZE = 20, 30, 100
 
@@ -36,6 +37,7 @@ G_SHOWN     := G_STEP + 8
 G_PIPS      := G_STEP + 9       ; (10) each target: 0: to come, 1: hit, 2: missed
 G_TARGETS   := G_STEP + 20      ; (4 times 4) its number + 1 (0: none), x, and a part of a pixel, how long it still bursts
 G_ARROWS    := G_STEP + 36      ; (3 times 2) x, y (0: none)
+G_HAND      := G_STEP + 42      ; how far the first hand is
 """ % STATE
 
 CODE_ASM = CONSTANTS + """
@@ -78,7 +80,7 @@ First:
     ret  nz
     inc  [hl]
     ld   hl, G_STEP
-    ld   e, 42
+    ld   e, 43
 .none:
     ld   [hl+], a
     dec  e
@@ -310,7 +312,7 @@ One:
     pop  hl
     ret
 .looks:
-    db   $F4, $09, $F8, $09, $FA, $09, $F6, $0B, $F6, $08, $F6, $0A, $F0, $2A, $F0, $0A
+    db   $F4, $09, $FA, $08, $FC, $08, $FC, $48, $FE, $0B, $F0, $0A, $F0, $2A, $F6, $09, $F8, $09
 ; Two beside each other: a: which of PAIRS
 Two:
     push hl
@@ -332,7 +334,7 @@ Two:
     pop  hl
     ret
 .looks:
-    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C
+    db   $F0, $0A, $F0, $2A, $F2, $0C, $F2, $2C, $F6, $09, $F8, $09
 
 ; ---- The shooting gallery
 Gallery:
@@ -343,8 +345,21 @@ Gallery:
     and  $30                    ; won, but not taken with him
     cp   $20
     call z, Prize
+    ld   hl, .colors            ; (the back is dark green here)
+    ld   de, $DC10 + 6 * 8      ; wBGPal1
+    push bc
+    ld   b, $08
+.color:
+    ld   a, [hl+]
+    ld   [de], a
+    inc  de
+    dec  b
+    jr   nz, .color
+    pop  bc
+    ld   hl, $DDD1              ; wPaletteDataFlags
+    set  0, [hl]
 .later:
-    xor  a
+    ld   a, [G_LEFT]            ; (there is a set for each number of arrows)
     call Sprites
     call GalleryDraws
     call $3D8A                  ; CopyEntityPositionToActivePosition
@@ -382,7 +397,7 @@ Gallery:
     ld   a, $%(poor)02X
     jp   c, $237C
     ld   hl, G_NEXT
-    ld   e, 40
+    ld   e, 41
     xor  a
 .none:
     ld   [hl+], a
@@ -392,13 +407,15 @@ Gallery:
     ld   [G_LEFT], a
     ld   a, $14
     ld   [G_WAIT], a
-    ld   a, [GalleryTargets]
     ld   [G_TIME], a
     ld   a, $02
     ld   [G_STEP], a
     ld   a, $13                 ; JINGLE_VALIDATE
     ldh  [$FFF2], a
     ret
+
+.colors:
+    db   %(colors)s
 
 GalleryEnds:
     xor  a
@@ -435,20 +452,6 @@ GalleryEnds:
     ld   a, $%(again)02X
     jp   $237C
 
-; d: a target's number -> hl: what TARGETS says about it
-GalleryTarget:
-    ld   a, d
-    add  a, a
-    add  a, a
-    ld   hl, GalleryTargets
-    add  a, l
-    ld   l, a
-    ret  nc
-    inc  h
-    ret
-GalleryTargets:
-    db   %(targets)s
-
 GalleryPlays:
     push bc
     call .comes
@@ -474,6 +477,7 @@ GalleryPlays:
     dec  [hl]
     ret  nz
     inc  [hl]                   ; (if there is no space: in the next frame)
+    inc  a
     ld   d, a
     ld   hl, G_TARGETS
     ld   bc, $0004
@@ -487,30 +491,15 @@ GalleryPlays:
     jr   nz, .place
     ret
 .here:
-    push hl
-    call GalleryTarget
-    inc  hl
-    inc  hl
-    ld   a, [hl]                ; from the left, or from the right
-    and  a
-    ld   e, $11
-    jr   z, .left
-    ld   e, $8F
-.left:
-    inc  hl
-    inc  hl
-    ld   c, [hl]                ; (the next one's time)
-    pop  hl
     ld   a, d
-    inc  a
     ld   [hl+], a
     ld   [G_NEXT], a
-    ld   a, e
+    ld   a, $90
     ld   [hl+], a
     xor  a
     ld   [hl+], a
     ld   [hl], a
-    ld   a, c
+    ld   a, %(targets_apart)d
     ld   [G_TIME], a
     ret
 
@@ -590,8 +579,38 @@ GalleryPlays:
     dec  e
     jr   nz, .each
     ret
-; Does it hit one? hl: its y
+; b, c: where it is, hl: its y. Does a hand stop it, or does it hit a target?
 .strikes:
+    ld   a, $4E                 ; the lower edge of that rail - the arrow's tip, which is 14 above its own lower edge
+    sub  c
+    cp   $10
+    jr   nc, .past
+    push hl
+    ld   a, [G_HAND]
+    add  a, $10
+.hand:
+    ld   d, a
+    sub  b
+    add  a, $09
+    cp   $13
+    jr   c, .stopped
+    ld   a, d
+    add  a, %(hands_apart)d
+    cp   $91
+    jr   c, .hand
+    pop  hl
+    ret
+.stopped:
+    ld   a, $16                 ; JINGLE_SHIELD_TING
+    ldh  [$FFF2], a
+    pop  hl
+    ld   [hl], $00
+    ret
+.past:
+    ld   a, $3E
+    sub  c
+    cp   $10
+    ret  nc
     push hl
     ld   hl, G_TARGETS
     ld   e, $04
@@ -600,8 +619,7 @@ GalleryPlays:
     ld   a, [hl+]
     and  a
     jr   z, .no
-    dec  a
-    ld   d, a                   ; (which)
+    ld   d, a                   ; (which, + 1)
     ld   a, [hl+]
     sub  b
     add  a, $08
@@ -611,31 +629,17 @@ GalleryPlays:
     ld   a, [hl]
     and  a
     jr   nz, .no                ; (it bursts already)
-    push hl
-    call GalleryTarget
-    inc  hl
-    ld   a, [hl]
-    pop  hl
-    and  a
-    ld   a, $40                 ; the lower edge of its rail
-    jr   z, .low
-    ld   a, $30
-.low:
-    sub  c                      ; the arrow's tip is 14 above its lower edge
-    add  a, $0E
-    cp   $10
-    jr   nc, .no
     ld   [hl], $0C              ; hit
     ld   e, d
     ld   d, $00
-    ld   hl, G_PIPS
+    ld   hl, G_PIPS - 1
     add  hl, de
     ld   [hl], $01
     ld   hl, G_HITS
     inc  [hl]
     ld   hl, G_DONE
     inc  [hl]
-    ld   a, $16                 ; JINGLE_SHIELD_TING
+    ld   a, $03                 ; JINGLE_ENEMY_HIT
     ldh  [$FFF2], a
     pop  hl
     pop  hl
@@ -651,17 +655,22 @@ GalleryPlays:
     pop  hl
     ret
 
-; The targets
+; The hands and the targets
 .move:
+    ld   hl, G_HAND
+    inc  [hl]
+    ld   a, [hl]
+    cp   %(hands_apart)d
+    jr   c, .hands
+    ld   [hl], $00
+.hands:
     ld   hl, G_TARGETS
     ld   e, $04
 .target:
-    push de
     push hl
     ld   a, [hl]
     and  a
     jr   z, .moved
-    dec  a
     ld   d, a
     inc  hl
     inc  hl
@@ -671,55 +680,29 @@ GalleryPlays:
     jr   z, .rolls
     dec  [hl]
     jr   nz, .moved
-    pop  hl                     ; it has burst
-    push hl
-    ld   [hl], $00
-    jr   .moved
+    jr   .gone                  ; it has burst
 .rolls:
-    push hl
-    call GalleryTarget
-    inc  hl
-    inc  hl
-    ld   a, [hl+]
-    ld   c, a                   ; which way
-    ld   a, [hl]
-    swap a
-    ld   b, a                   ; (low digit: whole pixels, high digit: parts)
-    pop  hl
     dec  hl
-    and  $F0
-    add  a, [hl]
-    ld   [hl-], a
-    ld   a, b
-    adc  a, $00
-    and  $0F
-    ld   b, a
-    ld   a, c
-    and  a
+    dec  hl
+    dec  [hl]
     ld   a, [hl]
-    jr   nz, .back
-    add  a, b
-    jr   .there
-.back:
-    sub  b
-.there:
-    ld   [hl], a
-    sub  $10
-    cp   $81
-    jr   c, .moved
-    pop  hl                     ; it is gone
-    push hl
-    ld   [hl], $00
+    cp   $10
+    jr   nz, .moved
+    push de                     ; it got away
     ld   e, d
     ld   d, $00
-    ld   hl, G_PIPS
+    ld   hl, G_PIPS - 1
     add  hl, de
     ld   [hl], $02
     ld   hl, G_DONE
     inc  [hl]
+    pop  de
+.gone:
+    pop  hl
+    push hl
+    ld   [hl], $00
 .moved:
     pop  hl
-    pop  de
     ld   a, l
     add  a, $04
     ld   l, a
@@ -732,53 +715,42 @@ GalleryDraws:
     cp   $02
     ret  c
     push bc
+    ld   a, [G_HAND]            ; the hands (the first ones are in front)
+    add  a, $10
+.hand:
+    ld   d, a
+    push de
+    ld   e, $40
+    ld   bc, $0207              ; (which pair, which halves)
+    call Sides
+    pop  de
+    ld   a, d
+    add  a, %(hands_apart)d
+    cp   $91
+    jr   c, .hand
     ld   hl, G_TARGETS          ; the targets
     ld   b, $04
 .target:
     push hl
+    push bc
     ld   a, [hl+]
     and  a
     jr   z, .drawn
-    dec  a
-    ld   d, a
-    push hl
-    call GalleryTarget
-    inc  hl
-    ld   a, [hl]
-    pop  hl
-    and  a
-    ld   e, $40
-    jr   z, .low
-    ld   e, $30
-.low:
     ld   a, [hl+]
     ld   d, a
+    ld   e, $30
     inc  hl
     ld   a, [hl]
     and  a
-    ld   a, $01
-    jr   nz, .whole
-    ld   a, d                   ; at the sides only the half that is out
-    cp   $18
-    jr   c, .comesLeft
-    cp   $89
-    ld   a, $00
-    jr   c, .whole
-    ld   a, d
-    sub  $04
-    ld   d, a
-    ld   a, $07
-    jr   .half
-.comesLeft:
-    add  a, $04
-    ld   d, a
-    ld   a, $06
-.half:
-    call One
+    jr   nz, .bursts
+    ld   bc, $0005
+    call Sides
     jr   .drawn
-.whole:
+.bursts:
+    ld   a, $01
     call Two
 .drawn:
+    pop  bc
     pop  hl
     ld   a, l
     add  a, $04
@@ -797,50 +769,77 @@ GalleryDraws:
     call nz, One
     dec  b
     jr   nz, .arrow
-    ld   hl, G_PIPS             ; what became of each target
-    ld   b, 10
-    ld   d, $2C
-.pip:
+    ld   hl, G_PIPS             ; a mark for each one he hit: 5 above, 5 below, two in a sprite
+    ld   d, $40
+    ld   b, $05
+.mark:
+    push hl
     push de
-    ld   a, [hl+]               ; (only of those that are gone: there are 24 sprites)
-    add  a, $03
-    cp   $03
+    ld   a, [hl]
+    cp   $01
+    ld   e, $00
+    jr   nz, .above
+    ld   e, $01
+.above:
+    ld   a, l
+    add  a, $05
+    ld   l, a
+    ld   a, [hl]
+    cp   $01
+    jr   nz, .below
+    set  1, e
+.below:
+    ld   a, e
+    and  a
+    jr   z, .noMark
+    ld   hl, .marks - 1
+    add  a, l
+    ld   l, a
+    jr   nc, .page
+    inc  h
+.page:
+    ld   a, [hl]
     ld   e, $20
-    call nz, One
+    call One
+.noMark:
     pop  de
+    pop  hl
+    inc  hl
     ld   a, d
     add  a, $08
     ld   d, a
     dec  b
-    jr   nz, .pip
-    ld   a, [G_LEFT]            ; the arrows he still has, on the counter
-    ld   b, a
-    ld   d, $3C
-.left:
-    ld   a, b
-    and  a
-    jr   z, .done
-    dec  a
-    jr   z, .last
-    dec  a
-    ld   b, a
-    ld   a, $01
-    jr   .two
-.last:
-    ld   b, a
-    ld   a, $02
-.two:
-    push de
-    ld   e, $50
+    jr   nz, .mark
+    ld   de, $1850              ; how many arrows he still has, on the counter
+    xor  a
     call One
-    pop  de
-    ld   a, d
-    add  a, $08
-    ld   d, a
-    jr   .left
-.done:
+    ld   de, $2250
+    ld   a, $04
+    call One
     pop  bc
     ret
+.marks:
+    db   $02, $03, $01
+
+; Something 16 wide comes out at the sides of the room: there only the half that is out. d, e: where, b: which of PAIRS, c: which of ONES its left half is (then the right one)
+Sides:
+    ld   a, d
+    cp   $18
+    jr   c, .left
+    cp   $89
+    ld   a, b
+    jp   c, Two
+    ld   a, d
+    sub  $04
+    ld   d, a
+    ld   a, c
+    jp   One
+.left:
+    add  a, $04
+    ld   d, a
+    ld   a, c
+    inc  a
+    jp   One
 """
 
 
@@ -853,14 +852,16 @@ def addCode(rom, rooms, doors):
     asm = Assembler()
     asm.process(CODE_ASM % {"hall": 0x6C, "gallery": rooms["gallery"] & 0xFF, "door_y": 0x44, "doors": ", ".join(map(str, listed)), "sprites": SPRITES, "price": PRICE, "won": low("won"),
                             "text": low("gallery"), "poor": low("poor"), "arrows": ARROWS, "perfect": PERFECT, "good": GOOD, "lost": low("lost"), "good_prize": GOOD_PRIZE, "good_text": low("good"),
-                            "again_prize": AGAIN_PRIZE, "again": low("again"), "targets": ", ".join(str(n) for target in TARGETS for n in target) + ", 0"}, base_address=CODE, bank=BANK)
+                            "again_prize": AGAIN_PRIZE, "again": low("again"), "targets_apart": TARGETS_APART, "hands_apart": HANDS_APART,
+                            "colors": ", ".join(str(n) for color in minigameart.GALLERY_BACK for n in (color[0] | color[1] << 5 | color[2] << 10).to_bytes(2, "little"))}, base_address=CODE, bank=BANK)
     asm.link()
     code, bank = list(asm.getSections())[0].data, rom.banks[BANK]
     assert not any(bank[CODE - 0x4000:]) and CODE + len(code) <= SPRITES
     bank[CODE - 0x4000:CODE - 0x4000 + len(code)] = code
-    for n, pictures in enumerate((minigameart.GALLERY_SPRITES,)):
-        data = b"".join(minigameart.sprite(text) for text in pictures)
-        bank[SPRITES - 0x4000 + n * 0x100:SPRITES - 0x4000 + n * 0x100 + len(data)] = data
+    for left in range(ARROWS + 1):
+        data = b"".join(minigameart.sprite(text) for text in (*minigameart.GALLERY_SPRITES, minigameart.number(left)))
+        assert len(data) == 0x100
+        bank[SPRITES - 0x4000 + left * 0x100:SPRITES - 0x4000 + left * 0x100 + len(data)] = data
     for name, number in TEXT_IDS.items():
         assert bytes(rom.texts[number]) in (b"", b"\xFF"), "text %03X is in use" % number
         text, ask = TEXTS[name]
