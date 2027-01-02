@@ -2508,6 +2508,13 @@ Pictures:
 #IF MINIGAMES
     call GamePictures
     jr   nc, .noGame
+    bit  7, a                   ; (from $80 on: in the next bank)
+    jr   z, .gameBank
+    sub  $40
+    ld   [hl+], a
+    ld   [hl], GAMES_BANK + 1
+    jp   .send
+.gameBank:
     ld   [hl+], a
     ld   [hl], GAMES_BANK
     jp   .send
@@ -2634,10 +2641,20 @@ Pictures:
 #IF MINIGAMES
     dec  hl
     call GamePictures
+    jr   nc, .noGame2
+    bit  7, a
+    jr   z, .gameBank2
+    sub  $40
+    ld   [hl+], a
+    ld   a, GAMES_BANK + 1
+    jr   .song
+.gameBank2:
+    ld   [hl+], a
+    ld   a, GAMES_BANK
+    jr   .song
+.noGame2:
     ld   [hl], a
     inc  hl
-    ld   a, GAMES_BANK
-    jr   c, .song
 #ENDIF
     xor  a
 .song:

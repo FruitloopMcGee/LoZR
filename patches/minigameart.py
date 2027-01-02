@@ -86,13 +86,15 @@ def sheet(rom, number):
     return rom.banks[bank][at:at + 0x100]
 
 
-def shade(rom, step):
-    """The Boo all black, and then less and less of him (0 to 3): two sprites"""
-    keep = [lambda x, y: True, lambda x, y: (x + y) % 2 == 0, lambda x, y: x % 2 == 0 and y % 2 == 0, lambda x, y: (x + y * 2) % 8 == 0 and y % 2 == 0][step]
+def boo(rom, look):
+    """The Boo as two sprites: nothing (0), all black, and then less and less of him (1 to 4), or half of him and less, as he comes and goes (5 to 7)"""
+    keep = [lambda x, y: False, lambda x, y: True, lambda x, y: (x + y) % 2 == 0, lambda x, y: x % 2 == 0 and y % 2 == 0, lambda x, y: (x + y * 2) % 8 == 0 and y % 2 == 0][look if look < 5 else look - 3]
     found = bytearray()
     data = sheet(rom, BOO[0])[BOO[1] * 16:BOO[1] * 16 + 64]
     for n in range(32):
-        found += bytes([sum(0x80 >> x for x in range(8) if (data[n * 2] | data[n * 2 + 1]) & 0x80 >> x and keep(x + n // 16 * 8, n % 16)), 0])
+        stays = sum(0x80 >> x for x in range(8) if keep(x + n // 16 * 8, n % 16))
+        low, high = data[n * 2] & stays, data[n * 2 + 1] & stays
+        found += bytes([low, high]) if look > 4 else bytes([low | high, 0])
     return bytes(found)
 
 
