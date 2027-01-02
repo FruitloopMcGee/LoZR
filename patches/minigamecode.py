@@ -20,8 +20,8 @@ TEXTS = {
     "lost": ("Oh, too bad! But don't lose heart! Come and try again!", None),
 }
 # The targets roll along the upper rail, to the left, without an end. In front of them Shy Guys walk to the right, and an arrow doesn't get past these. All as fast: a pixel a frame.
-# The pixels from one to the next
-TARGETS_APART, GUYS_APART = 48, 44
+# The pixels from one to the next: at least so many (with less there are too many sprites), and up to 31 or 22 more, by chance
+TARGETS_APART, GUYS_APART = 43, 40
 # A Boo comes out behind the targets now and then, until he is hit. In between he wanders behind the curtain: how long he stays, what he is worth, how long he fades
 BOO_STAYS, BOO_PRIZE, BOO_FADES = 120, 20, 32
 ARROWS, PERFECT, GOOD = 12, 10, 8
@@ -38,9 +38,9 @@ G_OVER      := G_STEP + 6       ; when the game is over: until the view goes dow
 G_SET       := G_STEP + 7       ; where the sprites' pictures are (high byte), and for how many more frames
 G_SHOWN     := G_STEP + 8
 G_PIPS      := G_STEP + 9       ; (10) a mark for each hit: 1
-G_TARGETS   := G_STEP + 20      ; (4 times 4) 1 (0: none), x, and a part of a pixel, how long it still bursts
+G_TARGETS   := G_STEP + 20      ; (4 times 4) 1 (0: none), x, how long it still bursts. The third of each four is a Shy Guy's: his x (0: none)
 G_ARROWS    := G_STEP + 36      ; (3 times 2) x, y (0: none)
-G_GUY       := G_STEP + 42      ; how far the first Shy Guy is
+G_GUY       := G_STEP + 42      ; until the next Shy Guy comes
 G_PAN       := G_STEP + 43      ; how far up the view is: 0 to 64
 G_BOO       := G_STEP + 44      ; where the Boo is ($FF: he was hit), how long he stays there or hides, how long he still fades. BooState has the rest
 G_BOO_TIME  := G_STEP + 45
@@ -491,19 +491,41 @@ Gallery:
     ld   [G_LEFT], a
     ld   a, $14
     ld   [G_WAIT], a
-    ld   a, $0C                 ; they are there already, as the Shy Guys
-    ld   [G_TIME], a
+    call $280D                  ; some of both are there already
+    and  $0F
+    add  a, $24
     ld   hl, G_TARGETS
-    ld   a, $24
 .there:
     ld   [hl], $01
     inc  hl
     ld   [hl+], a
     inc  hl
     inc  hl
-    add  a, %(targets_apart)d
-    cp   $84
+    ld   e, a
+    call TargetsGap
+    add  a, e
+    cp   $90
     jr   c, .there
+    sub  $8F
+    ld   [G_TIME], a
+    call $280D
+    and  $0F
+    add  a, $20
+    ld   hl, G_TARGETS + 2
+.guy:
+    ld   e, a                   ; (counted from the right side, as the targets)
+    ld   a, $A0
+    sub  e
+    ld   [hl+], a
+    inc  hl
+    inc  hl
+    inc  hl
+    call GuysGap
+    add  a, e
+    cp   $90
+    jr   c, .guy
+    sub  $8F
+    ld   [G_GUY], a
     call $280D                  ; GetRandomByte
     and  $3F
     add  a, $40
@@ -696,6 +718,25 @@ GalleryEnds:
     ld   a, $%(again)02X
     jp   $237C
 
+; -> a: how far the next one is behind it. Keep hl, de
+TargetsGap:
+    call $280D
+    and  $1F
+    add  a, %(targets_apart)d
+    ret
+GuysGap:
+    push de
+    call $280D
+    and  $0F
+    ld   d, a
+    call $280D
+    rrca
+    and  $07
+    add  a, d
+    add  a, %(guys_apart)d
+    pop  de
+    ret
+
 ; What goes on when he doesn't play, too
 GalleryRolls:
     push bc
@@ -767,10 +808,9 @@ GalleryPlays:
     ld   [hl+], a
     ld   a, $90
     ld   [hl+], a
-    xor  a
-    ld   [hl+], a
-    ld   [hl], a
-    ld   a, %(targets_apart)d
+    inc  hl
+    ld   [hl], $00
+    call TargetsGap
     ld   [G_TIME], a
     ret
 
@@ -857,18 +897,22 @@ GalleryPlays:
     cp   $10
     jr   nc, .past
     push hl
-    ld   a, [G_GUY]
-    add  a, $10
-.hand:
-    ld   d, a
+    ld   hl, G_TARGETS + 2
+    ld   e, $04
+.guy:
+    ld   a, [hl]
+    and  a
+    jr   z, .noGuy
     sub  b
     add  a, $07
     cp   $0F
     jr   c, .stopped
-    ld   a, d
-    add  a, %(guys_apart)d
-    cp   $91
-    jr   c, .hand
+.noGuy:
+    ld   a, l
+    add  a, $04
+    ld   l, a
+    dec  e
+    jr   nz, .guy
     pop  hl
     ret
 .stopped:
@@ -1014,12 +1058,40 @@ GalleryPlays:
 
 ; The Shy Guys and the targets
 .move:
-    ld   hl, G_GUY
-    inc  [hl]
+    ld   hl, G_TARGETS + 2
+    ld   d, $00                 ; (a free place)
+    ld   e, $04
+.walks:
     ld   a, [hl]
-    cp   %(guys_apart)d
-    jr   c, .hands
+    and  a
+    jr   z, .freeOne
+    inc  a
+    ld   [hl], a
+    cp   $91
+    jr   c, .nextGuy
     ld   [hl], $00
+.freeOne:
+    ld   d, l
+.nextGuy:
+    ld   a, l
+    add  a, $04
+    ld   l, a
+    dec  e
+    jr   nz, .walks
+    ld   hl, G_GUY
+    dec  [hl]
+    jr   nz, .hands
+    inc  [hl]
+    ld   a, d
+    and  a
+    jr   z, .hands
+    push hl
+    ld   h, HIGH(G_TARGETS)
+    ld   l, a
+    ld   [hl], $10
+    pop  hl
+    call GuysGap
+    ld   [hl], a
 .hands:
     ld   hl, G_TARGETS
     ld   e, $04
@@ -1091,11 +1163,15 @@ GalleryDraws:
     cp   $03
     ret  c
     push bc
-    ld   a, [G_GUY]             ; the Shy Guys (the first ones are in front)
-    add  a, $10
-.hand:
+    ld   hl, G_TARGETS + 2      ; the Shy Guys
+    ld   b, $04
+.guy:
+    push hl
+    push bc
+    ld   a, [hl]
+    and  a
+    jr   z, .noGuy
     ld   d, a
-    push de
     ld   e, $2F
     ld   bc, $0207              ; (which pair, which halves)
     ldh  a, [$FFE7]
@@ -1104,11 +1180,14 @@ GalleryDraws:
     ld   bc, $0309
 .foot:
     call Sides
-    pop  de
-    ld   a, d
-    add  a, %(guys_apart)d
-    cp   $91
-    jr   c, .hand
+.noGuy:
+    pop  bc
+    pop  hl
+    ld   a, l
+    add  a, $04
+    ld   l, a
+    dec  b
+    jr   nz, .guy
     ld   hl, G_TARGETS          ; the targets
     ld   b, $04
 .target:
