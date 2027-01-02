@@ -11,8 +11,8 @@ CHESTS = tuple((x, y) for y in range(2, 14, 2) for x in (2, 4, 6, 8, 11, 13, 15,
 POOL, TABLE = (8, 6), (9, 12)                   # its upper left square (it has 4x4), the table's left one of two
 STEP = 10                                       # so many chests for 5 rupees, then for 10...
 CONTENTS = {1: 14, 5: 12, 10: 7, 20: 5, 50: 1}  # {rupees: in so many chests}
-AGAIN = 200                                     # once he has the prize
-ITEMS = {1: 0x73, 5: 0x74, 10: 0x74, 20: 0x1C, 50: 0x1B, 200: 0x1E}  # how the game shows them
+AGAIN = 300                                     # once he has the prize
+ITEMS = {1: 0x73, 5: 0x74, 10: 0x74, 20: 0x1C, 50: 0x1B, AGAIN: 0x1E}  # how the game shows them
 TEXT_IDS = {"chest_hello": 0x14C}
 TEXTS = {"chest_hello": ("Welcome, traveler, to my royal pool! One of these chests holds a grand prize. The first costs a mere 5 {RUPEES}, and the price rises like the tide. Do dive in!", None)}
 SHORT = {                                       # (up to 5 lines: these are in our own bank)
@@ -20,7 +20,7 @@ SHORT = {                                       # (up to 5 lines: these are in o
     "chest_poor": "Alas, your purse has run dry. Do return with the tide!",
     "chest_found": "Splendid! You have fished out the grand prize! Now, kindly drift along.",
     "chest_stays": "Ahem. You may drift along now. Mweep.",
-    "chest_back": "Ah, the tide brings you back! This time, one chest holds 200 {RUPEES}.",
+    "chest_back": "Ah, the tide brings you back! This time, one chest holds 300 {RUPEES}.",
 }
 SPRITE_SETS = 145                               # by how the king looks (3), then by the price (4). Then the same with the new items in the place of the price
 TILES = 0x4B00                                  # the room's own 16 tiles: 4 and 5 a chest's lid, closed and open, 6 what is below, 7 on the table
@@ -515,8 +515,10 @@ ChestOpens:
     jp   z, Prize
     ld   a, $01                 ; JINGLE_TREASURE_FOUND
     ldh  [$FFF2], a
+    ld   a, %(chest_again)d / 2     ; (more than a byte holds)
+    call Gets
     ld   e, %(chest_big)d
-    ld   a, %(chest_again)d
+    ld   a, %(chest_again)d / 2
 .rupees:
     push de
     call Gets
